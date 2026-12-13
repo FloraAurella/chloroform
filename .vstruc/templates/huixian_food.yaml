@@ -1,0 +1,92 @@
+id: huixian_food
+name: 回县好滋味复古频道
+description: 90年代中式县城美食广告与民俗少儿频道，暖色有线电视色偏+双金框+常驻台标滚条
+width: 960
+height: 720
+fps: 30
+retro_fx: warm_cable_tv
+custom_fx: []
+default_theme: template_custom
+palette:
+  bg:
+    r: 168
+    g: 28
+    b: 18
+    a: 255
+  fg:
+    r: 255
+    g: 248
+    b: 224
+    a: 255
+  accent:
+    r: 255
+    g: 214
+    b: 72
+    a: 255
+  border:
+    r: 242
+    g: 192
+    b: 56
+    a: 255
+  danger:
+    r: 220
+    g: 20
+    b: 20
+    a: 255
+station_bug:
+  text: 回县电视台
+  logo: null
+  color:
+    r: 255
+    g: 252
+    b: 242
+    a: 255
+  shadow_color:
+    r: 0
+    g: 0
+    b: 0
+    a: 245
+disclaimer_tag:
+  text: 本片含惊悚恐怖虚构内容请谨慎观看！
+  color:
+    r: 255
+    g: 244
+    b: 212
+    a: 255
+  shadow_color:
+    r: 0
+    g: 0
+    b: 0
+    a: 240
+bottom_ticker:
+  text: 欢迎收看《回县好滋味》 · 老街肉丸汤凌晨两点准时开灶 · 观众点播热线：168-99404 · 请勿在凌晨重复拨打……
+  bg_color:
+    r: 14
+    g: 34
+    b: 96
+    a: 228
+  text_color:
+    r: 255
+    g: 236
+    b: 122
+    a: 255
+  speed_px_per_sec: 120.0
+frame_style: double_gold
+audio_beds:
+- kind: tape_hiss
+  gain: 0.08
+- kind: mains_hum60_hz
+  gain: 0.055
+- kind: analog_drone
+  gain: 0.09
+recommended_scenes:
+- color_bars
+- tv_broadcast
+- title_card
+- rule_slide
+- image_card
+- subliminal
+- hijack
+- dead_air
+is_custom: true
+source_path: null

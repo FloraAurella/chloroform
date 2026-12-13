@@ -1,0 +1,124 @@
+pack: analog-horror
+
+meta:
+  title: "青山花园夜间值班守则"
+  organization: "青山花园物业管理处"
+  year: "1998"
+  tape_id: "ARCHIVE #04-B"
+  date_label: "1998/07/14"
+  seed: 19980714
+
+video:
+  width: 960
+  height: 720
+  fps: 30
+
+style: vhs1996
+
+voice:
+  provider: auto
+  rate: "-10%"
+  broadcast_filter: true
+
+scenes:
+  - id: color_bars
+    type: color_bars
+    station_id: "青山花园物业监控中心  //  1998 内部培训带 #04"
+    duration_sec: 2.0
+    tone: calibration
+
+  - id: title_intro
+    type: title_card
+    logo: assets/emblem.svg
+    heading: "夜间值班员安全守则"
+    subheading: "仅限 22:00 — 06:00 独岗值班人员观看"
+    warning_footer: "警告：严禁向住户透露本带第 3 条以后的内容"
+    theme: eas_blue
+    narration: "青山花园物业管理处，一九九八年夜间值班员安全守则。请在交班前完整观看。"
+
+  - id: rule_01
+    type: rule_slide
+    rule_number: "规则 01"
+    heading: "日常巡检"
+    body: "每晚二十二点整锁闭一号门与二号门，并逐层检查应急照明。小区内只有一至五号楼，若巡检记录表上出现六号楼，请直接撕毁该页。"
+    theme: eas_blue
+    typewriter: true
+    narration: "规则一，每晚二十二点锁闭大门。本小区只有一至五号楼，若记录表出现六号楼，请直接撕毁。"
+
+  - id: map_blueprint
+    type: image_card
+    image: assets/floorplan_b2.svg
+    corrupt_image: assets/floorplan_b2_corrupt.svg
+    corrupt_at: 0.62
+    heading: "附件 A  |  1995 竣工总平面图（东侧为空地）"
+    caption: "请牢记小区东侧并无任何建筑。切勿沿东侧围墙向地下室方向行走。"
+    fit: contain
+    theme: eas_blue
+    sub_bass_hit: true
+    narration: "请核对竣工总平面图。小区东侧仅为空地与绿化带，从未建设过六号楼。"
+
+  - id: rule_02
+    type: rule_slide
+    rule_number: "规则 02"
+    heading: "值班室对讲机"
+    body: "凌晨一点至三点间，若对讲机里传来老张的声音要求你到地下二层配电室帮忙，请不要回应。老张已于上月调离本小区。"
+    redact_words: ["调离本小区"]
+    theme: paper_manual
+    typewriter: true
+    sub_bass_hit: true
+    narration: "规则二，凌晨一点至三点，若对讲机里传来老张的声音叫你去地下二层，请不要回应。老张早已不在本小区。"
+
+  - id: subliminal_01
+    type: subliminal
+    text: "它就在你身后"
+    frames: 4
+
+  - id: cctv_corridor
+    type: cctv_feed
+    camera_label: "CAM-04  B2-CORRIDOR"
+    start_time: "02:14:07"
+    timecode_mode: rewind
+    entity_appear_at: 0.42
+    caption: "【实时画面异常：地下二层通道检测到静止人形】"
+    narration: "请注意监控四号机位。如果画面中的时间开始倒流，请立刻背对屏幕，不要确认走廊尽头站着的是谁。"
+
+  - id: rule_03_corrupt
+    type: rule_slide
+    rule_number: "规则 03"
+    heading: "玻璃门外的敲门声"
+    body: "当值班室玻璃门响起三下敲门声时，请立刻关灯低头。无论门外如何呼喊你的全名，绝对不要开门。"
+    illustration:
+      path: assets/door_safety.svg
+      placement: right
+      fit: contain
+    theme: crt_dark
+    typewriter: true
+    sub_bass_hit: true
+    corrupt:
+      at: 0.56
+      replacement_text: "请立刻把门打开。外面在下雨。我已经站在门外很久了。"
+      replacement_image: assets/door_corrupt.svg
+      strike_original: true
+      glitch_fx: true
+      stutter_audio: 3
+    narration: "规则三，若玻璃门响起三下敲门声，请立刻关灯，无论对方怎么喊你的名字，绝对不要开门。"
+
+  - id: subliminal_02
+    type: subliminal
+    text: "快 开 门"
+    frames: 3
+
+  - id: hijack_takeover
+    type: hijack
+    headline: "信 号 已 被 接 管"
+    repeated_lines: "不要相信管理处\n不要关灯\n看看窗外  看看窗外  看看窗外"
+    narration: "不要相信管理处。我就在玻璃门外面，请把门打开。"
+    pitch_scale: 0.70
+    stutter_end: 4
+    invert_flash: true
+
+  - id: dead_air_ending
+    type: dead_air
+    whisper_text: "附注：本培训录像带从未包含任何红色文字。\n如果你刚才看到了红字——\n\n请不要回头，现在离开值班室。"
+    reveal_at: 0.28
+    duration_sec: 5.0

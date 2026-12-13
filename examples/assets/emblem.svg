@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <circle cx="120" cy="120" r="108" fill="none" stroke="#B0C6F0" stroke-width="5"/>
+  <circle cx="120" cy="120" r="96" fill="none" stroke="#B0C6F0" stroke-width="2" stroke-dasharray="6 4"/>
+  <!-- Shield emblem -->
+  <path d="M120 42 L182 68 L174 140 C170 172 146 192 120 202 C94 192 70 172 66 140 L58 68 Z"
+        fill="#0A1744" stroke="#E6EEFF" stroke-width="4"/>
+  <!-- Stylized mountain + watchtower -->
+  <polygon points="74,154 104,104 128,136 146,112 166,154" fill="none" stroke="#9EB8EE" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="112" y="74" width="16" height="30" fill="none" stroke="#E6EEFF" stroke-width="3"/>
+  <circle cx="120" cy="86" r="3.5" fill="#E6EEFF"/>
+  <!-- Horizontal divider -->
+  <line x1="78" y1="166" x2="162" y2="166" stroke="#B0C6F0" stroke-width="2.5"/>
+  <circle cx="92" cy="176" r="2.5" fill="#B0C6F0"/>
+  <circle cx="120" cy="176" r="2.5" fill="#B0C6F0"/>
+  <circle cx="148" cy="176" r="2.5" fill="#B0C6F0"/>
+</svg>

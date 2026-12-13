@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720" width="960" height="720">
+  <!-- Festive 1990s Chinese folk vermilion-red & golden yellow New Year TV backdrop -->
+  <defs>
+    <radialGradient id="festiveBg" cx="50%" cy="44%" r="65%">
+      <stop offset="0%" stop-color="#E6461E"/>
+      <stop offset="65%" stop-color="#C82612"/>
+      <stop offset="100%" stop-color="#8A120A"/>
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="960" height="720" fill="url(#festiveBg)"/>
+  <!-- Bottom golden stage strip -->
+  <rect x="0" y="592" width="960" height="128" fill="#E8C65A"/>
+  <line x1="0" y1="592" x2="960" y2="592" stroke="#9A3010" stroke-width="4"/>
+  <!-- Ornamental traditional cloud/coin border motifs -->
+  <g fill="none" stroke="#F6CA44" stroke-width="5">
+    <rect x="22" y="22" width="916" height="552" rx="14"/>
+    <rect x="34" y="34" width="892" height="528" rx="8" stroke="#FFE88A" stroke-width="2.5" stroke-dasharray="14 8"/>
+  </g>
+  <!-- Four corner golden peonies / auspicious medallions -->
+  <g fill="#F4C430" stroke="#8C2208" stroke-width="3">
+    <circle cx="62" cy="62" r="28"/><circle cx="62" cy="62" r="14" fill="#E6521E"/>
+    <circle cx="898" cy="62" r="28"/><circle cx="898" cy="62" r="14" fill="#E6521E"/>
+    <circle cx="62" cy="534" r="28"/><circle cx="62" cy="534" r="14" fill="#E6521E"/>
+    <circle cx="898" cy="534" r="28"/><circle cx="898" cy="534" r="14" fill="#E6521E"/>
+  </g>
+  <!-- Decorative golden lantern & cloud patterns on right -->
+  <g opacity="0.26" fill="#FFD858">
+    <circle cx="690" cy="240" r="110"/>
+    <circle cx="750" cy="360" r="85"/>
+    <circle cx="580" cy="390" r="70"/>
+  </g>
+  <!-- Retro folk golden banner title on right half -->
+  <text x="680" y="255" fill="#FFE66E" stroke="#6E0E06" stroke-width="3" font-family="Songti SC, serif" font-size="68" font-weight="bold" text-anchor="middle">回县好滋味</text>
+  <text x="680" y="325" fill="#FFF7D6" font-family="Songti SC, serif" font-size="28" font-weight="bold" text-anchor="middle">· 迎春特辑  百年老汤 ·</text>
+  <rect x="520" y="365" width="320" height="4" fill="#FFE66E"/>
+  <text x="680" y="420" fill="#FFE8A8" font-family="Songti SC, serif" font-size="24" text-anchor="middle">欢迎各位居民朋友准时收看</text>
+</svg>

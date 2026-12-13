@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 440" width="800" height="440">
+  <rect x="0" y="0" width="800" height="440" fill="#0A142E"/>
+  <!-- Blueprint grid -->
+  <g stroke="#1C3466" stroke-width="1">
+    <line x1="0" y1="55" x2="800" y2="55"/><line x1="0" y1="110" x2="800" y2="110"/>
+    <line x1="0" y1="165" x2="800" y2="165"/><line x1="0" y1="220" x2="800" y2="220"/>
+    <line x1="0" y1="275" x2="800" y2="275"/><line x1="0" y1="330" x2="800" y2="330"/>
+    <line x1="0" y1="385" x2="800" y2="385"/>
+    <line x1="100" y1="0" x2="100" y2="440"/><line x1="200" y1="0" x2="200" y2="440"/>
+    <line x1="300" y1="0" x2="300" y2="440"/><line x1="400" y1="0" x2="400" y2="440"/>
+    <line x1="500" y1="0" x2="500" y2="440"/><line x1="600" y1="0" x2="600" y2="440"/>
+    <line x1="700" y1="0" x2="700" y2="440"/>
+  </g>
+  <!-- Outer compound wall -->
+  <rect x="44" y="34" width="712" height="372" fill="none" stroke="#9BB9F2" stroke-width="3"/>
+  <!-- Buildings 1 to 5 -->
+  <g fill="#122452" stroke="#D5E3FF" stroke-width="2.5">
+    <rect x="82" y="74" width="128" height="90"/>
+    <rect x="252" y="74" width="128" height="90"/>
+    <rect x="422" y="74" width="128" height="90"/>
+    <rect x="82" y="256" width="160" height="96"/>
+    <rect x="292" y="256" width="160" height="96"/>
+  </g>
+  <!-- Empty lot on east side (no Building 6) -->
+  <rect x="594" y="74" width="124" height="278" fill="none" stroke="#4F6FA8" stroke-width="2" stroke-dasharray="8 6"/>
+  <!-- Guard Booth near south gate -->
+  <rect x="498" y="328" width="66" height="50" fill="#1F3E82" stroke="#FFFFFF" stroke-width="2.5"/>
+  <!-- Blueprint labels -->
+  <g fill="#D5E3FF" font-family="Songti SC, Heiti SC, sans-serif" font-size="20" text-anchor="middle">
+    <text x="146" y="126">1号楼</text>
+    <text x="316" y="126">2号楼</text>
+    <text x="486" y="126">3号楼</text>
+    <text x="162" y="311">4号楼</text>
+    <text x="372" y="311">5号楼</text>
+    <text x="531" y="360" font-size="16">值班室</text>
+    <text x="656" y="218" fill="#6D8EC9" font-size="18">空地 / 绿化带</text>
+  </g>
+</svg>

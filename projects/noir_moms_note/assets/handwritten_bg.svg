@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <rect x="0" y="0" width="1280" height="720" fill="#080809"/>
+  <!-- Faint tilted crumpled paper sheet in upper-left background -->
+  <g transform="rotate(-7 430 340)" opacity="0.28">
+    <rect x="150" y="60" width="540" height="580" fill="#3A352E" stroke="#5A5348" stroke-width="2"/>
+    <g fill="#12100E" font-family="Songti SC, serif" font-size="18">
+      <text x="190" y="128">1. 如果深夜有人敲门，不要去看猫眼，无论门外是谁的声音。</text>
+      <text x="190" y="168">2. 晚上家里永远只有你一个人。</text>
+      <text x="190" y="208">3. 如果客厅传来奇怪的脚步声，请立刻锁好卧室门。</text>
+      <text x="190" y="248">4. 冰箱上只贴了三张便签，若看到第四张请不要读出声。</text>
+      <text x="190" y="288">5. 停电时不要点蜡烛，保持黑暗直到天亮。</text>
+      <text x="190" y="328">6. 妈妈明天早上六点才会回来。</text>
+      <text x="190" y="368">7. 如果听到厨房水龙头打开的声音，绝对不要出去看。</text>
+      <text x="190" y="408">8. 乖乖待在房间里，不要相信任何人。</text>
+    </g>
+  </g>
+</svg>

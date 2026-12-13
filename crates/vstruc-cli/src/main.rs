@@ -1,0 +1,985 @@
+mod audio_cmd;
+mod inspect;
+
+use anyhow::{bail, Context, Result};
+use audio_cmd::{handle_audio_command, AudioAction};
+use clap::{Parser, Subcommand, ValueEnum};
+use schemars::schema_for;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+use vstruc_audio::{mix_timeline_audio, prepare_timeline_audio};
+use vstruc_core::{
+    resolve_timeline, validate_timeline, AudioBed, AudioScoreDocument, BedKind, Rgba, Timeline,
+};
+use vstruc_pack_analog::templates::default_template_search_dirs;
+use vstruc_pack_analog::{
+    compile_analog_script_with_search_dirs, discover_all_templates, list_channels,
+    parse_hex_color, resolve_template, save_custom_template, AnalogTapeScript,
+    ChannelTemplate, DisclaimerOverlay, SlideTheme, StationBugOverlay,
+    TemplatePalette, TickerOverlay,
+};
+use vstruc_render::{render_timeline_to_mp4, HwAccelMode, RenderOptions, RenderStats};
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "vstruc",
+    version,
+    about = "High-performance multi-channel structured video rendering engine CLI for AI agents"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// List all available channels (8 built-in channels + agent-created custom templates).
+    Channels {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create, inspect, list, or export schema for custom reusable retro/horror templates.
+    Template {
+        #[command(subcommand)]
+        action: TemplateAction,
+    },
+    /// Programmatic procedural audio generation (25 SFX presets, 11 generative beds, multi-track music & DSP).
+    Audio {
+        #[command(subcommand)]
+        action: AudioAction,
+    },
+    /// Initialize a starter project directory for any built-in or custom channel template.
+    Init {
+        /// Target directory to initialize.
+        dir: PathBuf,
+        /// Channel/template id (e.g. county_tv, local_news, cable_epg, noir_sketch, vhs_archive, or any custom template).
+        #[arg(long, default_value = "vhs_archive")]
+        channel: String,
+    },
+    /// Emit machine-readable JSON Schema for AI agents.
+    Schema {
+        #[arg(long, value_enum, default_value_t = SchemaTarget::Analog)]
+        target: SchemaTarget,
+    },
+    /// Validate a YAML/JSON video script before rendering.
+    Validate {
+        script: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Prepare and cache TTS/audio assets and print resolved clip durations.
+    Assets {
+        script: PathBuf,
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compile, synthesize audio, and render a script to MP4 at high speed.
+    Render {
+        script: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Fast low-res draft mode (preserves 4:3 or 16:9 @ 15fps) for sub-second AI iteration.
+        #[arg(long)]
+        draft: bool,
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        fps: Option<u32>,
+        #[arg(long, value_enum, default_value_t = CliHwAccel::Auto)]
+        hwaccel: CliHwAccel,
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Print detailed stage-by-stage timing & throughput breakdown.
+        #[arg(long)]
+        benchmark: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Probe an MP4 and generate a tiled contact-sheet PNG for visual QA.
+    Inspect {
+        video: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 4)]
+        cols: u32,
+        #[arg(long, default_value_t = 3)]
+        rows: u32,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum TemplateAction {
+    /// Create and save a brand-new reusable channel template with custom retro styles & TV overlays.
+    Create {
+        /// Unique template ID (e.g. huixian_food, campus_radio, vcd_karaoke).
+        id: String,
+        /// Optional YAML/JSON ChannelTemplate file to import directly.
+        #[arg(long)]
+        from: Option<PathBuf>,
+        /// Human-readable display name.
+        #[arg(long)]
+        name: Option<String>,
+        /// Short template description.
+        #[arg(long)]
+        description: Option<String>,
+        /// Base template to inherit defaults from (default: county_tv).
+        #[arg(long, default_value = "county_tv")]
+        base: String,
+        /// Aspect ratio shorthand: "4:3" (960x720), "16:9" (1280x720), or "9:16" (720x1280).
+        #[arg(long)]
+        aspect: Option<String>,
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        /// Retro post-process style: vhs1996 | warm_cable_tv | aged_vcd | noir_film | eas_broadcast | cctv_night | dossier_terminal | retro_monitor | clean.
+        #[arg(long)]
+        retro_fx: Option<String>,
+        /// Frame decoration: none | simple | double_gold | news_bar.
+        #[arg(long)]
+        frame: Option<String>,
+        /// Hex background color (e.g. "#A81C12").
+        #[arg(long)]
+        bg: Option<String>,
+        /// Hex foreground text color (e.g. "#FFF8E0").
+        #[arg(long)]
+        fg: Option<String>,
+        /// Hex accent color (e.g. "#FFD648").
+        #[arg(long)]
+        accent: Option<String>,
+        /// Hex border color (e.g. "#F2C038").
+        #[arg(long)]
+        border: Option<String>,
+        /// Persistent top-left TV station bug text (e.g. "回县电视台").
+        #[arg(long)]
+        station_bug: Option<String>,
+        /// Optional persistent top-left TV station logo SVG/PNG path.
+        #[arg(long)]
+        station_logo: Option<PathBuf>,
+        /// Persistent top-right warning / channel tag (e.g. "本片含惊悚恐怖虚构内容请谨慎观看！").
+        #[arg(long)]
+        disclaimer: Option<String>,
+        /// Persistent bottom scrolling cable TV hotline/news ticker text.
+        #[arg(long)]
+        ticker: Option<String>,
+        /// Save globally under ~/.vstruc/templates instead of workspace ./.vstruc/templates.
+        #[arg(long)]
+        global: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List all discovered templates (both built-in and custom).
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print full definition of a built-in or custom template.
+    Show {
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Emit JSON Schema for `ChannelTemplate` YAML files.
+    Schema,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum SchemaTarget {
+    Analog,
+    Ir,
+    Template,
+    AudioScore,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum CliHwAccel {
+    Auto,
+    Videotoolbox,
+    Cpu,
+}
+
+impl From<CliHwAccel> for HwAccelMode {
+    fn from(value: CliHwAccel) -> Self {
+        match value {
+            CliHwAccel::Auto => HwAccelMode::Auto,
+            CliHwAccel::Videotoolbox => HwAccelMode::VideoToolbox,
+            CliHwAccel::Cpu => HwAccelMode::Cpu,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RenderJsonReport {
+    output: PathBuf,
+    total_wall_ms: u128,
+    audio_prepare_ms: u128,
+    audio_mix_ms: u128,
+    render: RenderStats,
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+
+    match cli.command {
+        Commands::Channels { json } => cmd_channels(json),
+        Commands::Template { action } => cmd_template(action),
+        Commands::Audio { action } => handle_audio_command(action),
+        Commands::Init { dir, channel } => cmd_init(&dir, &channel),
+        Commands::Schema { target } => cmd_schema(target),
+        Commands::Validate { script, json } => cmd_validate(&script, json),
+        Commands::Assets {
+            script,
+            cache_dir,
+            json,
+        } => cmd_assets(&script, cache_dir.as_deref(), json),
+        Commands::Render {
+            script,
+            output,
+            draft,
+            width,
+            height,
+            fps,
+            hwaccel,
+            cache_dir,
+            benchmark,
+            json,
+        } => cmd_render(
+            &script,
+            &output,
+            draft,
+            width,
+            height,
+            fps,
+            hwaccel.into(),
+            cache_dir.as_deref(),
+            benchmark,
+            json,
+        ),
+        Commands::Inspect {
+            video,
+            output,
+            cols,
+            rows,
+            json,
+        } => {
+            let report = inspect::inspect_video(&video, &output, cols, rows)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Inspected {} ({}x{}, {:.2}s, {}, audio: {:?}) -> contact sheet {}",
+                    report.video_path.display(),
+                    report.width,
+                    report.height,
+                    report.duration_sec,
+                    report.video_codec,
+                    report.audio_codec,
+                    report.preview_image.display()
+                );
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_channels(json: bool) -> Result<()> {
+    let channels = list_channels();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&channels)?);
+    } else {
+        println!("Available vstruc channels & templates ({}):", channels.len());
+        for ch in channels {
+            let tag = if ch.is_custom { "[custom]" } else { "[built-in]" };
+            println!(
+                "  - {:<14} {:<10} [{} {} | {}] {}",
+                ch.id, tag, ch.aspect_ratio, ch.default_resolution, ch.visual_style, ch.name
+            );
+            println!("    Scenes: {}", ch.recommended_scenes.join(", "));
+        }
+    }
+    Ok(())
+}
+
+fn cmd_template(action: TemplateAction) -> Result<()> {
+    match action {
+        TemplateAction::List { json } => cmd_channels(json),
+        TemplateAction::Schema => {
+            println!("{}", serde_json::to_string_pretty(&schema_for!(ChannelTemplate))?);
+            Ok(())
+        }
+        TemplateAction::Show { id, json } => {
+            let dirs = default_template_search_dirs(None);
+            let tmpl = resolve_template(&id, &dirs)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&tmpl)?);
+            } else {
+                println!("{}", serde_yaml::to_string(&tmpl)?);
+            }
+            Ok(())
+        }
+        TemplateAction::Create {
+            id,
+            from,
+            name,
+            description,
+            base,
+            aspect,
+            width,
+            height,
+            retro_fx,
+            frame,
+            bg,
+            fg,
+            accent,
+            border,
+            station_bug,
+            station_logo,
+            disclaimer,
+            ticker,
+            global,
+            json,
+        } => {
+            let dirs = default_template_search_dirs(None);
+            let mut tmpl = if let Some(from_path) = from {
+                let raw = std::fs::read_to_string(&from_path)
+                    .with_context(|| format!("Failed reading {}", from_path.display()))?;
+                let mut t: ChannelTemplate = if from_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("json"))
+                    .unwrap_or(false)
+                {
+                    serde_json::from_str(&raw)?
+                } else {
+                    serde_yaml::from_str(&raw)?
+                };
+                t.id = id.clone();
+                t
+            } else {
+                let mut inherited = resolve_template(&base, &dirs)?;
+                inherited.id = id.clone();
+                inherited.default_theme = SlideTheme::TemplateCustom;
+                inherited.is_custom = true;
+                inherited.source_path = None;
+                inherited
+            };
+
+            if let Some(n) = name {
+                tmpl.name = n;
+            }
+            if let Some(d) = description {
+                tmpl.description = d;
+            }
+            if let Some(asp) = aspect {
+                match asp.trim() {
+                    "4:3" => {
+                        tmpl.width = 960;
+                        tmpl.height = 720;
+                    }
+                    "16:9" => {
+                        tmpl.width = 1280;
+                        tmpl.height = 720;
+                    }
+                    "9:16" => {
+                        tmpl.width = 720;
+                        tmpl.height = 1280;
+                    }
+                    other => bail!("Unsupported --aspect '{other}'. Use 4:3, 16:9, or 9:16."),
+                }
+            }
+            if let Some(w) = width {
+                tmpl.width = w;
+            }
+            if let Some(h) = height {
+                tmpl.height = h;
+            }
+            if let Some(fx_str) = retro_fx {
+                let normalized = fx_str.trim().replace('-', "_").to_ascii_lowercase();
+                tmpl.retro_fx = serde_json::from_value(serde_json::Value::String(normalized))
+                    .with_context(|| {
+                        format!(
+                            "Invalid --retro-fx '{fx_str}'. Valid: vhs1996, warm_cable_tv, aged_vcd, noir_film, eas_broadcast, cctv_night, dossier_terminal, retro_monitor, clean"
+                        )
+                    })?;
+            }
+            if let Some(fr_str) = frame {
+                let normalized = fr_str.trim().replace('-', "_").to_ascii_lowercase();
+                tmpl.frame_style = serde_json::from_value(serde_json::Value::String(normalized))
+                    .with_context(|| {
+                        format!("Invalid --frame '{fr_str}'. Valid: none, simple, double_gold, news_bar")
+                    })?;
+            }
+
+            let mut palette_changed = false;
+            let mut pal: TemplatePalette = tmpl.palette.clone();
+            if let Some(h) = bg {
+                pal.bg = parse_hex_color(&h)?;
+                palette_changed = true;
+            }
+            if let Some(h) = fg {
+                pal.fg = parse_hex_color(&h)?;
+                palette_changed = true;
+            }
+            if let Some(h) = accent {
+                pal.accent = parse_hex_color(&h)?;
+                palette_changed = true;
+            }
+            if let Some(h) = border {
+                pal.border = parse_hex_color(&h)?;
+                palette_changed = true;
+            }
+            tmpl.palette = pal;
+            if palette_changed {
+                tmpl.default_theme = SlideTheme::TemplateCustom;
+            }
+
+            if station_bug.is_some() || station_logo.is_some() {
+                let mut bug = tmpl.station_bug.unwrap_or(StationBugOverlay {
+                    text: tmpl.name.clone(),
+                    logo: None,
+                    color: Rgba::rgb(255, 252, 242),
+                    shadow_color: Rgba::new(0, 0, 0, 245),
+                });
+                if let Some(sb) = station_bug {
+                    bug.text = sb;
+                }
+                if let Some(sl) = station_logo {
+                    bug.logo = Some(sl);
+                }
+                tmpl.station_bug = Some(bug);
+            }
+            if let Some(disc) = disclaimer {
+                tmpl.disclaimer_tag = if disc.trim().is_empty() {
+                    None
+                } else {
+                    Some(DisclaimerOverlay {
+                        text: disc,
+                        color: Rgba::rgb(255, 244, 212),
+                        shadow_color: Rgba::new(0, 0, 0, 240),
+                    })
+                };
+            }
+            if let Some(tk) = ticker {
+                tmpl.bottom_ticker = if tk.trim().is_empty() {
+                    None
+                } else {
+                    Some(TickerOverlay {
+                        text: tk,
+                        bg_color: Rgba::new(14, 34, 96, 228),
+                        text_color: Rgba::rgb(255, 236, 122),
+                        speed_px_per_sec: 120.0,
+                    })
+                };
+            }
+            if tmpl.audio_beds.is_empty() {
+                tmpl.audio_beds = vec![
+                    AudioBed {
+                        kind: BedKind::TapeHiss,
+                        gain: 0.07,
+                    },
+                    AudioBed {
+                        kind: BedKind::MainsHum60Hz,
+                        gain: 0.05,
+                    },
+                    AudioBed {
+                        kind: BedKind::AnalogDrone,
+                        gain: 0.10,
+                    },
+                ];
+            }
+
+            let target_dir = if global {
+                let home = std::env::var("HOME").context("HOME env var not set")?;
+                PathBuf::from(home).join(".vstruc").join("templates")
+            } else {
+                std::env::current_dir()?.join(".vstruc").join("templates")
+            };
+
+            let saved_path = save_custom_template(&tmpl, &target_dir)?;
+            if json {
+                #[derive(Serialize)]
+                struct CreatedOut<'a> {
+                    saved_path: PathBuf,
+                    template: &'a ChannelTemplate,
+                }
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&CreatedOut {
+                        saved_path,
+                        template: &tmpl,
+                    })?
+                );
+            } else {
+                println!(
+                    "Created custom template '{}' ({}x{}, {:?}) -> {}",
+                    tmpl.id,
+                    tmpl.width,
+                    tmpl.height,
+                    tmpl.retro_fx,
+                    saved_path.display()
+                );
+                println!("Use it in any tape.yaml with `channel: {}` or scaffold via `vstruc init ./my_show --channel {}`.", tmpl.id, tmpl.id);
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_init(dir: &Path, channel: &str) -> Result<()> {
+    let dirs = default_template_search_dirs(Some(dir));
+    let tmpl = resolve_template(channel, &dirs)?;
+    std::fs::create_dir_all(dir)?;
+
+    let starter = match tmpl.id.as_str() {
+        "noir_sketch" => r#"pack: analog-horror
+channel: noir_sketch
+meta:
+  title: "客厅留下的纸条"
+  organization: "规则怪谈"
+  year: "2026"
+  tape_id: "NOTE #01"
+  date_label: "12/??"
+  seed: 20261213
+
+voice:
+  provider: auto
+  rate: "-10%"
+  broadcast_filter: false
+
+scenes:
+  - id: cover
+    type: title_card
+    heading: "客厅留下的纸条"
+    subheading: "规 则 怪 谈"
+    duration_sec: 3.2
+
+  - id: rule_18
+    type: waveform_card
+    section_label: "规则 18"
+    caption: "不要尝试自杀"
+    strike_caption: true
+    sub_bass_hit: true
+    narration: "规则十八，不要尝试离开这里。"
+
+  - id: chapter_mid
+    type: chapter_card
+    title: "在饭碗底下发现的纸条"
+    subtitle: "（字迹异常潦草，勉强能看清部分）"
+    watermark_text: "逃"
+    narration: "在饭碗底下发现的纸条，字迹异常潦草。"
+
+  - id: crawl
+    type: marquee_crawl
+    text: "……别……回……头……快……跑……不要开门……"
+    speed_px_per_sec: 195
+    duration_sec: 4.0
+
+  - id: outro
+    type: ending_credits
+    headline: "你，遵守了几条？"
+    credits: "由 vstruc noir_sketch 频道生成"
+    duration_sec: 4.5
+"#
+        .to_string(),
+        "county_tv" => r#"pack: analog-horror
+channel: county_tv
+meta:
+  title: "回县好滋味"
+  organization: "回县电视台"
+  year: "1997"
+  tape_id: "CH-02"
+  date_label: "1997/01/28"
+  seed: 19970128
+
+tv_overlay:
+  station_name: "回县电视台"
+  disclaimer: "本片含惊悚恐怖虚构内容请谨慎观看！"
+
+scenes:
+  - id: bars
+    type: color_bars
+    duration_sec: 1.8
+    tone: calibration
+
+  - id: commercial_intro
+    type: tv_broadcast
+    badge: "回县好滋味"
+    headline: "迎春特辑：老街肉丸汤 鲜香每一天！"
+    subline: "地址：回县老菜场东口 · 每日凌晨两点开灶"
+    corrupt_at: 0.62
+    corrupt_headline: "千万不要问老板，肉是从哪儿来的。"
+    sub_bass_hit: true
+    narration: "欢迎收看回县好滋味！老街肉丸汤，每天凌晨准时开灶，欢迎各位街坊前来品尝。"
+
+  - id: ending
+    type: dead_air
+    whisper_text: "附注：回县老菜场已于一九九五年拆除。\n如果你在电视上看见了广告地址，请立刻关机。"
+    reveal_at: 0.30
+    duration_sec: 4.5
+"#
+        .to_string(),
+        "local_news" => r#"pack: analog-horror
+channel: local_news
+meta:
+  title: "回县晚间新闻"
+  organization: "回县电视台新闻部"
+  year: "1998"
+  tape_id: "NEWS #11"
+  date_label: "1998/10/14"
+  seed: 19981014
+
+tv_overlay:
+  station_name: "回县电视台"
+  disclaimer: "晚间直播 LIVE"
+
+scenes:
+  - id: bars
+    type: color_bars
+    duration_sec: 1.8
+    tone: eas
+
+  - id: news_lead
+    type: tv_broadcast
+    badge: "回县新闻"
+    headline: "惠溪安置房一区近期夜间停电通告"
+    subline: "请居民在晚间十点后关闭门窗，勿在楼道逗留"
+    corrupt_at: 0.60
+    corrupt_headline: "【信号中断：不要看楼道里的那个人】"
+    narration: "各位观众晚上好，欢迎收看回县晚间新闻。今晚十点起安置房一区将实施临时供电检修。"
+
+  - id: ending
+    type: dead_air
+    whisper_text: "本台今晚并未安排新闻直播。"
+    reveal_at: 0.35
+    duration_sec: 4.0
+"#
+        .to_string(),
+        "cable_epg" => r#"pack: analog-horror
+channel: cable_epg
+meta:
+  title: "回县有线点播台"
+  organization: "回县广播电视局"
+  year: "1999"
+  tape_id: "CH-14"
+  date_label: "1999/06/04"
+  seed: 19990604
+
+scenes:
+  - id: bars
+    type: color_bars
+    duration_sec: 1.6
+    tone: calibration
+
+  - id: epg_guide
+    type: cable_schedule
+    channel_header: "回县有线点播台  ·  午夜节目单"
+    clock_label: "00:42"
+    rows:
+      - time: "00:15"
+        title: "《迎春布艺》夜间导购（重播）"
+        tag: "正常"
+      - time: "00:30"
+        title: "《回县二中》校友风采录"
+        tag: "正常"
+      - time: "00:45"
+        title: "【04号点播】观众自送录像带"
+        tag: "即将播出"
+        highlight: true
+      - time: "01:00"
+        title: "全频道检修彩条"
+        tag: "停播"
+    corrupt_row_index: 2
+    corrupt_at: 0.58
+    corrupt_row_text: "【04号点播】不要换台，我正在看着你的客厅"
+    hotline_footer: "点播热线：168-99404（请勿在凌晨重复拨打）"
+    narration: "欢迎收看回县有线点播台，稍后零点四十五分将为您播放观众点播节目。"
+"#
+        .to_string(),
+        _ => format!(
+            r#"pack: analog-horror
+channel: {id}
+meta:
+  title: "{name}"
+  organization: "{org}"
+  year: "1998"
+  tape_id: "ARCHIVE #01"
+  date_label: "1998/11/04"
+  seed: 19981104
+
+scenes:
+  - id: intro
+    type: title_card
+    heading: "{name}"
+    subheading: "由自定义模板 {id} 驱动"
+    warning_footer: "本片含惊悚恐怖虚构内容请谨慎观看！"
+    narration: "欢迎收看{name}，请认真遵守以下注意事项。"
+
+  - id: seg_1
+    type: tv_broadcast
+    badge: "{org}"
+    headline: "请留意画面中的异常细节"
+    subline: "支持接入任意外部 PNG / JPG / SVG 素材"
+    corrupt_at: 0.62
+    corrupt_headline: "它已经发现你在看这段录像了。"
+    narration: "如果画面开始出现异常色偏或杂音，请立刻停止观看。"
+
+  - id: ending
+    type: dead_air
+    whisper_text: "如果你看到了异常红字，请立刻关闭屏幕。"
+    reveal_at: 0.35
+    duration_sec: 4.0
+"#,
+            id = tmpl.id,
+            name = tmpl.name,
+            org = tmpl
+                .station_bug
+                .as_ref()
+                .map(|b| b.text.as_str())
+                .unwrap_or(&tmpl.name)
+        ),
+    };
+
+    let out = dir.join("tape.yaml");
+    std::fs::write(&out, starter)?;
+    println!("Initialized '{}' starter project at {}", tmpl.id, out.display());
+    Ok(())
+}
+
+fn cmd_schema(target: SchemaTarget) -> Result<()> {
+    let json = match target {
+        SchemaTarget::Analog => serde_json::to_string_pretty(&schema_for!(AnalogTapeScript))?,
+        SchemaTarget::Ir => serde_json::to_string_pretty(&schema_for!(Timeline))?,
+        SchemaTarget::Template => serde_json::to_string_pretty(&schema_for!(ChannelTemplate))?,
+        SchemaTarget::AudioScore => serde_json::to_string_pretty(&schema_for!(AudioScoreDocument))?,
+    };
+    println!("{json}");
+    Ok(())
+}
+
+fn cmd_validate(script: &Path, json: bool) -> Result<()> {
+    let (timeline, base_dir) = load_timeline(script)?;
+    let report = validate_timeline(&timeline, Some(&base_dir));
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "Validation: {} (clips: {}, errors: {}, warnings: {})",
+            if report.ok { "OK" } else { "FAILED" },
+            report.clip_count,
+            report.errors.len(),
+            report.warnings.len()
+        );
+        for d in &report.errors {
+            eprintln!("  [ERROR] {} ({:?}): {}", d.code, d.clip_id, d.message);
+        }
+        for d in &report.warnings {
+            eprintln!("  [WARN]  {} ({:?}): {}", d.code, d.clip_id, d.message);
+        }
+    }
+    if !report.ok {
+        bail!("Validation failed with {} error(s)", report.errors.len());
+    }
+    Ok(())
+}
+
+fn cmd_assets(script: &Path, cache_dir: Option<&Path>, json: bool) -> Result<()> {
+    let (timeline, base_dir) = load_timeline(script)?;
+    let cache = resolve_cache_dir(cache_dir, &base_dir);
+    let (probed, report) = prepare_timeline_audio(&timeline, &base_dir, &cache)?;
+    let resolved = resolve_timeline(timeline, &probed);
+
+    if json {
+        #[derive(Serialize)]
+        struct Out<'a> {
+            total_frames: u32,
+            total_duration_sec: f32,
+            audio: &'a vstruc_audio::PreparedAudioReport,
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&Out {
+                total_frames: resolved.total_frames,
+                total_duration_sec: resolved.total_duration_sec,
+                audio: &report,
+            })?
+        );
+    } else {
+        println!(
+            "Prepared {} audio asset(s) in {} | Total duration: {:.2}s ({} frames)",
+            report.assets.len(),
+            report.cache_dir.display(),
+            resolved.total_duration_sec,
+            resolved.total_frames
+        );
+        for a in &report.assets {
+            println!(
+                "  - {}[{}]: {:.2}s via {} (cached={})",
+                a.clip_id, a.event_index, a.duration_sec, a.provider_used, a.cached
+            );
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_render(
+    script: &Path,
+    output: &Path,
+    draft: bool,
+    width: Option<u32>,
+    height: Option<u32>,
+    fps: Option<u32>,
+    hwaccel: HwAccelMode,
+    cache_dir: Option<&Path>,
+    benchmark: bool,
+    json: bool,
+) -> Result<()> {
+    let t_total = Instant::now();
+    let (mut timeline, base_dir) = load_timeline(script)?;
+
+    if draft {
+        let is_wide = timeline.spec.width * 10 > timeline.spec.height * 15;
+        let is_tall = timeline.spec.height > timeline.spec.width;
+        timeline.spec.width = width.unwrap_or(if is_wide {
+            640
+        } else if is_tall {
+            360
+        } else {
+            480
+        });
+        timeline.spec.height = height.unwrap_or(if is_tall { 640 } else { 360 });
+        timeline.spec.fps = fps.unwrap_or(15);
+    } else {
+        if let Some(w) = width {
+            timeline.spec.width = w;
+        }
+        if let Some(h) = height {
+            timeline.spec.height = h;
+        }
+        if let Some(f) = fps {
+            timeline.spec.fps = f;
+        }
+    }
+
+    let report = validate_timeline(&timeline, Some(&base_dir));
+    if !report.ok {
+        for e in &report.errors {
+            eprintln!("[ERROR] {} ({:?}): {}", e.code, e.clip_id, e.message);
+        }
+        bail!("Aborting render due to {} validation error(s)", report.errors.len());
+    }
+
+    let cache = resolve_cache_dir(cache_dir, &base_dir);
+    let t_audio_prep = Instant::now();
+    let (probed, _audio_report) = prepare_timeline_audio(&timeline, &base_dir, &cache)?;
+    let audio_prepare_ms = t_audio_prep.elapsed().as_millis();
+
+    let resolved = resolve_timeline(timeline, &probed);
+
+    let t_mix = Instant::now();
+    let master_wav = cache.join("master_mix.wav");
+    mix_timeline_audio(&resolved, &master_wav)?;
+    let audio_mix_ms = t_mix.elapsed().as_millis();
+
+    let opts = RenderOptions {
+        hwaccel,
+        draft_mode: draft,
+        batch_size: None,
+    };
+    let stats = render_timeline_to_mp4(&resolved, &base_dir, Some(&master_wav), output, &opts)?;
+    let total_wall_ms = t_total.elapsed().as_millis();
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&RenderJsonReport {
+                output: output.to_path_buf(),
+                total_wall_ms,
+                audio_prepare_ms,
+                audio_mix_ms,
+                render: stats,
+            })?
+        );
+    } else if benchmark {
+        println!("Rendered -> {}", output.display());
+        println!(
+            "  Spec     : {}x{} @ {}fps ({} frames, {:.2}s)",
+            stats.width, stats.height, stats.fps, stats.total_frames, stats.duration_sec
+        );
+        println!("  Encoder  : {}", stats.encoder);
+        println!("  AudioPrep: {} ms", audio_prepare_ms);
+        println!("  AudioMix : {} ms", audio_mix_ms);
+        println!("  Compile  : {} ms", stats.compile_ms);
+        println!(
+            "  Render+Enc: {} ms ({:.1} fps | {:.1}x realtime)",
+            stats.render_and_encode_ms, stats.effective_fps, stats.realtime_multiplier
+        );
+        println!("  WallTotal: {} ms", total_wall_ms);
+    } else {
+        println!(
+            "Rendered {} ({}x{} @ {}fps, {:.2}s) in {:.2}s ({:.1} fps via {})",
+            output.display(),
+            stats.width,
+            stats.height,
+            stats.fps,
+            stats.duration_sec,
+            total_wall_ms as f64 / 1000.0,
+            stats.effective_fps,
+            stats.encoder
+        );
+    }
+
+    Ok(())
+}
+
+fn load_timeline(script_path: &Path) -> Result<(Timeline, PathBuf)> {
+    let raw = std::fs::read_to_string(script_path)
+        .with_context(|| format!("Failed reading script {}", script_path.display()))?;
+    let base_dir = script_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+
+    let is_json = script_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("json"))
+        .unwrap_or(false);
+
+    let val: serde_json::Value = if is_json {
+        serde_json::from_str(&raw).context("Invalid JSON script")?
+    } else {
+        let yaml_val: serde_yaml::Value = serde_yaml::from_str(&raw).context("Invalid YAML script")?;
+        serde_json::to_value(yaml_val)?
+    };
+
+    if val.get("scenes").is_some() || val.get("pack").is_some() {
+        let analog: AnalogTapeScript =
+            serde_json::from_value(val).context("Failed parsing Analog Horror script")?;
+        let search_dirs = default_template_search_dirs(Some(&base_dir));
+        let _ = discover_all_templates(&search_dirs);
+        Ok((
+            compile_analog_script_with_search_dirs(&analog, &search_dirs)?,
+            base_dir,
+        ))
+    } else {
+        let timeline: Timeline =
+            serde_json::from_value(val).context("Failed parsing universal Timeline IR")?;
+        Ok((timeline, base_dir))
+    }
+}
+
+fn resolve_cache_dir(explicit: Option<&Path>, base_dir: &Path) -> PathBuf {
+    match explicit {
+        Some(p) => p.to_path_buf(),
+        None => base_dir.join(".vstruc-cache"),
+    }
+}

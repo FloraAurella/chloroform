@@ -1,0 +1,12 @@
+[package]
+name = "vstruc-pack-analog"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+vstruc-core.workspace = true

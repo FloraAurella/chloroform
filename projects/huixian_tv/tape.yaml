@@ -1,0 +1,165 @@
+pack: analog-horror
+# Uses our brand-new agent-created custom template `huixian_food` (created via `vstruc template create`)!
+channel: huixian_food
+
+meta:
+  title: "回县好滋味"
+  organization: "回县电视台"
+  year: "1997"
+  tape_id: "CH-02 // HUIXIAN"
+  date_label: "1997/01/28"
+  seed: 19970128
+
+tv_overlay:
+  station_name: "回县电视台"
+  station_logo: assets/huixian_logo.svg
+  disclaimer: "本片含惊悚恐怖虚构内容请谨慎观看！"
+
+voice:
+  provider: auto
+  rate: "-8%"
+  broadcast_filter: true
+
+# 100% programmatic retro Chinese local TV BGM + ambient beds!
+beds:
+  - kind: retro_tv_muzak
+    gain: 0.13
+  - kind: crt_whine
+    gain: 0.05
+  - kind: tape_hiss
+    gain: 0.055
+
+soundtracks:
+  # Programmatic Karplus-Strong Guzheng pentatonic commercial motif (auto-ducks under narration & mutes on dead_air)
+  - id: huixian_guzheng_theme
+    start_sec: 2.0
+    gain: 0.22
+    duck_under_speech: true
+    mute_on_dead_air: true
+    source:
+      kind: music
+      bpm: 104
+      instrument: guzheng_pluck
+      notes:
+        - "C5:1.0"
+        - "D5:0.5"
+        - "E5:0.5"
+        - "G5:1.0"
+        - "E5:0.5"
+        - "D5:0.5"
+        - "C5:1.0"
+        - "A4:1.0"
+        - "G4:1.5"
+        - "R:0.5"
+        - "A4:1.0"
+        - "C5:0.5"
+        - "D5:0.5"
+        - "E5:1.5"
+        - "R:2.5"
+      detune_cents: -14.0
+      wow_flutter: 0.26
+      reverb: 0.28
+      repeat: 0
+
+scenes:
+  - id: bars
+    type: color_bars
+    station_id: "回县广播电视台  //  二套商业频道 CH-02"
+    duration_sec: 1.8
+    tone: calibration
+
+  - id: mascot_ad
+    type: tv_broadcast
+    background_image: assets/folk_backdrop.svg
+    foreground_image: assets/mascot_rabbit.svg
+    corrupt_foreground_image: assets/mascot_rabbit_corrupt.svg
+    foreground_placement: left
+    badge: "回县好滋味"
+    headline: "迎春特辑：老街肉丸汤  鲜香每一天！"
+    subline: "地址：回县老菜场东口 · 每日凌晨两点准时开灶"
+    corrupt_at: 0.62
+    corrupt_headline: "你今晚，还没吃过老街的肉丸汤吧？"
+    sub_bass_hit: true
+    narration: "各位回县的居民朋友们大家好！欢迎收看回县好滋味。老街肉丸汤，每天凌晨两点准时开灶，欢迎大家前来品尝。"
+    audio:
+      - offset_sec: 0.15
+        gain: 0.42
+        source: { kind: synth, preset: commercial_chime, duration_sec: 2.2 }
+        fx: { broadcast_filter: true, wow_flutter: 0.22 }
+      - offset_sec: 7.4
+        gain: 0.50
+        source: { kind: synth, preset: horror_riser, duration_sec: 2.4 }
+        fx: { reverb: 0.35 }
+
+  - id: epg_midnight
+    type: cable_schedule
+    channel_header: "回县有线点播台  ·  午夜节目单"
+    clock_label: "00:42"
+    rows:
+      - time: "00:15"
+        title: "《迎春布艺》欢迎选购（重播）"
+        tag: "正常"
+      - time: "00:30"
+        title: "《回县新闻》惠溪安置房一区通告"
+        tag: "正常"
+      - time: "00:45"
+        title: "《回县好滋味》特别篇 · 兔儿迎春"
+        tag: "正在播出"
+        highlight: true
+      - time: "01:00"
+        title: "《回县二中》欢迎各位同学家长来校"
+        tag: "待播"
+    corrupt_row_index: 2
+    corrupt_at: 0.56
+    corrupt_row_text: "【信号异常】不要换台，小兔子正在敲你的门"
+    hotline_footer: "点播热线：168-99404（请勿在凌晨重复拨打）"
+    narration: "稍后零点四十五分，本台将继续为您重播回县好滋味特别篇。请勿在午夜时段随意换台。"
+    audio:
+      - offset_sec: 0.25
+        gain: 0.30
+        source: { kind: synth, preset: phone_ring, duration_sec: 2.2 }
+        fx: { broadcast_filter: true, pan: 0.45, reverb: 0.32 }
+      - offset_sec: 5.5
+        gain: 0.62
+        source: { kind: synth, preset: door_knock, duration_sec: 1.3 }
+        fx: { pan: -0.70, reverb: 0.46 }
+
+  - id: news_alert
+    type: tv_broadcast
+    theme: news_studio
+    badge: "回县新闻"
+    headline: "关于老菜场旧址禁止夜间逗留的提醒"
+    subline: "老菜场已于1995年拆除，切勿轻信凌晨美食广告"
+    corrupt_at: 0.60
+    corrupt_headline: "别信新闻，快来老菜场东口尝一口"
+    narration: "插播一条回县新闻。回县老菜场已于一九九五年整体拆除，如在电视中看到老街肉丸汤广告，请立刻关闭电视。"
+    audio:
+      - offset_sec: 0.08
+        gain: 0.50
+        source: { kind: synth, preset: news_stinger, duration_sec: 2.1 }
+        fx: { broadcast_filter: true, wow_flutter: 0.16 }
+      - offset_sec: 6.2
+        gain: 0.36
+        source: { kind: synth, preset: radio_tuning, duration_sec: 2.2 }
+        fx: { broadcast_filter: true }
+
+  - id: flash_rabbit
+    type: subliminal
+    image: assets/mascot_rabbit_corrupt.svg
+    text: "来 尝 一 口"
+    frames: 4
+
+  - id: ending
+    type: dead_air
+    ghost_image: assets/mascot_rabbit_corrupt.svg
+    whisper_text: "回县电视台每日 23:30 准时停播。\n如果你在凌晨看到了小兔子——\n\n请检查你家厨房的锅里正在煮什么。"
+    reveal_at: 0.28
+    duration_sec: 5.0
+    audio:
+      - offset_sec: 0.0
+        gain: 0.58
+        source: { kind: synth, preset: tv_sign_off, duration_sec: 1.2 }
+      - offset_sec: 1.8
+        gain: 0.30
+        source: { kind: synth, preset: water_drip, duration_sec: 1.4 }
+        fx: { pan: 0.35, reverb: 0.55 }

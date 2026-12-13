@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" width="800" height="460">
+  <!-- Minimalist white chalk hand-drawn suitcase & front door with taped note -->
+  <g fill="none" stroke="#EAE7E1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Ground line -->
+    <path d="M120 398 Q400 396 680 398" stroke-width="2.2" opacity="0.75"/>
+    <!-- Suitcase on left -->
+    <path d="M188 260 L306 258 L308 380 L186 382 Z"/>
+    <path d="M224 259 L224 236 Q247 232 270 236 L270 258"/>
+    <line x1="214" y1="260" x2="213" y2="381" stroke-width="2"/>
+    <line x1="280" y1="259" x2="281" y2="380" stroke-width="2"/>
+    <circle cx="206" cy="390" r="6"/>
+    <circle cx="288" cy="390" r="6"/>
+    <!-- Front door / fridge silhouette on right -->
+    <path d="M460 72 L620 70 L622 396 L458 397 Z"/>
+    <path d="M472 86 L608 85 L609 224 L471 225 Z" stroke-width="2.2"/>
+    <path d="M471 240 L609 239 L610 384 L470 385 Z" stroke-width="2.2"/>
+    <!-- Peephole circle -->
+    <circle cx="540" cy="144" r="9" stroke-width="2.5"/>
+    <circle cx="540" cy="144" r="2.5" fill="#EAE7E1"/>
+    <!-- Sticky note taped slightly crooked across middle -->
+    <path d="M504 198 L586 192 L592 258 L508 264 Z" fill="#0B0B0C" stroke="#EAE7E1" stroke-width="2.6"/>
+    <line x1="520" y1="216" x2="574" y2="212" stroke-width="1.8" opacity="0.8"/>
+    <line x1="521" y1="232" x2="570" y2="228" stroke-width="1.8" opacity="0.8"/>
+    <line x1="523" y1="247" x2="558" y2="244" stroke-width="1.8" opacity="0.8"/>
+  </g>
+</svg>

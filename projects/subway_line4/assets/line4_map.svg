@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420">
+  <rect x="0" y="0" width="800" height="420" fill="#0A1533"/>
+  <!-- Grid background -->
+  <g stroke="#182E63" stroke-width="1">
+    <line x1="0" y1="70" x2="800" y2="70"/><line x1="0" y1="140" x2="800" y2="140"/>
+    <line x1="0" y1="210" x2="800" y2="210"/><line x1="0" y1="280" x2="800" y2="280"/>
+    <line x1="0" y1="350" x2="800" y2="350"/>
+    <line x1="100" y1="0" x2="100" y2="420"/><line x1="200" y1="0" x2="200" y2="420"/>
+    <line x1="300" y1="0" x2="300" y2="420"/><line x1="400" y1="0" x2="400" y2="420"/>
+    <line x1="500" y1="0" x2="500" y2="420"/><line x1="600" y1="0" x2="600" y2="420"/>
+    <line x1="700" y1="0" x2="700" y2="420"/>
+  </g>
+  <rect x="30" y="26" width="740" height="368" fill="none" stroke="#8EB0EC" stroke-width="2.5"/>
+  <!-- Header inside map -->
+  <text x="58" y="68" fill="#B5CEF8" font-family="Songti SC, Heiti SC, sans-serif" font-size="22" font-weight="bold">四号线夜间运行图（全线共 7 站 · 末班车 00:13）</text>
+  <line x1="56" y1="84" x2="744" y2="84" stroke="#4D71B5" stroke-width="1.5"/>
+  <!-- Main subway line -->
+  <line x1="90" y1="215" x2="710" y2="215" stroke="#4C9AFF" stroke-width="9" stroke-linecap="round"/>
+  <!-- 7 normal stations -->
+  <g fill="#0A1533" stroke="#EAF2FF" stroke-width="4">
+    <circle cx="90" cy="215" r="12"/>
+    <circle cx="193" cy="215" r="12"/>
+    <circle cx="296" cy="215" r="12"/>
+    <circle cx="400" cy="215" r="12"/>
+    <circle cx="503" cy="215" r="12"/>
+    <circle cx="606" cy="215" r="12"/>
+    <circle cx="710" cy="215" r="12"/>
+  </g>
+  <!-- Station numbers -->
+  <g fill="#8EB0EC" font-family="monospace" font-size="15" text-anchor="middle">
+    <text x="90" y="186">01</text>
+    <text x="193" y="186">02</text>
+    <text x="296" y="186">03</text>
+    <text x="400" y="186">04</text>
+    <text x="503" y="186">05</text>
+    <text x="606" y="186">06</text>
+    <text x="710" y="186">07</text>
+  </g>
+  <!-- Station Chinese names -->
+  <g fill="#EAF2FF" font-family="Songti SC, Heiti SC, sans-serif" font-size="20" text-anchor="middle">
+    <text x="90" y="262">南客站</text>
+    <text x="193" y="262">老城门</text>
+    <text x="296" y="262">植物园</text>
+    <text x="400" y="262">自来水厂</text>
+    <text x="503" y="262">槐树坪</text>
+    <text x="606" y="262">河西口</text>
+    <text x="710" y="262">车辆段</text>
+  </g>
+  <!-- Footer legend -->
+  <text x="58" y="362" fill="#8EB0EC" font-family="Songti SC, Heiti SC, sans-serif" font-size="17">说明：05 槐树坪至 06 河西口区间为长距离暗挖隧道，途中无停靠站台。</text>
+</svg>

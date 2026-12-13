@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <circle cx="120" cy="120" r="108" fill="#08153C" stroke="#C5D8FF" stroke-width="5"/>
+  <circle cx="120" cy="120" r="95" fill="none" stroke="#89AAE6" stroke-width="2" stroke-dasharray="7 4"/>
+  <!-- Stylized underground tunnel arch & subway rails -->
+  <path d="M58 158 L58 108 A62 62 0 0 1 182 108 L182 158" fill="none" stroke="#EAF1FF" stroke-width="5"/>
+  <path d="M78 158 L78 112 A42 42 0 0 1 162 112 L162 158" fill="none" stroke="#9BB9F2" stroke-width="2.5"/>
+  <!-- Perspective track rails -->
+  <line x1="88" y1="158" x2="108" y2="112" stroke="#EAF1FF" stroke-width="4"/>
+  <line x1="152" y1="158" x2="132" y2="112" stroke="#EAF1FF" stroke-width="4"/>
+  <line x1="94" y1="146" x2="146" y2="146" stroke="#9BB9F2" stroke-width="3"/>
+  <line x1="100" y1="132" x2="140" y2="132" stroke="#9BB9F2" stroke-width="2.5"/>
+  <line x1="105" y1="120" x2="135" y2="120" stroke="#9BB9F2" stroke-width="2"/>
+  <!-- Line 4 badge pill -->
+  <rect x="92" y="168" width="56" height="26" rx="4" fill="#17388C" stroke="#EAF1FF" stroke-width="2.5"/>
+  <text x="120" y="187" fill="#FFFFFF" font-family="Heiti SC, sans-serif" font-size="16" font-weight="bold" text-anchor="middle">LINE 4</text>
+</svg>

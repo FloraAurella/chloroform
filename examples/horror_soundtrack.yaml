@@ -1,0 +1,78 @@
+# Standalone multi-track procedural audio composition for `vstruc audio compose`
+sample_rate: 48000
+seed: 19980714
+master_gain: 0.92
+duration_sec: 12.0
+
+beds:
+  - kind: noir_rain
+    gain: 0.22
+  - kind: crt_whine
+    gain: 0.06
+
+events:
+  # 1. Chinese pentatonic Guzheng motif (Karplus-Strong physical modeling)
+  - offset_sec: 0.2
+    gain: 0.42
+    source:
+      kind: music
+      bpm: 96
+      instrument: guzheng_pluck
+      notes: ["E4:1", "G4:0.5", "A4:0.5", "B4:1", "A4:0.5", "G4:0.5", "E4:2", "D4:1", "E4:1"]
+      detune_cents: -16
+      wow_flutter: 0.28
+      reverb: 0.38
+      repeat: 2
+
+  # 2. Spatial hallway door knocks from the left speaker
+  - offset_sec: 3.4
+    gain: 0.72
+    source:
+      kind: synth
+      preset: door_knock
+      duration_sec: 1.4
+    fx:
+      pan: -0.68
+      reverb: 0.45
+
+  # 3. Uncanny detuned music-box counterpoint from the right
+  - offset_sec: 5.0
+    gain: 0.36
+    source:
+      kind: music
+      bpm: 78
+      instrument: music_box
+      notes: ["E5:0.75", "D#5:0.25", "E5:1.0", "C5:0.5", "B4:0.5", "A4:2.0"]
+      detune_cents: -24
+      wow_flutter: 0.42
+      reverb: 0.50
+    fx:
+      pan: 0.42
+
+  # 4. Parametric FM horror tension sweep + CRT TV sign-off collapse
+  - offset_sec: 8.2
+    gain: 0.44
+    source:
+      kind: tone
+      waveform: fm
+      freq_hz: 110.0
+      freq_end_hz: 466.16
+      duration_sec: 2.4
+      attack_sec: 0.6
+      decay_sec: 0.4
+      sustain: 0.8
+      release_sec: 0.2
+      fm_ratio: 2.756
+      fm_index: 3.8
+      lfo_hz: 4.5
+      lfo_depth_semitones: 0.45
+      filter_cutoff_hz: 1850.0
+    fx:
+      reverb: 0.48
+
+  - offset_sec: 10.6
+    gain: 0.68
+    source:
+      kind: synth
+      preset: tv_sign_off
+      duration_sec: 1.2

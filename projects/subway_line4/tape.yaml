@@ -1,0 +1,122 @@
+pack: analog-horror
+
+meta:
+  title: "四号线末班车夜间运营守则"
+  organization: "市轨道交通运营公司"
+  year: "1999"
+  tape_id: "TRAIN-04 // TAPE #07"
+  date_label: "1999/11/19"
+  seed: 19991119
+
+video:
+  width: 960
+  height: 720
+  fps: 30
+
+style: vhs1996
+
+voice:
+  provider: auto
+  rate: "-10%"
+  broadcast_filter: true
+
+scenes:
+  - id: color_bars
+    type: color_bars
+    station_id: "市轨道交通调度中心  //  1999 乘务内部带 #07"
+    duration_sec: 2.0
+    tone: eas
+
+  - id: title_intro
+    type: title_card
+    logo: assets/subway_crest.svg
+    background_image: assets/train_interior.jpg
+    heading: "四号线 00:13 末班车守则"
+    subheading: "仅限夜班随车乘务员与站台值守人员观看"
+    warning_footer: "机密档案 · 严禁向普通乘客提及 4-00 号区段"
+    theme: eas_blue
+    narration: "市轨道交通运营公司，一九九九年四号线零点十三分末班车乘务安全守则。请在发车前认真核对。"
+
+  - id: rule_01
+    type: rule_slide
+    rule_number: "守则 01"
+    heading: "站点核对"
+    body: "四号线全线仅设七座车站，自南客站开往车辆段。驶离槐树坪站后，列车将进入七分钟暗挖隧道，途中绝无任何停靠站台。"
+    theme: eas_blue
+    typewriter: true
+    narration: "守则一，四号线全线只有七座车站。驶离槐树坪站后为七分钟暗挖隧道，途中绝无停靠站台。"
+
+  - id: line4_blueprint
+    type: image_card
+    image: assets/line4_map.svg
+    corrupt_image: assets/line4_map_corrupt.svg
+    corrupt_at: 0.58
+    heading: "附件 A  |  四号线夜间运行示意图"
+    caption: "若车厢报站广播播报了线路图以外的站名，严禁按下车门解锁按钮。"
+    fit: contain
+    theme: eas_blue
+    sub_bass_hit: true
+    narration: "请确认标准运行图。若广播播报了七站以外的陌生站名，切勿打开车门。"
+
+  - id: cctv_station
+    type: cctv_feed
+    camera_label: "CAM-05  HUAISHUPING-P2"
+    start_time: "00:27:14"
+    timecode_mode: freeze
+    image: assets/platform_normal.jpg
+    corrupt_image: assets/platform_corrupt.jpg
+    corrupt_at: 0.50
+    caption: "【站台监控异常：黄线后方检测到未购票滞留人员】"
+    narration: "请注意五号站台监控。如果在凌晨零点二十七分以后，看见身穿湿透雨衣的乘客站在黄线后直视镜头，请立刻跳站通过，不要停车。"
+
+  - id: subliminal_window
+    type: subliminal
+    image: assets/window_reflection_corrupt.jpg
+    text: "别 看 车 窗"
+    frames: 4
+
+  - id: rule_02_corrupt
+    type: rule_slide
+    rule_number: "守则 02"
+    heading: "空车厢与玻璃倒影"
+    body: "当车厢灯光闪烁超过三秒时，请立即低头看地板。车窗中若倒映出身后多出一人，切勿回头，该车厢已于去年停运封存。"
+    redact_words: ["已于去年停运"]
+    illustration:
+      path: assets/train_interior.jpg
+      placement: right
+      fit: cover
+      grayscale: false
+      contrast: 1.15
+    theme: crt_dark
+    typewriter: true
+    sub_bass_hit: true
+    corrupt:
+      at: 0.56
+      replacement_text: "请抬头看看车窗。我就站在你身后。为什么不回头看我？"
+      replacement_image: assets/window_reflection_corrupt.jpg
+      strike_original: true
+      glitch_fx: true
+      stutter_audio: 3
+    narration: "守则二，当车厢灯光闪烁时请立刻低头。如果车窗倒映出身后多出一人，绝对不要回头。"
+
+  - id: subliminal_door
+    type: subliminal
+    text: "车 门 已 开"
+    frames: 3
+
+  - id: hijack_station
+    type: hijack
+    background_image: assets/window_reflection_corrupt.jpg
+    headline: "下 一 站 ： 无 名 站"
+    repeated_lines: "车门已全部解锁\n请立刻下车  请立刻下车\n看看你身后的玻璃"
+    narration: "下一站，无名站。车门已经全部打开，请不要留在车厢内。"
+    pitch_scale: 0.70
+    stutter_end: 4
+    invert_flash: true
+
+  - id: dead_air_ending
+    type: dead_air
+    ghost_image: assets/platform_corrupt.jpg
+    whisper_text: "附注：四号线末班车为 23:45，从未开行 00:13 班次。\n\n如果你现在正坐在四号线车厢里——\n请立刻低头，不要看对面玻璃。"
+    reveal_at: 0.25
+    duration_sec: 5.5

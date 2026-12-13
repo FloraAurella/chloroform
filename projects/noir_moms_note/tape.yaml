@@ -1,0 +1,145 @@
+pack: analog-horror
+channel: noir_sketch
+
+meta:
+  title: "妈妈留的纸条"
+  organization: "规则怪谈"
+  year: "2026"
+  tape_id: "NOTE #18"
+  date_label: "12/??"
+  seed: 20261213
+
+voice:
+  provider: auto
+  rate: "-12%"
+  broadcast_filter: false
+
+# 100% programmatic atmospheric noir horror soundscape!
+beds:
+  - kind: noir_rain
+    gain: 0.14
+  - kind: music_box_lullaby
+    gain: 0.11
+  - kind: dark_ambient_pad
+    gain: 0.09
+
+scenes:
+  - id: cover
+    type: title_card
+    background_image: assets/handwritten_bg.svg
+    heading: "妈妈留的纸条"
+    subheading: "规  则  怪  谈"
+    duration_sec: 3.4
+    narration: "妈妈留的纸条。规则怪谈。"
+
+  - id: sketch_intro
+    type: sketch_card
+    series_label: "妈妈留的纸条"
+    section_label: "出门前"
+    image: assets/suitcase_door.svg
+    caption: "乖乖等妈妈回来 ^_^"
+    narration: "妈妈临时出差，在门口贴了一张纸条，叫你乖乖等妈妈回来。"
+    audio:
+      - offset_sec: 0.6
+        gain: 0.34
+        source: { kind: synth, preset: clock_tick, duration_sec: 4.5 }
+        fx: { pan: 0.45, reverb: 0.25 }
+
+  - id: rule_18_wave
+    type: waveform_card
+    series_label: "妈妈留的纸条"
+    section_label: "规则 18"
+    caption: "不要尝试自杀"
+    strike_caption: true
+    sub_bass_hit: true
+    narration: "规则十八，无论屋里发生什么，请保持冷静，不要尝试放弃。"
+    audio:
+      - offset_sec: 0.2
+        gain: 0.52
+        source: { kind: synth, preset: heartbeat, duration_sec: 5.5 }
+      - offset_sec: 1.8
+        gain: 0.32
+        source:
+          kind: tone
+          waveform: fm
+          freq_hz: 110.0
+          freq_end_hz: 311.13
+          duration_sec: 3.2
+          attack_sec: 0.8
+          decay_sec: 0.4
+          sustain: 0.7
+          release_sec: 0.4
+          fm_ratio: 2.75
+          fm_index: 3.2
+          filter_cutoff_hz: 1600.0
+        fx: { reverb: 0.45 }
+
+  - id: chapter_noodle
+    type: chapter_card
+    title: "在厨房饭碗下发现的纸条"
+    subtitle: "（字迹异常潦草，勉强能看清部分）"
+    watermark_text: "逃"
+    narration: "然而，你在厨房饭碗底下，发现了另一张字迹异常潦草的纸条。"
+    audio:
+      - offset_sec: 0.3
+        gain: 0.36
+        source:
+          kind: music
+          bpm: 72
+          instrument: detuned_piano
+          notes: ["A3+C4+E4:1.5", "G#3+B3+E4:1.5", "F3+A3+C4:2.0"]
+          detune_cents: -22.0
+          wow_flutter: 0.38
+          reverb: 0.52
+      - offset_sec: 2.6
+        gain: 0.35
+        source: { kind: synth, preset: water_drip, duration_sec: 1.3 }
+        fx: { pan: -0.45, reverb: 0.55 }
+
+  - id: marquee_chant
+    type: marquee_crawl
+    text: "……着……妈……妈……不要逃……不要开门……不要相信第一张纸条……"
+    speed_px_per_sec: 195
+    pitch_scale: 0.78
+    narration: "不要相信门上的纸条，不要开门。"
+    audio:
+      - offset_sec: 0.1
+        gain: 0.48
+        source: { kind: synth, preset: footsteps, duration_sec: 4.5 }
+        fx: { pan: -0.35, reverb: 0.50 }
+      - offset_sec: 0.2
+        gain: 0.32
+        source: { kind: synth, preset: whistle_wind, duration_sec: 4.6 }
+
+  - id: sketch_sticky
+    type: sketch_card
+    series_label: "门口的便签"
+    section_label: "便签"
+    image: assets/fridge_note.svg
+    caption: "活下去"
+    strike_caption: true
+    sub_bass_hit: true
+    narration: "便签背面只写着三个字，却被人用红笔用力划掉了。"
+
+  - id: sketch_peephole
+    type: sketch_card
+    series_label: "衣柜里的日记"
+    section_label: "十二月？日"
+    image: assets/peephole_eye.svg
+    caption: "门外的那个人，已经透过猫眼看了我三个小时。"
+    sub_bass_hit: true
+    narration: "十二月某日。门外的那个人，已经透过猫眼看了我三个小时。"
+    audio:
+      - offset_sec: 1.2
+        gain: 0.68
+        source: { kind: synth, preset: door_knock, duration_sec: 1.4 }
+        fx: { pan: -0.72, reverb: 0.50 }
+      - offset_sec: 2.8
+        gain: 0.46
+        source: { kind: synth, preset: horror_riser, duration_sec: 2.4 }
+
+  - id: ending_q
+    type: ending_credits
+    headline: "你，遵守了几条？"
+    credits: "演示模板 · vstruc noir_sketch (16:9)\n支持全自动 SVG 简笔画、红光声波与横滚弹幕合成"
+    duration_sec: 4.8

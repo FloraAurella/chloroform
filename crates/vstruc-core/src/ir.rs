@@ -1,0 +1,1078 @@
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Normalized RGBA color [0..255].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Rgba {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    #[serde(default = "default_alpha")]
+    pub a: u8,
+}
+
+fn default_alpha() -> u8 {
+    255
+}
+
+impl Rgba {
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
+    }
+
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b, a: 255 }
+    }
+
+    pub const BLACK: Self = Self::rgb(0, 0, 0);
+    pub const WHITE: Self = Self::rgb(240, 240, 240);
+    pub const EAS_BLUE: Self = Self::rgb(12, 28, 92);
+    pub const PAPER_BG: Self = Self::rgb(225, 217, 198);
+    pub const BLOOD_RED: Self = Self::rgb(214, 28, 28);
+    pub const CRT_DARK: Self = Self::rgb(10, 14, 12);
+    pub const PHOSPHOR_GREEN: Self = Self::rgb(156, 232, 168);
+}
+
+/// Video output canvas specification.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct VideoSpec {
+    #[serde(default = "default_width")]
+    pub width: u32,
+    #[serde(default = "default_height")]
+    pub height: u32,
+    #[serde(default = "default_fps")]
+    pub fps: u32,
+    #[serde(default = "default_bg")]
+    pub background: Rgba,
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    #[serde(default)]
+    pub fonts_dir: Option<PathBuf>,
+}
+
+fn default_width() -> u32 {
+    960
+}
+fn default_height() -> u32 {
+    720
+}
+fn default_fps() -> u32 {
+    30
+}
+fn default_bg() -> Rgba {
+    Rgba::BLACK
+}
+fn default_seed() -> u64 {
+    19980714
+}
+
+impl Default for VideoSpec {
+    fn default() -> Self {
+        Self {
+            width: default_width(),
+            height: default_height(),
+            fps: default_fps(),
+            background: default_bg(),
+            seed: default_seed(),
+            fonts_dir: None,
+        }
+    }
+}
+
+/// Universal declarative video timeline IR.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Timeline {
+    #[serde(default)]
+    pub spec: VideoSpec,
+    pub clips: Vec<Clip>,
+    #[serde(default)]
+    pub global_fx: Vec<EffectConfig>,
+    #[serde(default)]
+    pub audio_beds: Vec<AudioBed>,
+    /// Optional timeline-spanning procedural BGM / music / soundscape tracks
+    /// (auto-ducked under narration and muted during `dead_air`).
+    #[serde(default)]
+    pub audio_tracks: Vec<TimelineAudioTrack>,
+    #[serde(default)]
+    pub audio_master: AudioMasterConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Clip {
+    pub id: String,
+    #[serde(default)]
+    pub duration: DurationSpec,
+    #[serde(default)]
+    pub layers: Vec<Layer>,
+    #[serde(default)]
+    pub clip_fx: Vec<EffectConfig>,
+    #[serde(default)]
+    pub audio_events: Vec<AudioEvent>,
+    /// If true, ducks all continuous audio beds to 0 during this clip (e.g. dead_air).
+    #[serde(default)]
+    pub mute_beds: bool,
+    #[serde(default)]
+    pub transition_in: Option<Transition>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum DurationSpec {
+    Fixed {
+        seconds: f32,
+    },
+    Frames {
+        frames: u32,
+    },
+    AutoAudio {
+        #[serde(default = "default_pad_before")]
+        pad_before: f32,
+        #[serde(default = "default_pad_after")]
+        pad_after: f32,
+        #[serde(default = "default_min_sec")]
+        min_sec: f32,
+    },
+}
+
+fn default_pad_before() -> f32 {
+    0.25
+}
+fn default_pad_after() -> f32 {
+    0.55
+}
+fn default_min_sec() -> f32 {
+    1.5
+}
+
+impl Default for DurationSpec {
+    fn default() -> Self {
+        Self::Fixed { seconds: 3.0 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Transition {
+    Cut,
+    StaticFlash,
+    BlackDip,
+}
+
+/// Normalized rectangle (0.0..=1.0 relative to canvas width/height).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+pub struct NormRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl NormRect {
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    pub const FULL: Self = Self::new(0.0, 0.0, 1.0, 1.0);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFit {
+    #[default]
+    Cover,
+    Contain,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TypewriterSpec {
+    /// Normalized start time within clip (0.0..=1.0)
+    #[serde(default)]
+    pub start: f32,
+    /// Normalized end time within clip (0.0..=1.0)
+    #[serde(default = "default_tw_end")]
+    pub end: f32,
+    #[serde(default = "default_true")]
+    pub show_cursor: bool,
+}
+
+fn default_tw_end() -> f32 {
+    0.75
+}
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TextCorruption {
+    /// Normalized clip progress [0.0..1.0] when corruption kicks in.
+    pub at: f32,
+    /// Replacement or overlaid corrupted text.
+    pub replacement_text: String,
+    #[serde(default = "default_blood_red")]
+    pub color: Rgba,
+    #[serde(default)]
+    pub strike_original: bool,
+}
+
+fn default_blood_red() -> Rgba {
+    Rgba::BLOOD_RED
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TimecodeMode {
+    #[default]
+    Normal,
+    Freeze,
+    Rewind,
+    Corrupt,
+}
+
+/// Composable 2D visual layers.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Layer {
+    SolidRect {
+        rect: NormRect,
+        color: Rgba,
+        #[serde(default)]
+        border_color: Option<Rgba>,
+        #[serde(default)]
+        border_width: f32,
+    },
+    /// Classic SMPTE-inspired broadcast color bars.
+    ColorBars {
+        #[serde(default = "default_full_rect")]
+        rect: NormRect,
+    },
+    /// Procedural dark corridor / surveillance grid for zero-asset CCTV feeds.
+    ProceduralCctvRoom {
+        #[serde(default = "default_full_rect")]
+        rect: NormRect,
+        /// Optional silhouette figure that fades in over [0..1] progress.
+        #[serde(default)]
+        entity_appear_at: Option<f32>,
+        #[serde(default = "default_zoom_end")]
+        zoom_end: f32,
+    },
+    /// External raster image (PNG/JPEG/WebP) or vector SVG file.
+    Image {
+        path: PathBuf,
+        #[serde(default = "default_full_rect")]
+        rect: NormRect,
+        #[serde(default)]
+        fit: ImageFit,
+        #[serde(default = "default_one")]
+        opacity: f32,
+        /// Optional target opacity at clip end for smooth fade-in/fade-out.
+        #[serde(default)]
+        opacity_end: Option<f32>,
+        #[serde(default)]
+        grayscale: bool,
+        #[serde(default = "default_one")]
+        contrast: f32,
+        #[serde(default = "default_one")]
+        zoom_start: f32,
+        #[serde(default = "default_one")]
+        zoom_end: f32,
+        /// Normalized clip visibility window [start, end]. Defaults to [0.0, 1.0].
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+    },
+    /// External video clip (MP4/MOV/WebM/MKV/AVI/GIF) placed & composited anywhere on canvas.
+    Video {
+        path: PathBuf,
+        #[serde(default = "default_full_rect")]
+        rect: NormRect,
+        #[serde(default)]
+        fit: ImageFit,
+        #[serde(default = "default_one")]
+        opacity: f32,
+        /// Optional target opacity at clip end for smooth fade-in/fade-out.
+        #[serde(default)]
+        opacity_end: Option<f32>,
+        #[serde(default)]
+        grayscale: bool,
+        #[serde(default = "default_one")]
+        contrast: f32,
+        #[serde(default = "default_one")]
+        zoom_start: f32,
+        #[serde(default = "default_one")]
+        zoom_end: f32,
+        /// Start offset into the source video in seconds (default 0.0).
+        #[serde(default)]
+        trim_start_sec: f32,
+        /// Playback speed multiplier (e.g. 1.0 normal, 0.5 slow-mo, 1.5 fast).
+        #[serde(default = "default_one")]
+        speed: f32,
+        /// Loop source video seamlessly if shorter than clip duration (default true).
+        #[serde(default = "default_true")]
+        loop_video: bool,
+        /// Optional crisp border around the video box (useful for news PIP & CCTV windows).
+        #[serde(default)]
+        border_color: Option<Rgba>,
+        #[serde(default)]
+        border_width: f32,
+        /// Normalized clip visibility window [start, end]. Defaults to [0.0, 1.0].
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+    },
+    TextBox {
+        text: String,
+        rect: NormRect,
+        #[serde(default = "default_font_size")]
+        font_size: f32,
+        #[serde(default = "default_line_height")]
+        line_height: f32,
+        #[serde(default = "default_white")]
+        color: Rgba,
+        #[serde(default)]
+        font_family: Option<String>,
+        #[serde(default)]
+        bold: bool,
+        #[serde(default)]
+        align: TextAlign,
+        #[serde(default)]
+        typewriter: Option<TypewriterSpec>,
+        /// Substrings to visually black-out with redaction bars.
+        #[serde(default)]
+        redact_words: Vec<String>,
+        /// Optional mid-clip hostile text hijacking.
+        #[serde(default)]
+        corrupt: Option<TextCorruption>,
+        /// Optional phosphor/neon glow behind glyphs (e.g. eerie crimson bloom).
+        #[serde(default)]
+        glow_color: Option<Rgba>,
+        /// Glow blur radius in pixels at 720p reference height.
+        #[serde(default)]
+        glow_radius: u32,
+        /// Optional crisp 2px outline/drop-shadow for legibility over colorful retro TV backgrounds.
+        #[serde(default)]
+        shadow_color: Option<Rgba>,
+        /// Optional permanent strikethrough line color across all lines (e.g. blood red).
+        #[serde(default)]
+        strikethrough: Option<Rgba>,
+        /// Normalized clip visibility window [start, end]. Defaults to [0.0, 1.0].
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+    },
+    /// Horizontally scrolling glowing marquee text strip (e.g. eerie crimson chant ticker).
+    MarqueeText {
+        text: String,
+        /// Vertical center position [0.0..1.0].
+        #[serde(default = "default_half")]
+        y: f32,
+        #[serde(default = "default_marquee_font_size")]
+        font_size: f32,
+        #[serde(default = "default_blood_red")]
+        color: Rgba,
+        #[serde(default)]
+        font_family: Option<String>,
+        #[serde(default)]
+        bold: bool,
+        #[serde(default)]
+        glow_color: Option<Rgba>,
+        #[serde(default = "default_marquee_glow")]
+        glow_radius: u32,
+        /// Scroll speed in reference 720p pixels per second (positive = right-to-left).
+        #[serde(default = "default_marquee_speed")]
+        speed_px_per_sec: f32,
+    },
+    /// Animated glowing multi-strand audio/signal waveform centerpiece.
+    Waveform {
+        rect: NormRect,
+        #[serde(default = "default_blood_red")]
+        color: Rgba,
+        #[serde(default)]
+        glow_color: Option<Rgba>,
+        #[serde(default = "default_waveform_strands")]
+        strands: u32,
+        #[serde(default = "default_waveform_amp")]
+        amplitude: f32,
+        #[serde(default = "default_waveform_freq")]
+        frequency: f32,
+    },
+    TimecodeHud {
+        camera_label: String,
+        date_label: String,
+        /// Starting seconds from midnight (e.g., 23*3600 + 58*60 + 12)
+        start_seconds: i64,
+        #[serde(default)]
+        mode: TimecodeMode,
+        #[serde(default = "default_white")]
+        color: Rgba,
+    },
+    ProceduralNoise {
+        #[serde(default = "default_full_rect")]
+        rect: NormRect,
+        #[serde(default = "default_noise_opacity")]
+        opacity: f32,
+        #[serde(default)]
+        monochrome: bool,
+    },
+}
+
+fn default_full_rect() -> NormRect {
+    NormRect::FULL
+}
+fn default_one() -> f32 {
+    1.0
+}
+fn default_zoom_end() -> f32 {
+    1.08
+}
+fn default_font_size() -> f32 {
+    34.0
+}
+fn default_line_height() -> f32 {
+    1.45
+}
+fn default_white() -> Rgba {
+    Rgba::WHITE
+}
+fn default_noise_opacity() -> f32 {
+    0.35
+}
+fn default_half() -> f32 {
+    0.5
+}
+fn default_marquee_font_size() -> f32 {
+    52.0
+}
+fn default_marquee_glow() -> u32 {
+    10
+}
+fn default_marquee_speed() -> f32 {
+    170.0
+}
+fn default_waveform_strands() -> u32 {
+    3
+}
+fn default_waveform_amp() -> f32 {
+    0.34
+}
+fn default_waveform_freq() -> f32 {
+    2.6
+}
+
+/// Composable post-process frame effects.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EffectConfig {
+    Vhs {
+        /// Horizontal chroma bleed radius in pixels (0..12)
+        #[serde(default = "default_chroma_bleed")]
+        chroma_bleed: u32,
+        /// RGB channel horizontal separation in pixels (0..10)
+        #[serde(default = "default_rgb_shift")]
+        rgb_shift: i32,
+        /// Film/tape grain intensity (0.0..1.0)
+        #[serde(default = "default_grain")]
+        grain: f32,
+        /// Horizontal jitter & tracking tear intensity (0.0..1.0)
+        #[serde(default = "default_tracking")]
+        tracking_noise: f32,
+        /// Probability of random white tape dropouts per frame (0.0..1.0)
+        #[serde(default = "default_dropouts")]
+        dropouts: f32,
+    },
+    Crt {
+        /// Scanline darkness (0.0..1.0)
+        #[serde(default = "default_scanlines")]
+        scanlines: f32,
+        /// Radial vignette strength (0.0..1.0)
+        #[serde(default = "default_vignette")]
+        vignette: f32,
+        /// Barrel curvature distortion strength (0.0..0.3)
+        #[serde(default = "default_curvature")]
+        curvature: f32,
+        /// Subtle phosphor flicker amplitude (0.0..0.15)
+        #[serde(default = "default_flicker")]
+        flicker: f32,
+    },
+    GlitchBurst {
+        /// Normalized clip start [0.0..1.0]
+        #[serde(default)]
+        start: f32,
+        /// Normalized clip end [0.0..1.0]
+        #[serde(default = "default_one")]
+        end: f32,
+        /// Intensity (0.0..1.0)
+        #[serde(default = "default_glitch_intensity")]
+        intensity: f32,
+        #[serde(default)]
+        invert_flash: bool,
+    },
+    ColorGrade {
+        #[serde(default = "default_one")]
+        contrast: f32,
+        #[serde(default = "default_one")]
+        saturation: f32,
+        #[serde(default)]
+        red_tint: f32,
+        /// Optional analog TV warmth shift (-1.0 cool .. +1.0 warm yellow/red vintage tube).
+        #[serde(default)]
+        warmth: f32,
+    },
+    Shake {
+        /// Max pixel amplitude
+        #[serde(default = "default_shake")]
+        amplitude: f32,
+        #[serde(default)]
+        start: f32,
+        #[serde(default = "default_one")]
+        end: f32,
+    },
+}
+
+fn default_chroma_bleed() -> u32 {
+    4
+}
+fn default_rgb_shift() -> i32 {
+    2
+}
+fn default_grain() -> f32 {
+    0.16
+}
+fn default_tracking() -> f32 {
+    0.35
+}
+fn default_dropouts() -> f32 {
+    0.25
+}
+fn default_scanlines() -> f32 {
+    0.24
+}
+fn default_vignette() -> f32 {
+    0.42
+}
+fn default_curvature() -> f32 {
+    0.08
+}
+fn default_flicker() -> f32 {
+    0.025
+}
+fn default_glitch_intensity() -> f32 {
+    0.7
+}
+fn default_shake() -> f32 {
+    6.0
+}
+
+/// Audio event triggered inside a clip.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AudioEvent {
+    #[serde(default)]
+    pub offset_sec: f32,
+    #[serde(default = "default_one")]
+    pub gain: f32,
+    pub source: AudioSource,
+    #[serde(default)]
+    pub fx: AudioClipFx,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AudioSource {
+    Tts {
+        text: String,
+        #[serde(default)]
+        voice: Option<String>,
+        #[serde(default)]
+        rate: Option<String>,
+        #[serde(default)]
+        provider: Option<String>,
+    },
+    File {
+        path: PathBuf,
+        /// Optional start trim offset in seconds (works for both audio files and video containers).
+        #[serde(default)]
+        trim_start_sec: f32,
+        /// Optional maximum duration in seconds to extract.
+        #[serde(default)]
+        max_duration_sec: Option<f32>,
+        /// If true, silently skip when a video container has no audio stream instead of failing.
+        #[serde(default)]
+        optional_stream: bool,
+    },
+    Synth {
+        preset: SynthPreset,
+        duration_sec: f32,
+    },
+    /// Parametric synthesizer patch (oscillator/FM/noise + pitch sweep + ADSR + LFO + filter).
+    Tone(ToneSpec),
+    /// Programmatic note/chord sequencer for melodies, TV jingles, and horror BGM.
+    Music(MusicScoreSpec),
+}
+
+/// Timeline-spanning audio track (e.g. procedural BGM or custom music score) with optional speech ducking.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TimelineAudioTrack {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub start_sec: f32,
+    #[serde(default = "default_track_gain")]
+    pub gain: f32,
+    /// If true, smoothly ducks this track (~-8dB) while TTS narration is active.
+    #[serde(default = "default_true")]
+    pub duck_under_speech: bool,
+    /// If true, ducks this track to 0.0 during `mute_beds` / `dead_air` clips.
+    #[serde(default = "default_true")]
+    pub mute_on_dead_air: bool,
+    pub source: AudioSource,
+    #[serde(default)]
+    pub fx: AudioClipFx,
+}
+
+fn default_track_gain() -> f32 {
+    0.26
+}
+
+/// Standalone multi-track procedural audio composition document (for `vstruc audio compose`).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AudioScoreDocument {
+    #[serde(default = "default_sample_rate")]
+    pub sample_rate: u32,
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    #[serde(default = "default_master_gain")]
+    pub master_gain: f32,
+    /// Optional explicit total duration; if omitted, auto-computed from the longest event.
+    #[serde(default)]
+    pub duration_sec: Option<f32>,
+    #[serde(default)]
+    pub beds: Vec<AudioBed>,
+    #[serde(default)]
+    pub events: Vec<AudioEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OscWaveform {
+    #[default]
+    Sine,
+    Triangle,
+    Saw,
+    Square,
+    Pulse,
+    Fm,
+    WhiteNoise,
+    PinkNoise,
+    BrownNoise,
+}
+
+/// Parametric procedural synthesizer patch for generating arbitrary code-driven SFX & tones.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ToneSpec {
+    #[serde(default)]
+    pub waveform: OscWaveform,
+    #[serde(default = "default_tone_freq")]
+    pub freq_hz: f32,
+    /// Optional target frequency at the end of the note/tone for risers, drops, and sirens.
+    #[serde(default)]
+    pub freq_end_hz: Option<f32>,
+    #[serde(default = "default_tone_dur")]
+    pub duration_sec: f32,
+    #[serde(default = "default_attack")]
+    pub attack_sec: f32,
+    #[serde(default = "default_decay")]
+    pub decay_sec: f32,
+    #[serde(default = "default_sustain")]
+    pub sustain: f32,
+    #[serde(default = "default_release")]
+    pub release_sec: f32,
+    /// FM modulator-to-carrier frequency ratio (used when waveform == Fm).
+    #[serde(default = "default_fm_ratio")]
+    pub fm_ratio: f32,
+    /// FM modulation index (higher = brighter / more metallic).
+    #[serde(default = "default_fm_index")]
+    pub fm_index: f32,
+    /// Pulse width in [0.05..0.95] (used when waveform == Pulse).
+    #[serde(default = "default_half")]
+    pub pulse_width: f32,
+    /// Optional LFO vibrato / siren rate in Hz.
+    #[serde(default)]
+    pub lfo_hz: f32,
+    /// LFO pitch modulation depth in semitones.
+    #[serde(default)]
+    pub lfo_depth_semitones: f32,
+    /// Optional low-pass filter cutoff in Hz (e.g. 1200.0 for muffled horror tone).
+    #[serde(default)]
+    pub filter_cutoff_hz: Option<f32>,
+    /// Low-pass filter Q resonance (default 0.707).
+    #[serde(default = "default_filter_q")]
+    pub filter_q: f32,
+}
+
+fn default_tone_freq() -> f32 {
+    220.0
+}
+fn default_tone_dur() -> f32 {
+    1.0
+}
+fn default_attack() -> f32 {
+    0.015
+}
+fn default_decay() -> f32 {
+    0.12
+}
+fn default_sustain() -> f32 {
+    0.72
+}
+fn default_release() -> f32 {
+    0.18
+}
+fn default_fm_ratio() -> f32 {
+    2.0
+}
+fn default_fm_index() -> f32 {
+    2.5
+}
+fn default_filter_q() -> f32 {
+    0.707
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MusicInstrument {
+    #[default]
+    MusicBox,
+    DetunedPiano,
+    FmEpiano,
+    RetroBrass,
+    DarkPad,
+    ChiptuneSquare,
+    SubBass,
+    Bell,
+    /// Karplus-Strong plucked Chinese string timbre (authentic 1990s local TV / folk horror).
+    GuzhengPluck,
+    /// Synthesized lo-fi drum kit (use notes: "C2"=kick, "D2"=snare, "F#2"=hihat, "A2"=tom).
+    LofiDrum,
+}
+
+/// Single musical note, rest, or chord event inside `MusicScoreSpec`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum NoteEvent {
+    /// Concise shorthand: `"C4:1.0"` (pitch:beats), `"C4+E4+G4:2.0"` (chord), `"R:0.5"` (rest),
+    /// or `"A4:1.0@4.0"` (explicit start beat).
+    Shorthand(String),
+    /// Explicit note/chord specification.
+    Detailed {
+        /// Pitch name like `"C4"`, `"F#3"`, `"Bb4"`, chord `"C4+E4+G4"`, or `"R"` for rest.
+        pitch: String,
+        /// Optional explicit start time in beats; if omitted, advances sequentially from previous note.
+        #[serde(default)]
+        start_beat: Option<f32>,
+        #[serde(default = "default_one")]
+        duration_beats: f32,
+        #[serde(default = "default_velocity")]
+        velocity: f32,
+    },
+}
+
+fn default_velocity() -> f32 {
+    0.82
+}
+
+/// Programmatic musical sequence rendered by the built-in multi-instrument synth engine.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MusicScoreSpec {
+    #[serde(default = "default_bpm")]
+    pub bpm: f32,
+    #[serde(default)]
+    pub instrument: MusicInstrument,
+    pub notes: Vec<NoteEvent>,
+    /// Global detune in cents (e.g. -18.0 for uncanny VHS tape flatness).
+    #[serde(default)]
+    pub detune_cents: f32,
+    /// Subtle analog tape pitch wobble [0.0..1.0].
+    #[serde(default)]
+    pub wow_flutter: f32,
+    /// Built-in algorithmic hall reverb send [0.0..1.0].
+    #[serde(default)]
+    pub reverb: f32,
+    /// Number of times to repeat the sequence (default 1).
+    #[serde(default = "default_repeat_one")]
+    pub repeat: u32,
+    /// Optional target duration in seconds: loops the sequence seamlessly to fill this duration.
+    #[serde(default)]
+    pub loop_to_sec: Option<f32>,
+    /// Optional trailing decay tail in seconds for bells/reverb (default 0.65).
+    #[serde(default = "default_tail_sec")]
+    pub tail_sec: f32,
+}
+
+fn default_bpm() -> f32 {
+    96.0
+}
+fn default_repeat_one() -> u32 {
+    1
+}
+fn default_tail_sec() -> f32 {
+    0.65
+}
+
+impl MusicScoreSpec {
+    /// Computes the exact pattern length in beats from `notes`.
+    pub fn pattern_beats(&self) -> f32 {
+        let mut cursor = 0.0f32;
+        let mut max_end = 0.0f32;
+        for ev in &self.notes {
+            let (start, dur) = match ev {
+                NoteEvent::Shorthand(s) => parse_note_shorthand_timing(s, cursor),
+                NoteEvent::Detailed {
+                    start_beat,
+                    duration_beats,
+                    ..
+                } => {
+                    let st = start_beat.unwrap_or(cursor);
+                    (st, duration_beats.max(0.05))
+                }
+            };
+            let end = start + dur;
+            if end > max_end {
+                max_end = end;
+            }
+            if matches!(
+                ev,
+                NoteEvent::Shorthand(s) if !s.contains('@')
+            ) || matches!(ev, NoteEvent::Detailed { start_beat: None, .. })
+            {
+                cursor = end;
+            }
+        }
+        max_end.max(0.25)
+    }
+
+    /// Computes total rendered duration in seconds (accounting for `loop_to_sec`, `repeat`, and `tail_sec`).
+    pub fn total_duration_sec(&self) -> f32 {
+        if let Some(target) = self.loop_to_sec {
+            return target.max(0.1);
+        }
+        let bpm = self.bpm.clamp(20.0, 320.0);
+        let beat_sec = 60.0 / bpm;
+        let reps = self.repeat.max(1) as f32;
+        (self.pattern_beats() * beat_sec * reps + self.tail_sec.max(0.0)).max(0.1)
+    }
+}
+
+fn parse_note_shorthand_timing(spec: &str, cursor: f32) -> (f32, f32) {
+    let trimmed = spec.trim();
+    let (main_part, explicit_start) = if let Some((left, right)) = trimmed.split_once('@') {
+        (left, right.trim().parse::<f32>().ok())
+    } else {
+        (trimmed, None)
+    };
+    let dur = if let Some((_, dur_str)) = main_part.split_once(':') {
+        dur_str.trim().parse::<f32>().unwrap_or(1.0).max(0.05)
+    } else {
+        1.0
+    };
+    (explicit_start.unwrap_or(cursor), dur)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SynthPreset {
+    // --- Broadcast / Retro TV / Telecom ---
+    CalibrationTone,
+    EasAttention,
+    TvSignOff,
+    ChannelSwitch,
+    DialTone,
+    PhoneRing,
+    RadioTuning,
+    NewsStinger,
+    CommercialChime,
+    // --- Analog Horror / Psychological / Foley ---
+    SlideClick,
+    StaticBurst,
+    SubBassHit,
+    TapeScreech,
+    Heartbeat,
+    ClockTick,
+    DoorKnock,
+    ChalkWrite,
+    Footsteps,
+    DistantSiren,
+    GlitchModem,
+    ErrorBeep,
+    HorrorRiser,
+    WaterDrip,
+    BellToll,
+    WhistleWind,
+}
+
+impl SynthPreset {
+    pub const ALL: &'static [SynthPreset] = &[
+        SynthPreset::CalibrationTone,
+        SynthPreset::EasAttention,
+        SynthPreset::TvSignOff,
+        SynthPreset::ChannelSwitch,
+        SynthPreset::DialTone,
+        SynthPreset::PhoneRing,
+        SynthPreset::RadioTuning,
+        SynthPreset::NewsStinger,
+        SynthPreset::CommercialChime,
+        SynthPreset::SlideClick,
+        SynthPreset::StaticBurst,
+        SynthPreset::SubBassHit,
+        SynthPreset::TapeScreech,
+        SynthPreset::Heartbeat,
+        SynthPreset::ClockTick,
+        SynthPreset::DoorKnock,
+        SynthPreset::ChalkWrite,
+        SynthPreset::Footsteps,
+        SynthPreset::DistantSiren,
+        SynthPreset::GlitchModem,
+        SynthPreset::ErrorBeep,
+        SynthPreset::HorrorRiser,
+        SynthPreset::WaterDrip,
+        SynthPreset::BellToll,
+        SynthPreset::WhistleWind,
+    ];
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct AudioClipFx {
+    /// Apply 300Hz-3400Hz vintage broadcast / radio bandpass filter + tape warmth.
+    #[serde(default)]
+    pub broadcast_filter: bool,
+    /// Stutter the final ~120ms of audio N times (hijack effect).
+    #[serde(default)]
+    pub stutter_end: u8,
+    /// Slow down / pitch drop multiplier (e.g. 0.72 makes voice eerie & low).
+    #[serde(default)]
+    pub pitch_scale: Option<f32>,
+    /// Algorithmic Schroeder hall reverb wetness [0.0..1.0].
+    #[serde(default)]
+    pub reverb: f32,
+    /// Analog VHS tape pitch wow & flutter instability [0.0..1.0].
+    #[serde(default)]
+    pub wow_flutter: f32,
+    /// Optional bit-depth reduction (e.g. 6 or 8 bits for lo-fi digital corruption).
+    #[serde(default)]
+    pub bitcrush_bits: Option<u8>,
+    /// Optional sample-rate reduction in Hz (e.g. 8000 for intercom/telephone aliasing).
+    #[serde(default)]
+    pub downsample_hz: Option<u32>,
+    /// Optional haunted delay echo time in seconds (e.g. 0.28).
+    #[serde(default)]
+    pub echo_delay_sec: Option<f32>,
+    /// Echo feedback amount [0.0..0.85] (default 0.42 when echo_delay_sec is set).
+    #[serde(default = "default_echo_feedback")]
+    pub echo_feedback: f32,
+    /// Reverse audio playback (classic backmasking horror effect).
+    #[serde(default)]
+    pub reverse: bool,
+    /// Stereo pan position [-1.0 left .. 0.0 center .. +1.0 right].
+    #[serde(default)]
+    pub pan: f32,
+    /// Smooth fade-in duration in seconds.
+    #[serde(default)]
+    pub fade_in_sec: f32,
+    /// Smooth fade-out duration in seconds.
+    #[serde(default)]
+    pub fade_out_sec: f32,
+}
+
+fn default_echo_feedback() -> f32 {
+    0.42
+}
+
+/// Continuous background audio bed spanning the whole timeline (ducked on mute_beds clips).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AudioBed {
+    pub kind: BedKind,
+    #[serde(default = "default_bed_gain")]
+    pub gain: f32,
+}
+
+fn default_bed_gain() -> f32 {
+    0.16
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BedKind {
+    AnalogDrone,
+    TapeHiss,
+    MainsHum60Hz,
+    /// Atmospheric stereo rainfall & subtle window rumble (ideal for noir_sketch).
+    NoirRain,
+    /// Authentic 1990s CRT tube high-frequency whine + 50Hz transformer hum.
+    CrtWhine,
+    /// Rhythmic subterranean train rail clack & tunnel air resonance.
+    SubwayRumble,
+    /// Generative uncanny out-of-tune minor-key music box lullaby with tape drift.
+    MusicBoxLullaby,
+    /// 1990s Chinese local cable TV / EPG pentatonic electric-piano & lo-fi synth muzak.
+    RetroTvMuzak,
+    /// Slowly breathing dissonant dark ambient bowed-glass cluster pad.
+    DarkAmbientPad,
+    /// Midnight rural county crickets & faint eerie breeze.
+    NightCrickets,
+    /// Tense continuous slow low-frequency heartbeat pulse.
+    HeartbeatPulse,
+}
+
+impl BedKind {
+    pub const ALL: &'static [BedKind] = &[
+        BedKind::AnalogDrone,
+        BedKind::TapeHiss,
+        BedKind::MainsHum60Hz,
+        BedKind::NoirRain,
+        BedKind::CrtWhine,
+        BedKind::SubwayRumble,
+        BedKind::MusicBoxLullaby,
+        BedKind::RetroTvMuzak,
+        BedKind::DarkAmbientPad,
+        BedKind::NightCrickets,
+        BedKind::HeartbeatPulse,
+    ];
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AudioMasterConfig {
+    #[serde(default = "default_sample_rate")]
+    pub sample_rate: u32,
+    #[serde(default = "default_true")]
+    pub broadcast_glue: bool,
+    #[serde(default = "default_master_gain")]
+    pub master_gain: f32,
+}
+
+fn default_sample_rate() -> u32 {
+    48_000
+}
+fn default_master_gain() -> f32 {
+    0.92
+}
+
+impl Default for AudioMasterConfig {
+    fn default() -> Self {
+        Self {
+            sample_rate: default_sample_rate(),
+            broadcast_glue: true,
+            master_gain: default_master_gain(),
+        }
+    }
+}

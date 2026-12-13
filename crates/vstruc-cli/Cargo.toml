@@ -1,0 +1,20 @@
+[package]
+name = "vstruc-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "vstruc"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+vstruc-audio.workspace = true
+vstruc-core.workspace = true
+vstruc-pack-analog.workspace = true
+vstruc-render.workspace = true

@@ -1,0 +1,144 @@
+---
+name: vstruc-analog-horror
+description: Author, create custom retro TV/horror templates, import generated PNG/SVG imagery, render, and visually QA high-speed Analog Horror & Retro Local TV videos using vstruc.
+---
+
+# `vstruc` Multi-Channel & Custom Template Authoring Guide
+
+`vstruc` is a deterministic, high-speed Rust video rendering engine CLI built for AI agents (Antigravity, Codex, Claude Code). You can use any of the **8 built-in channels** OR **create brand-new reusable custom templates on the fly** with `vstruc template create`.
+
+## 8 Built-in Channel Presets (`vstruc channels --json`)
+
+| `channel` | Aspect / Default | Retro FX | Aesthetic & Best Fit |
+| :--- | :--- | :--- | :--- |
+| `county_tv` | 4:3 (`960×720`) | `warm_cable_tv` | 1990s Chinese local county TV commercials, folk/food/kids shows (vermilion-red & gold double frame, warm chroma bleed, persistent station bug + top-right disclaimer, `tv_broadcast` lower-thirds) |
+| `local_news` | 4:3 (`960×720`) | `warm_cable_tv` | 1990s local evening news broadcast (navy/crimson lower-third news bar, persistent `LIVE` tag + scrolling yellow news hotline ticker) |
+| `cable_epg` | 4:3 (`960×720`) | `aged_vcd` | Late-night cable TV program guide & viewer request teletext (`cable_schedule` program rows with mid-clip red anomaly hijack) |
+| `vhs_archive` | 4:3 (`960×720`) | `vhs1996` | Classic 1990s VHS safety/training tapes, CCTV surveillance, EAS blue slides |
+| `noir_sketch` | 16:9 (`1280×720`) | `noir_film` | Minimalist matte dark-charcoal grain + white hand-drawn chalk SVGs (`sketch_card`), glowing crimson waveform (`waveform_card`), red marquee (`marquee_crawl`), glowing closing question (`ending_credits`) |
+| `eas_alert` | 4:3 (`960×720`) | `eas_broadcast` | Midnight emergency broadcast & anomaly weather alert |
+| `scp_dossier` | 16:9 (`1280×720`) | `dossier_terminal` | Classified anomaly dossier (`TOP SECRET` red stamp, heavy `[REDACTED]` bars) |
+| `retro_os` | 4:3 (`960×720`) | `retro_monitor` | Millennium Win95/98 desktop & cascading error dialogs (`os_dialog`) |
+
+## Creating Brand-New Custom Templates as an Agent
+
+Agents can mint reusable custom templates with custom retro FX, aspect ratio (`4:3`, `16:9`, `9:16`), color palette, frame decoration, persistent TV station bug, disclaimer, and scrolling ticker — zero recompilation needed!
+
+```bash
+# Quick CLI creation (saves to ./.vstruc/templates/<id>.yaml, or --global for ~/.vstruc/templates/)
+vstruc template create huixian_food \
+  --name "回县好滋味复古频道" \
+  --aspect 4:3 \
+  --retro-fx warm_cable_tv \
+  --bg "#A81C12" --fg "#FFF8E0" --accent "#FFD648" --border "#F2C038" \
+  --frame double_gold \
+  --station-bug "回县电视台" \
+  --disclaimer "本片含惊悚恐怖虚构内容请谨慎观看！" \
+  --ticker "欢迎收看《回县好滋味》 · 观众点播热线：0571-8819XXXX……"
+
+# Inspect full custom template schema to write fine-grained custom_fx YAML files
+vstruc template schema
+vstruc template create my_vcd --from ./my_vcd_template.yaml
+vstruc template list --json
+```
+
+Available `--retro-fx` presets: `vhs1996`, `warm_cable_tv`, `aged_vcd`, `noir_film`, `eas_broadcast`, `cctv_night`, `dossier_terminal`, `retro_monitor`, `clean`.
+
+## Standard Closed-Loop Agent Workflow
+
+1. **Discover or Create Template**: `vstruc channels --json` or `vstruc template create <id> ...`
+2. **Generate Visual Assets** into `assets/`:
+   - Raster `.png`/`.jpg`/`.webp` (e.g., vintage 1990s local TV folk backgrounds, mascots, flash photos, uncanny swapped variants)
+   - Vector `.svg` (TV station logos, folk ornamental borders, chalk sketches, floorplans)
+3. **Author `tape.yaml`** referencing `channel: <builtin-or-custom-id>` and your `assets/*` paths.
+4. **Validate**: `vstruc validate tape.yaml --json`
+5. **Render & Visually Inspect**:
+   ```bash
+   vstruc render tape.yaml -o draft.mp4 --draft --benchmark --json
+   vstruc inspect draft.mp4 -o preview.png --cols 4 --rows 3 --json
+   ```
+   Open `preview.png`, verify typography/outlines/overlays/corrupt swaps, then render full quality!
+
+## Programmatic Audio Generation System (`vstruc audio` + Inline YAML)
+
+`vstruc` includes a 100% code-driven, zero-sample pure-Rust procedural audio engine (`vstruc-audio`) — agents can synthesize diverse foley, retro TV fanfares, generative ambient beds, custom parametric synths, and multi-instrument musical scores directly inside `tape.yaml` OR as standalone `.wav` files!
+
+### 1. Discover & Synthesize Standalone Audio via CLI
+```bash
+# List all 25 SFX presets, 11 generative beds, 10 instruments, 9 tone waveforms & 13 DSP FX
+vstruc audio presets --json
+
+# Synthesize any SFX preset with custom DSP chain (reverb, VHS wow/flutter, pitch, pan, reverse)
+vstruc audio synth --preset door_knock --duration 1.2 -o knock.wav --reverb 0.45 --pan -0.6
+vstruc audio synth --preset news_stinger --duration 2.4 -o stinger.wav --wow-flutter 0.2 --broadcast
+
+# Synthesize a continuous generative bed (rain, retro TV muzak, music box lullaby, subway, crickets...)
+vstruc audio bed --kind retro_tv_muzak --duration 12.0 -o muzak.wav
+
+# Render a standalone multi-track procedural score YAML (vstruc schema --target audio-score)
+vstruc audio compose score.yaml -o bgm.wav --json
+
+# Audio QA: check duration, peak/RMS dBFS, clipping, and silence
+vstruc audio inspect bgm.wav --json
+```
+
+### 2. Built-in Procedural Library
+- **25 SFX Presets (`kind: synth`)**:
+  - *TV / Broadcast / Telecom*: `calibration_tone`, `eas_attention`, `tv_sign_off`, `channel_switch`, `dial_tone`, `phone_ring`, `radio_tuning`, `news_stinger`, `commercial_chime`
+  - *Horror / Noir / Foley*: `slide_click`, `static_burst`, `sub_bass_hit`, `tape_screech`, `heartbeat`, `clock_tick`, `door_knock`, `chalk_write`, `footsteps`, `distant_siren`, `glitch_modem`, `error_beep`, `horror_riser`, `water_drip`, `bell_toll`, `whistle_wind`
+- **11 Continuous Beds (`beds:`)**:
+  `analog_drone`, `tape_hiss`, `mains_hum60_hz`, `noir_rain`, `crt_whine`, `subway_rumble`, `music_box_lullaby`, `retro_tv_muzak`, `dark_ambient_pad`, `night_crickets`, `heartbeat_pulse`
+- **10 Musical Sequencer Instruments (`kind: music`)**:
+  `music_box`, `detuned_piano`, `fm_epiano`, `retro_brass`, `dark_pad`, `chiptune_square`, `sub_bass`, `bell`, `guzheng_pluck` (Karplus-Strong physical modeling!), `lofi_drum`
+- **9 Parametric Synth Waveforms (`kind: tone`)**:
+  `sine`, `triangle`, `saw`, `square`, `pulse`, `fm`, `white_noise`, `pink_noise`, `brown_noise` (with `freq_hz -> freq_end_hz` glide, ADSR, LFO, lowpass filter)
+- **13 Audio DSP Effects (`fx:`)**:
+  `broadcast_filter`, `stutter_end`, `pitch_scale`, `reverb`, `wow_flutter`, `bitcrush_bits`, `downsample_hz`, `echo_delay_sec`, `echo_feedback`, `reverse`, `pan`, `fade_in_sec`, `fade_out_sec`
+
+### 3. Inline Programmatic Audio in `tape.yaml`
+- **Top-level `soundtracks:`**: Timeline-spanning procedural BGM/music tracks with automatic speech ducking (`duck_under_speech: true`) and `dead_air` muting (`mute_on_dead_air: true`). Set `repeat: 0` on a `music` score to auto-loop seamlessly for the whole video!
+- **Per-scene `audio:`**: Every scene accepts an `audio: [...]` array of `AudioEvent`s (`synth`, `tone`, `music`, or `file`) with `offset_sec`, `gain`, and full `fx:` chain!
+
+```yaml
+soundtracks:
+  - id: guzheng_bgm
+    start_sec: 1.8
+    gain: 0.24
+    duck_under_speech: true
+    source:
+      kind: music
+      bpm: 104
+      instrument: guzheng_pluck
+      notes: ["E4:1", "G4:0.5", "A4:0.5", "B4:1", "A4:0.5", "G4:0.5", "E4:2"]
+      detune_cents: -14
+      wow_flutter: 0.28
+      reverb: 0.34
+      repeat: 0   # auto-loops to end of video
+```
+
+## Importing & Arranging External Videos in Frame (`Layer::Video`, `video_card`, `video_overlays`)
+
+Agents can import external `.mp4` / `.mov` / `.webm` / `.mkv` / `.avi` / `.gif` clips (e.g. Veo / Gemini Omni / Runway generated footage, real-world clips, or prior renders) and arrange them anywhere on the canvas with zero-lock parallel compositing, automatic VHS/CRT post-FX integration, optional trim/speed/looping, and optional embedded audio mixing!
+
+- **Full-Screen / Framed Video Showcase (`type: video_card`)**: Supports primary `video`, mid-clip `corrupt_video` swap, custom `rect`, `trim_start_sec`, `speed`, `loop_video`, `grayscale`/`contrast`, `heading`/`caption`, `video_audio_gain`, AND additional `video_overlays`.
+- **Picture-in-Picture / Multi-Video Layout (`video_overlays: [...]`)**: Attach to `tv_broadcast`, `rule_slide`, `title_card`, `image_card`, `video_card`, or `cctv_feed` to place 1 or more external videos at exact normalized `[x, y, w, h]` rects with optional crisp `border_color`, `border_width`, corner `label` (e.g. `"现场连线"`, `"CAM-02"`), and `audio_gain`!
+- **Live Broadcast & CCTV Feeds**: `tv_broadcast` supports `background_video` / `corrupt_background_video`, and `cctv_feed` supports `video` / `corrupt_video` directly under the REC/timecode HUD!
+
+```yaml
+- id: news_live_pip
+  type: tv_broadcast
+  theme: news_studio
+  badge: "回县新闻"
+  headline: "紧急插播：四号线站台夜间画面异常"
+  subline: "现场监控信号持续波动，请勿靠近站台黄线"
+  video_overlays:
+    - path: assets/platform_clip.mp4
+      rect: { x: 0.50, y: 0.16, w: 0.44, h: 0.48 }
+      fit: cover
+      trim_start_sec: 1.0
+      speed: 0.85
+      border_color: { r: 252, g: 212, b: 74, a: 255 }
+      border_width: 3.0
+      label: "现场连线 LIVE"
+      audio_gain: 0.35
+```

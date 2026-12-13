@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" width="800" height="460">
+  <!-- Minimalist white chalk peephole / fishbowl circular sketch -->
+  <g fill="none" stroke="#EAE7E1" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="400" cy="230" r="158" stroke-width="3.4"/>
+    <circle cx="400" cy="230" r="146" stroke-width="1.6" opacity="0.55"/>
+    <!-- Curved perspective hallway/blind lines inside peephole -->
+    <path d="M254 176 Q400 144 546 176" stroke-width="1.8" opacity="0.55"/>
+    <path d="M244 236 Q400 218 556 236" stroke-width="1.8" opacity="0.55"/>
+    <path d="M262 296 Q400 282 538 296" stroke-width="1.8" opacity="0.55"/>
+    <!-- Minimalist eerie silhouette staring through peephole -->
+    <circle cx="400" cy="212" r="56" fill="#0B0B0C" stroke="#EAE7E1" stroke-width="3.2"/>
+    <path d="M308 362 C322 290 478 290 492 362" fill="#0B0B0C" stroke="#EAE7E1" stroke-width="3.2"/>
+    <!-- Single giant unblinking chalk eye -->
+    <ellipse cx="384" cy="206" rx="22" ry="13" stroke-width="2.6"/>
+    <circle cx="382" cy="206" r="5" fill="#EAE7E1"/>
+    <line x1="420" y1="196" x2="420" y2="220" stroke-width="2.2" opacity="0.8"/>
+    <line x1="432" y1="198" x2="432" y2="218" stroke-width="2.2" opacity="0.8"/>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+[package]
+name = "vstruc-render"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+cosmic-text.workspace = true
+crossbeam-channel.workspace = true
+image.workspace = true
+rayon.workspace = true
+resvg.workspace = true
+serde.workspace = true
+tiny-skia.workspace = true
+vstruc-core.workspace = true

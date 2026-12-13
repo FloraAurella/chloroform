@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" width="800" height="460">
+  <g fill="none" stroke="#EAE7E1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M120 398 Q400 396 680 398" stroke-width="2.2" opacity="0.75"/>
+    <!-- Door / fridge centered -->
+    <path d="M312 68 L480 66 L482 396 L310 397 Z"/>
+    <path d="M324 82 L468 81 L469 224 L323 225 Z" stroke-width="2.2"/>
+    <path d="M323 240 L469 239 L470 384 L322 385 Z" stroke-width="2.2"/>
+    <circle cx="396" cy="138" r="9" stroke-width="2.5"/>
+    <circle cx="396" cy="138" r="3" fill="#EAE7E1"/>
+    <!-- Layered notes taped on door -->
+    <path d="M352 178 L428 175 L431 246 L354 248 Z" fill="#0B0B0C" stroke="#EAE7E1" stroke-width="2.4"/>
+    <line x1="364" y1="196" x2="416" y2="194" stroke-width="1.8"/>
+    <line x1="365" y1="212" x2="412" y2="210" stroke-width="1.8"/>
+    <line x1="366" y1="228" x2="404" y2="226" stroke-width="1.8"/>
+    <!-- Floating zoomed-out torn note on right -->
+    <path d="M540 166 L648 184 L634 294 L526 276 Z" fill="#0B0B0C" stroke="#EAE7E1" stroke-width="2.8"/>
+  </g>
+  <!-- Text inside torn note + blood-red diagonal slash -->
+  <text x="586" y="242" fill="#EAE7E1" font-family="Songti SC, serif" font-size="26" text-anchor="middle">活下去</text>
+  <line x1="546" y1="238" x2="628" y2="224" stroke="#E02424" stroke-width="3.6" stroke-linecap="round"/>
+</svg>

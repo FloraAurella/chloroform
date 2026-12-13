@@ -1,0 +1,120 @@
+pack: analog-horror
+channel: local_news
+
+meta:
+  title: "回县晚间新闻：外部视频接入与多画中画演播室"
+  organization: "回县电视台新闻频道"
+  year: "1998"
+  tape_id: "NEWS-LIVE // CH-04"
+  date_label: "1998/07/14"
+  seed: 19980714
+
+tv_overlay:
+  station_name: "回县新闻台"
+  disclaimer: "晚间直播 LIVE · 外部信号接入"
+  ticker: "【紧急联播】本台已接入多路外部视频信号（画中画 / 分屏监控 / 规则插画视频） · 如画面出现异常重影请勿注视屏幕……"
+
+voice:
+  provider: auto
+  rate: "-6%"
+  broadcast_filter: true
+
+beds:
+  - kind: crt_whine
+    gain: 0.055
+  - kind: dark_ambient_pad
+    gain: 0.09
+
+scenes:
+  # 1. 1990s Local News Broadcast with TWO live Picture-in-Picture external videos!
+  - id: news_dual_pip
+    type: tv_broadcast
+    theme: news_studio
+    badge: "回县新闻"
+    headline: "紧急联播：四号线站台与老街信号同步异常"
+    subline: "演播室已切入两路外部实拍画面，请观众留意屏幕右侧"
+    corrupt_at: 0.65
+    corrupt_headline: "【警告】监控里的画面正在回放昨晚的事"
+    duration_sec: 5.5
+    narration: "观众朋友晚上好，这里是回县晚间新闻。演播室刚刚接入了两路异常的外部视频信号。"
+    video_overlays:
+      - path: ../../out/huixian_tv_audio.mp4
+        rect: { x: 0.055, y: 0.21, w: 0.42, h: 0.46 }
+        fit: cover
+        trim_start_sec: 4.0
+        speed: 1.0
+        border_color: { r: 252, g: 212, b: 74, a: 255 }
+        border_width: 3.0
+        label: "信号A · 回县老街"
+      - path: ../../out/noir_moms_note_audio.mp4
+        rect: { x: 0.525, y: 0.21, w: 0.42, h: 0.46 }
+        fit: cover
+        trim_start_sec: 12.0
+        speed: 1.0
+        border_color: { r: 220, g: 48, b: 48, a: 255 }
+        border_width: 3.0
+        label: "信号B · 异常档案"
+    audio:
+      - offset_sec: 0.05
+        gain: 0.45
+        source: { kind: synth, preset: news_stinger, duration_sec: 2.0 }
+        fx: { broadcast_filter: true }
+
+  # 2. Dedicated `video_card` with mid-clip `corrupt_video` swap + embedded video audio mixing!
+  - id: external_video_showcase
+    type: video_card
+    video: ../../out/huixian_tv_audio.mp4
+    corrupt_video: ../../out/noir_moms_note_audio.mp4
+    corrupt_at: 0.56
+    trim_start_sec: 6.0
+    speed: 1.05
+    fit: cover
+    video_audio_gain: 0.28
+    heading: "外部录像带片段  //  TAPE-04B"
+    caption: "注意：视频在第 56% 处遭到不明信号劫持替换"
+    duration_sec: 5.0
+    sub_bass_hit: true
+    narration: "以下为市民寄送的外部录像带片段，画面在后半段发生了不可逆的信号覆盖。"
+
+  # 3. Live external video inside `cctv_feed` under REC/Timecode HUD + inset secondary cam!
+  - id: cctv_live_video
+    type: cctv_feed
+    camera_label: "CAM-04 // 站台主监控"
+    start_time: "23:58:40"
+    timecode_mode: corrupt
+    video: ../../out/subway_line4.mp4
+    trim_start_sec: 18.0
+    speed: 0.9
+    caption: "实拍监控视频直接叠加黑白对比度与时间码"
+    duration_sec: 4.8
+    narration: "监控四号机位正在回放外部视频流，右下角为同步副机位画面。"
+    video_overlays:
+      - path: ../../out/noir_moms_note_audio.mp4
+        rect: { x: 0.64, y: 0.14, w: 0.30, h: 0.26 }
+        fit: cover
+        trim_start_sec: 24.0
+        grayscale: true
+        contrast: 1.35
+        border_color: { r: 190, g: 240, b: 195, a: 255 }
+        border_width: 2.5
+        label: "SUB-CAM 02"
+
+  # 4. Classic Rule Slide with a looping external video arranged on the right side!
+  - id: rule_with_video_inset
+    type: rule_slide
+    rule_number: "广播须知 01"
+    heading: "关于外部画面接入的守则"
+    body: "1. 如果你在新闻画中画里\n   看到了自己家的客厅，\n   请立刻拔掉电视电源。\n\n2. 不要试图倒带重看\n   右侧窗口中的画面。"
+    theme: eas_blue
+    typewriter: true
+    duration_sec: 5.0
+    narration: "规则一，如果你在画中画窗口里看到了自己家的客厅，请立刻拔掉电源。"
+    video_overlays:
+      - path: ../../out/noir_moms_note_audio.mp4
+        rect: { x: 0.56, y: 0.24, w: 0.36, h: 0.44 }
+        fit: cover
+        trim_start_sec: 6.0
+        speed: 0.85
+        border_color: { r: 214, g: 48, b: 48, a: 255 }
+        border_width: 3.0
+        label: "异常录像 01"
