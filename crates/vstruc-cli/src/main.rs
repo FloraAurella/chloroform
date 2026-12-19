@@ -895,9 +895,9 @@ fn cmd_validate(script: &Path, json: bool) -> Result<()> {
 }
 
 fn cmd_assets(script: &Path, cache_dir: Option<&Path>, json: bool) -> Result<()> {
-    let (timeline, base_dir) = load_timeline(script, cache_dir, false, false)?;
+    let (mut timeline, base_dir) = load_timeline(script, cache_dir, false, false)?;
     let cache = resolve_cache_dir(cache_dir, &base_dir);
-    let (probed, report) = prepare_timeline_audio(&timeline, &base_dir, &cache)?;
+    let (probed, report) = prepare_timeline_audio(&mut timeline, &base_dir, &cache)?;
     let resolved = resolve_timeline(timeline, &probed);
     let audit = audit_audio_timeline(&resolved);
 
@@ -991,7 +991,7 @@ fn cmd_render(
 
     let cache = resolve_cache_dir(cache_dir, &base_dir);
     let t_audio_prep = Instant::now();
-    let (probed, _audio_report) = prepare_timeline_audio(&timeline, &base_dir, &cache)?;
+    let (probed, _audio_report) = prepare_timeline_audio(&mut timeline, &base_dir, &cache)?;
     let audio_prepare_ms = t_audio_prep.elapsed().as_millis();
 
     let resolved = resolve_timeline(timeline, &probed);

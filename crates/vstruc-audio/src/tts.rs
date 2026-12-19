@@ -27,7 +27,7 @@ pub struct PreparedAudioReport {
 /// Prepares (synthesizes / converts / caches) all audio sources referenced in a timeline
 /// and returns exact probed durations for timeline resolution.
 pub fn prepare_timeline_audio(
-    timeline: &Timeline,
+    timeline: &mut Timeline,
     base_dir: &Path,
     cache_dir: &Path,
 ) -> Result<(HashMap<AudioEventKey, ProbedAudio>, PreparedAudioReport)> {
@@ -40,6 +40,18 @@ pub fn prepare_timeline_audio(
     let mut probed = HashMap::new();
     let mut summaries = Vec::new();
 
+    // Resolve spanning tracks before mixing; unlike clip events these have no event key.
+    let mut tracks=Vec::new();
+    for (idx,mut tr) in timeline.audio_tracks.clone().into_iter().enumerate(){
+        if let AudioSource::File{path,trim_start_sec,max_duration_sec,optional_stream}=&mut tr.source{
+            let src=base_dir.join(&*path);
+            let Some((wav,cached))=ensure_wav_48k(&src,&file_cache,sr,*trim_start_sec,*max_duration_sec,*optional_stream)? else {continue};
+            summaries.push(TtsAssetSummary{clip_id:tr.id.clone().unwrap_or_else(||format!("track-{idx}")),event_index:idx,provider_used:"file".into(),cached,duration_sec:probe_wav_duration(&wav)?,wav_path:Some(wav.clone())});
+            *path=wav;
+            *trim_start_sec=0.; *max_duration_sec=None;
+        }
+        tracks.push(tr);
+    }
     for clip in &timeline.clips {
         for (idx, ev) in clip.audio_events.iter().enumerate() {
             let key = (clip.id.clone(), idx);
@@ -90,7 +102,7 @@ pub fn prepare_timeline_audio(
                         *max_duration_sec,
                         *optional_stream,
                     )? {
-                        Some(wav_path) => {
+                        Some((wav_path,cached)) => {
                             let dur = probe_wav_duration(&wav_path)?;
                             probed.insert(
                                 key,
@@ -103,7 +115,7 @@ pub fn prepare_timeline_audio(
                                 clip_id: clip.id.clone(),
                                 event_index: idx,
                                 provider_used: "file".into(),
-                                cached: true,
+                                cached,
                                 duration_sec: dur,
                                 wav_path: Some(wav_path),
                             });
@@ -165,6 +177,7 @@ pub fn prepare_timeline_audio(
         }
     }
 
+    timeline.audio_tracks=tracks;
     Ok((
         probed,
         PreparedAudioReport {
@@ -341,13 +354,14 @@ fn ensure_wav_48k(
     trim_start_sec: f32,
     max_duration_sec: Option<f32>,
     optional_stream: bool,
-) -> Result<Option<PathBuf>> {
+) -> Result<Option<(PathBuf,bool)>> {
     if !src.exists() {
         bail!("Audio/video file not found: {}", src.display());
     }
     let meta = std::fs::metadata(src)?;
     let mut hasher = Sha256::new();
-    hasher.update(src.to_string_lossy().as_bytes());
+    hasher.update(src.canonicalize()?.to_string_lossy().as_bytes());
+    if let Ok(time)=meta.modified()?.duration_since(std::time::UNIX_EPOCH){hasher.update(time.as_nanos().to_le_bytes());}
     hasher.update(meta.len().to_le_bytes());
     hasher.update(sample_rate.to_le_bytes());
     hasher.update(trim_start_sec.to_le_bytes());
@@ -355,10 +369,10 @@ fn ensure_wav_48k(
     let key = format!("{:x}", hasher.finalize());
     let out_wav = cache_dir.join(format!("{key}.wav"));
     if out_wav.exists() {
-        return Ok(Some(out_wav));
+        return Ok(Some((out_wav,true)));
     }
     match convert_to_wav_ffmpeg_trimmed(src, &out_wav, sample_rate, trim_start_sec, max_duration_sec) {
-        Ok(()) => Ok(Some(out_wav)),
+        Ok(()) => Ok(Some((out_wav,false))),
         Err(_) if optional_stream => {
             let _ = std::fs::remove_file(&out_wav);
             Ok(None)
