@@ -1,0 +1,63 @@
+pack: analog-horror
+channel: midnight_signal
+meta:
+  title: "CH-58 午夜天文播报"
+  organization: "CH-58 模拟信号台"
+  year: "1994"
+  tape_id: "CH-58"
+  date_label: "1994/08/19"
+  seed: 199458
+
+video:
+  width: 960
+  height: 720
+  fps: 30
+
+scenes:
+  - id: sig_bars
+    type: color_bars
+    station_id: "CH-58 // OFF-AIR CARRIER"
+    duration_sec: 1.8
+    tone: calibration
+
+  - id: sig_moon
+    type: clinical_test
+    plate_code: "METEOROLOGICAL ALERT // 02:14"
+    title: "夜间天象观测提示"
+    specimen_image: assets/specimen_moon.svg
+    corrupt_specimen: assets/specimen_moon_corrupt.svg
+    question: "今晚月相清晰，请市民留在室内并拉紧窗帘。"
+    corrupt_question: "走到窗边。抬头看月亮。"
+    choices:
+      - "SIGNAL LOCK: 58.25 MHz"
+      - "SOURCE: UNKNOWN"
+    corrupt_at: 0.56
+    projector_click: false
+    duration_sec: 6.4
+    audio:
+      - offset_sec: 3.5
+        gain: 0.65
+        source:
+          kind: synth
+          preset: broadcast_cut
+          duration_sec: 0.35
+      - offset_sec: 3.7
+        gain: 0.62
+        source:
+          kind: synth
+          preset: tape_melt
+          duration_sec: 2.5
+
+  - id: sig_hijack
+    type: hijack
+    headline: "不要看月亮"
+    repeated_lines: "拉上窗帘  不要抬头  不要看月亮  它在看你  拉上窗帘"
+    invert_flash: true
+    duration_sec: 2.4
+    audio:
+      - offset_sec: 0.0
+        gain: 0.64
+        source:
+          kind: synth
+          preset: eas_attention
+          duration_sec: 1.8

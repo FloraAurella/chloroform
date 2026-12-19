@@ -198,7 +198,7 @@ vstruc audio inspect out/composed_horror.wav --json
 
 ## Using with AI Agents（接入 AI Agent）
 
-本仓库内置了面向 AI Coding Agent 的完整技能规范文档 **[docs/SKILL.md](docs/SKILL.md)**。你只需将 `vstruc` 加入 `PATH` 并把 `docs/SKILL.md` 挂载给 Antigravity / Codex / Claude Code，Agent 即可按以下闭环全自动出片：
+本仓库内置了面向 AI Coding Agent 的完整技能规范文档 **[docs/SKILL.md](docs/SKILL.md)** 与视听导演规范 **[docs/NARRATION_GUIDE.md](docs/NARRATION_GUIDE.md)**（明确约束 Agent **遵循画面驱动、严禁旁白概括情节、善用留白与画内拟音**）。你只需将 `vstruc` 加入 `PATH` 并把这两份文档挂载给 Antigravity / Codex / Claude Code，Agent 即可按以下闭环全自动出片：
 
 1. `vstruc channels --json` 选定频道，或 `vstruc template create` 新建自定义复古频道。
 2. 生成或导入外部素材（PNG/JPG/SVG/MP4）至 `assets/`。

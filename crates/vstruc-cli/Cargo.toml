@@ -17,4 +17,6 @@ serde_yaml.workspace = true
 vstruc-audio.workspace = true
 vstruc-core.workspace = true
 vstruc-pack-analog.workspace = true
+vstruc-pack-screenlife.workspace = true
 vstruc-render.workspace = true
+vstruc-sandbox.workspace = true

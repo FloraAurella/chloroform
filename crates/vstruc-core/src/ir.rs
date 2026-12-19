@@ -98,6 +98,98 @@ pub struct Timeline {
     pub audio_master: AudioMasterConfig,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraEase {
+    Linear,
+    #[default]
+    EaseInOutCubic,
+    EaseOutCubic,
+}
+
+/// Virtual 2D camera viewport transform (normalized focus center + zoom >= 1.0).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+pub struct Camera2d {
+    /// Start viewport center X in normalized desktop coordinates [0..1].
+    #[serde(default = "default_half")]
+    pub start_cx: f32,
+    /// Start viewport center Y in normalized desktop coordinates [0..1].
+    #[serde(default = "default_half")]
+    pub start_cy: f32,
+    /// Start zoom factor (>= 1.0, e.g. 1.0 = full desktop, 2.0 = 2x closeup).
+    #[serde(default = "default_one")]
+    pub start_zoom: f32,
+    /// End viewport center X in normalized desktop coordinates [0..1].
+    #[serde(default = "default_half")]
+    pub end_cx: f32,
+    /// End viewport center Y in normalized desktop coordinates [0..1].
+    #[serde(default = "default_half")]
+    pub end_cy: f32,
+    /// End zoom factor (>= 1.0).
+    #[serde(default = "default_one")]
+    pub end_zoom: f32,
+    #[serde(default)]
+    pub ease: CameraEase,
+}
+
+impl Camera2d {
+    pub const FULL: Self = Self {
+        start_cx: 0.5,
+        start_cy: 0.5,
+        start_zoom: 1.0,
+        end_cx: 0.5,
+        end_cy: 0.5,
+        end_zoom: 1.0,
+        ease: CameraEase::EaseInOutCubic,
+    };
+
+    pub fn hold(cx: f32, cy: f32, zoom: f32) -> Self {
+        Self {
+            start_cx: cx,
+            start_cy: cy,
+            start_zoom: zoom.max(1.0),
+            end_cx: cx,
+            end_cy: cy,
+            end_zoom: zoom.max(1.0),
+            ease: CameraEase::EaseInOutCubic,
+        }
+    }
+
+    pub fn is_static(&self) -> bool {
+        (self.start_cx - self.end_cx).abs() < 1e-4
+            && (self.start_cy - self.end_cy).abs() < 1e-4
+            && (self.start_zoom - self.end_zoom).abs() < 1e-4
+    }
+
+    pub fn eval(&self, progress: f32) -> (f32, f32, f32) {
+        let p = progress.clamp(0.0, 1.0);
+        let t = match self.ease {
+            CameraEase::Linear => p,
+            CameraEase::EaseInOutCubic => {
+                if p < 0.5 {
+                    4.0 * p * p * p
+                } else {
+                    1.0 - (-2.0 * p + 2.0).powi(3) * 0.5
+                }
+            }
+            CameraEase::EaseOutCubic => 1.0 - (1.0 - p).powi(3),
+        };
+        let cx = self.start_cx + (self.end_cx - self.start_cx) * t;
+        let cy = self.start_cy + (self.end_cy - self.start_cy) * t;
+        let zoom = (self.start_zoom + (self.end_zoom - self.start_zoom) * t).max(1.0);
+        (cx, cy, zoom)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorStyle {
+    #[default]
+    Arrow,
+    Hand,
+    IBeam,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Clip {
     pub id: String,
@@ -114,6 +206,9 @@ pub struct Clip {
     pub mute_beds: bool,
     #[serde(default)]
     pub transition_in: Option<Transition>,
+    /// Optional virtual 2D camera pan/zoom viewport for desktop Screenlife cinematography.
+    #[serde(default)]
+    pub camera: Option<Camera2d>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -290,6 +385,9 @@ pub enum Layer {
         visible_start: f32,
         #[serde(default = "default_one")]
         visible_end: f32,
+        /// Optional normalized clipping viewport for scrolled UI containers.
+        #[serde(default)]
+        clip_rect: Option<NormRect>,
     },
     /// External video clip (MP4/MOV/WebM/MKV/AVI/GIF) placed & composited anywhere on canvas.
     Video {
@@ -367,6 +465,115 @@ pub enum Layer {
         #[serde(default)]
         strikethrough: Option<Rgba>,
         /// Normalized clip visibility window [start, end]. Defaults to [0.0, 1.0].
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+        /// Optional clip viewport rectangle (e.g. scrollable chat window inner body).
+        #[serde(default)]
+        clip_rect: Option<NormRect>,
+        /// Optional vertical scroll offset at clip start (normalized canvas height).
+        #[serde(default)]
+        scroll_y_start: f32,
+        /// Optional vertical scroll offset at clip end (normalized canvas height).
+        #[serde(default)]
+        scroll_y_end: f32,
+        /// Optional highlighter strip behind each rendered text line (e.g. yellow evidence marker).
+        #[serde(default)]
+        highlight_bg: Option<Rgba>,
+    },
+    /// Rounded rectangle with optional vertical linear gradient, drop shadow, border, and viewport clipping.
+    RoundedRect {
+        rect: NormRect,
+        /// Corner radius in pixels at 1080p reference height.
+        #[serde(default = "default_corner_radius")]
+        radius_px: f32,
+        color: Rgba,
+        /// Optional bottom color for vertical linear gradient (e.g. XP glossy title bar & taskbar).
+        #[serde(default)]
+        gradient_end_color: Option<Rgba>,
+        #[serde(default)]
+        border_color: Option<Rgba>,
+        #[serde(default)]
+        border_width: f32,
+        #[serde(default)]
+        shadow_color: Option<Rgba>,
+        #[serde(default)]
+        shadow_blur_px: f32,
+        #[serde(default)]
+        shadow_offset_y: f32,
+        #[serde(default)]
+        clip_rect: Option<NormRect>,
+        #[serde(default)]
+        scroll_y_start: f32,
+        #[serde(default)]
+        scroll_y_end: f32,
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+    },
+    /// Inline SVG markup rendered via resvg (ideal for built-in OS icons, badges, and vector evidence cards).
+    SvgInline {
+        svg: String,
+        rect: NormRect,
+        #[serde(default = "default_one")]
+        opacity: f32,
+        #[serde(default)]
+        clip_rect: Option<NormRect>,
+        #[serde(default)]
+        scroll_y_start: f32,
+        #[serde(default)]
+        scroll_y_end: f32,
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+    },
+    /// Animated horizontal progress bar (QQ file transfer, AI scan, disk read).
+    ProgressBar {
+        rect: NormRect,
+        track_color: Rgba,
+        fill_color: Rgba,
+        #[serde(default)]
+        border_color: Option<Rgba>,
+        #[serde(default = "default_progress_radius")]
+        radius_px: f32,
+        #[serde(default)]
+        progress_start: f32,
+        #[serde(default = "default_one")]
+        progress_end: f32,
+        #[serde(default)]
+        clip_rect: Option<NormRect>,
+        #[serde(default)]
+        scroll_y_start: f32,
+        #[serde(default)]
+        scroll_y_end: f32,
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+    },
+    /// Animated OS mouse cursor gliding smoothly across the virtual desktop with optional click feedback.
+    Cursor {
+        #[serde(default)]
+        style: CursorStyle,
+        start_x: f32,
+        start_y: f32,
+        end_x: f32,
+        end_y: f32,
+        /// Normalized clip progress [0..1] when cursor begins moving.
+        #[serde(default)]
+        move_start: f32,
+        /// Normalized clip progress [0..1] when cursor reaches destination.
+        #[serde(default = "default_cursor_move_end")]
+        move_end: f32,
+        /// Optional normalized clip progress [0..1] when cursor clicks.
+        #[serde(default)]
+        click_at: Option<f32>,
+        /// Cursor height in pixels at 1080p reference height (default 28).
+        #[serde(default = "default_cursor_size")]
+        size_px: f32,
         #[serde(default)]
         visible_start: f32,
         #[serde(default = "default_one")]
@@ -470,6 +677,27 @@ fn default_waveform_amp() -> f32 {
 fn default_waveform_freq() -> f32 {
     2.6
 }
+fn default_corner_radius() -> f32 {
+    8.0
+}
+fn default_progress_radius() -> f32 {
+    3.0
+}
+fn default_cursor_move_end() -> f32 {
+    0.75
+}
+fn default_cursor_size() -> f32 {
+    28.0
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NightVisionTint {
+    #[default]
+    SonyGreen,
+    InfraredWhite,
+    AmberThermal,
+}
 
 /// Composable post-process frame effects.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -506,6 +734,68 @@ pub enum EffectConfig {
         #[serde(default = "default_flicker")]
         flicker: f32,
     },
+    /// Handheld camcorder NightShot / IR night vision + flashlight overexposure cone + organic breathing sway.
+    NightVision {
+        #[serde(default)]
+        tint: NightVisionTint,
+        /// Overexposed center flashlight beam cone strength (0.0..1.0).
+        #[serde(default = "default_nv_cone")]
+        flashlight_cone: f32,
+        /// Clipped highlight bloom/boost (0.0..1.0).
+        #[serde(default = "default_nv_bloom")]
+        sensor_bloom: f32,
+        /// Smooth organic handheld camera sway amplitude in pixels.
+        #[serde(default = "default_nv_sway")]
+        handheld_sway: f32,
+    },
+    /// Off-air VHF/UHF analog signal degradation: RF multipath ghosting, H-Sync tear, snow, VHS head-switch bar.
+    SignalHijack {
+        /// Horizontal multipath RF ghost echo offset in pixels (e.g. 12).
+        #[serde(default = "default_rf_ghost_px")]
+        rf_ghost_px: i32,
+        /// Ghost echo blend strength (0.0..0.6).
+        #[serde(default = "default_rf_ghost_strength")]
+        rf_ghost_strength: f32,
+        /// Horizontal sync wave/tear intensity (0.0..1.0).
+        #[serde(default = "default_hsync_tear")]
+        hsync_tear: f32,
+        /// VHF salt-and-pepper static snow intensity (0.0..1.0).
+        #[serde(default = "default_snow_amount")]
+        snow_amount: f32,
+        /// Prominent VHS bottom head-switching noise bar height ratio (0.0..0.08).
+        #[serde(default = "default_head_switch")]
+        head_switch_height: f32,
+    },
+    /// 1980s 16mm educational/clinical film reel: gate weave, vertical emulsion scratches, dust, yellowed blacks.
+    Film16mm {
+        /// Projector film-gate wobble amplitude in pixels.
+        #[serde(default = "default_gate_weave")]
+        gate_weave: f32,
+        /// Vertical film scratch density/visibility (0.0..1.0).
+        #[serde(default = "default_film_scratches")]
+        scratches: f32,
+        /// Momentary dust & hair flecks (0.0..1.0).
+        #[serde(default = "default_film_dust")]
+        dust: f32,
+        /// Cellulose yellow-sepia aging & lifted blacks (0.0..1.0).
+        #[serde(default = "default_sepia_age")]
+        sepia_age: f32,
+        /// Projector lens radial vignette (0.0..1.0).
+        #[serde(default = "default_vignette")]
+        vignette: f32,
+    },
+    /// Door-peephole / cheap wide-angle corridor security cam: strong fisheye, optional circular mask, low-FPS stutter.
+    PeepholeLens {
+        /// Wide-angle barrel fisheye distortion strength (0.0..1.0).
+        #[serde(default = "default_fisheye")]
+        fisheye: f32,
+        /// If true, applies a dark circular door-peephole optical aperture mask.
+        #[serde(default = "default_true")]
+        circular_mask: bool,
+        /// Quantize temporal playback to low security-cam FPS (e.g. 8; 0 = native fps).
+        #[serde(default = "default_posterize_fps")]
+        posterize_fps: u32,
+    },
     GlitchBurst {
         /// Normalized clip start [0.0..1.0]
         #[serde(default)]
@@ -539,6 +829,49 @@ pub enum EffectConfig {
         #[serde(default = "default_one")]
         end: f32,
     },
+}
+
+fn default_nv_cone() -> f32 {
+    0.58
+}
+fn default_nv_bloom() -> f32 {
+    0.35
+}
+fn default_nv_sway() -> f32 {
+    3.5
+}
+fn default_rf_ghost_px() -> i32 {
+    14
+}
+fn default_rf_ghost_strength() -> f32 {
+    0.32
+}
+fn default_hsync_tear() -> f32 {
+    0.38
+}
+fn default_snow_amount() -> f32 {
+    0.16
+}
+fn default_head_switch() -> f32 {
+    0.032
+}
+fn default_gate_weave() -> f32 {
+    2.2
+}
+fn default_film_scratches() -> f32 {
+    0.45
+}
+fn default_film_dust() -> f32 {
+    0.38
+}
+fn default_sepia_age() -> f32 {
+    0.48
+}
+fn default_fisheye() -> f32 {
+    0.58
+}
+fn default_posterize_fps() -> u32 {
+    8
 }
 
 fn default_chroma_bleed() -> u32 {
@@ -585,6 +918,14 @@ pub struct AudioEvent {
     pub source: AudioSource,
     #[serde(default)]
     pub fx: AudioClipFx,
+    /// If false (default), cleanly clamps & fades out this event at its parent clip boundary
+    /// so long SFX or reverb tails never bleed into the next scene.
+    #[serde(default)]
+    pub allow_tail_bleed: bool,
+    /// Optional speech-ducking override: `Some(true)` ducks under TTS, `Some(false)` never ducks,
+    /// `None` auto-ducks clip-level background music & continuous ambient SFX under narration.
+    #[serde(default)]
+    pub duck_under_speech: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -919,6 +1260,21 @@ pub enum SynthPreset {
     WaterDrip,
     BellToll,
     WhistleWind,
+    // --- Pure Analog Horror / Physical Media ---
+    TapeMelt,
+    ProjectorClick,
+    VcrTracking,
+    SubsonicDread,
+    BroadcastCut,
+    // --- Screenlife / Retro Desktop Foley ---
+    KeyboardTyping,
+    KeyboardBackspace,
+    MouseClick,
+    ImMessagePing,
+    ImOnlineCough,
+    XpNotify,
+    XpError,
+    AiThinkPulse,
 }
 
 impl SynthPreset {
@@ -948,6 +1304,19 @@ impl SynthPreset {
         SynthPreset::WaterDrip,
         SynthPreset::BellToll,
         SynthPreset::WhistleWind,
+        SynthPreset::TapeMelt,
+        SynthPreset::ProjectorClick,
+        SynthPreset::VcrTracking,
+        SynthPreset::SubsonicDread,
+        SynthPreset::BroadcastCut,
+        SynthPreset::KeyboardTyping,
+        SynthPreset::KeyboardBackspace,
+        SynthPreset::MouseClick,
+        SynthPreset::ImMessagePing,
+        SynthPreset::ImOnlineCough,
+        SynthPreset::XpNotify,
+        SynthPreset::XpError,
+        SynthPreset::AiThinkPulse,
     ];
 }
 
@@ -1032,6 +1401,16 @@ pub enum BedKind {
     NightCrickets,
     /// Tense continuous slow low-frequency heartbeat pulse.
     HeartbeatPulse,
+    /// Sony Hi8/MiniDV camcorder internal tape motor whirr & cassette flutter.
+    CamcorderMotor,
+    /// Rhythmic 16mm optical film projector mechanical clatter + warm crackle.
+    FilmProjectorLoop,
+    /// Off-air midnight VHF carrier snow, 50Hz/60Hz broadcast hum & RF drift.
+    DeadChannelSnow,
+    /// Quiet 2008 desktop PC cooling fan & faint CRT/LCD power hum for late-night Screenlife scenes.
+    PcCaseHum,
+    /// Sparse dark investigative tension drone for silent desktop reading moments.
+    NightSuspensePad,
 }
 
 impl BedKind {
@@ -1047,6 +1426,11 @@ impl BedKind {
         BedKind::DarkAmbientPad,
         BedKind::NightCrickets,
         BedKind::HeartbeatPulse,
+        BedKind::CamcorderMotor,
+        BedKind::FilmProjectorLoop,
+        BedKind::DeadChannelSnow,
+        BedKind::PcCaseHum,
+        BedKind::NightSuspensePad,
     ];
 }
 

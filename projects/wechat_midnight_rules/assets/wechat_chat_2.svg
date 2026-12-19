@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <rect width="1280" height="720" fill="#050608"/>
+  <rect x="424" y="22" width="432" height="676" rx="34" fill="#17191C" stroke="#34383F" stroke-width="3"/>
+  <rect x="436" y="34" width="408" height="652" rx="26" fill="#111111"/>
+
+  <!-- Status Bar -->
+  <text x="462" y="64" fill="#E5E5E5" font-family="PingFang SC, Heiti SC, sans-serif" font-size="16" font-weight="600">02:17</text>
+  <rect x="782" y="51" width="26" height="13" rx="3" fill="none" stroke="#888" stroke-width="1.5"/>
+  <rect x="784" y="53" width="5" height="9" rx="1" fill="#E04343"/>
+  <text x="742" y="63" fill="#B8B8B8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">13%</text>
+
+  <!-- Nav Bar -->
+  <rect x="436" y="76" width="408" height="48" fill="#191919"/>
+  <line x1="436" y1="124" x2="844" y2="124" stroke="#262626" stroke-width="1"/>
+  <text x="454" y="107" fill="#D8D8D8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="22">‹</text>
+  <text x="640" y="107" text-anchor="middle" fill="#EDEDED" font-family="PingFang SC, Heiti SC, sans-serif" font-size="19" font-weight="600">青槐苑三栋业主群 (47)</text>
+  <text x="816" y="106" text-anchor="middle" fill="#D8D8D8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20">···</text>
+
+  <!-- System Recall -->
+  <rect x="530" y="142" width="220" height="26" rx="13" fill="#1F1F1F"/>
+  <text x="640" y="160" text-anchor="middle" fill="#8A8A8A" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">"402-小陈" 撤回了一条消息</text>
+
+  <!-- Msg: 物业-张经理 -->
+  <rect x="452" y="186" width="38" height="38" rx="6" fill="#2A4D7A"/>
+  <text x="471" y="211" text-anchor="middle" fill="#E8F1FF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15" font-weight="700">物业</text>
+  <text x="502" y="198" fill="#8C8C8C" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">物业-张经理</text>
+  <rect x="502" y="206" width="318" height="92" rx="8" fill="#2B2B2B"/>
+  <text x="516" y="230" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">不要理会402。再强调最后一条：</text>
+  <text x="516" y="254" fill="#FF6B6B" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15" font-weight="700">3. 绝对不要看窗外。</text>
+  <text x="516" y="278" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">不管听到谁在楼下叫你，都别往下看。</text>
+
+  <!-- Msg: 501-李阿姨 -->
+  <rect x="452" y="322" width="38" height="38" rx="6" fill="#6E4E5A"/>
+  <text x="471" y="347" text-anchor="middle" fill="#FFE8F0" font-family="PingFang SC, Heiti SC, sans-serif" font-size="14" font-weight="700">501</text>
+  <text x="502" y="334" fill="#8C8C8C" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">501-李阿姨</text>
+  <rect x="502" y="342" width="318" height="72" rx="8" fill="#2B2B2B"/>
+  <text x="516" y="366" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">等等……张经理不是十点就下班回</text>
+  <text x="516" y="390" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">老家了吗？刚才发消息的是谁？？</text>
+
+  <!-- Msg: My own green bubble -->
+  <rect x="790" y="438" width="38" height="38" rx="6" fill="#3B6E4C"/>
+  <text x="809" y="463" text-anchor="middle" fill="#E8FFF0" font-family="PingFang SC, Heiti SC, sans-serif" font-size="14" font-weight="700">602</text>
+  <rect x="556" y="438" width="224" height="44" rx="8" fill="#28B561"/>
+  <text x="572" y="465" fill="#0A140D" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15" font-weight="600">楼下好像真的有人在抬头……</text>
+
+  <!-- Bottom Input Bar -->
+  <rect x="436" y="628" width="408" height="58" fill="#191919"/>
+  <line x1="436" y1="628" x2="844" y2="628" stroke="#262626" stroke-width="1"/>
+  <rect x="486" y="639" width="276" height="36" rx="6" fill="#262626"/>
+</svg>

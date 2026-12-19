@@ -55,12 +55,14 @@ pub struct CompiledText {
     pub glow: Option<BakedGlow>,
     pub shadow_color: Option<Rgba>,
     pub strikethrough: Option<Rgba>,
+    pub highlight_bg: Option<Rgba>,
 }
 
 pub struct TextCompiler {
     font_system: FontSystem,
     swash_cache: SwashCache,
     default_cjk_family: Option<String>,
+    default_cjk_sans: Option<String>,
 }
 
 impl TextCompiler {
@@ -72,11 +74,71 @@ impl TextCompiler {
             }
         }
         let default_cjk_family = detect_best_cjk_family(&font_system);
+        let default_cjk_sans = detect_best_cjk_sans(&font_system);
         Self {
             font_system,
             swash_cache: SwashCache::new(),
             default_cjk_family,
+            default_cjk_sans,
         }
+    }
+
+    /// Measures wrapped layout height (in pixels) for exact UI bubble/card sizing.
+    pub fn measure_text_height(
+        &mut self,
+        text: &str,
+        box_w: f32,
+        font_size: f32,
+        line_height_mult: f32,
+        font_family: Option<&str>,
+        bold: bool,
+    ) -> f32 {
+        self.measure_text_bounds(text, box_w, font_size, line_height_mult, font_family, bold)
+            .1
+    }
+
+    /// Measures exact wrapped layout `(max_line_width_px, total_height_px)` for auto-fit pills & IME rows.
+    pub fn measure_text_bounds(
+        &mut self,
+        text: &str,
+        box_w: f32,
+        font_size: f32,
+        line_height_mult: f32,
+        font_family: Option<&str>,
+        bold: bool,
+    ) -> (f32, f32) {
+        let line_h = (font_size * line_height_mult).max(font_size + 2.0);
+        let metrics = Metrics::new(font_size, line_h);
+        let mut buffer = Buffer::new(&mut self.font_system, metrics);
+        buffer.set_wrap(&mut self.font_system, Wrap::WordOrGlyph);
+        buffer.set_size(&mut self.font_system, Some(box_w.max(16.0)), None);
+
+        let resolved_family = resolve_family(
+            font_family,
+            self.default_cjk_family.as_deref(),
+            self.default_cjk_sans.as_deref(),
+        );
+        let family = match resolved_family.as_deref() {
+            Some("serif") => Family::Serif,
+            Some("sans-serif") | Some("sans") => Family::SansSerif,
+            Some("monospace") | Some("mono") => Family::Monospace,
+            Some(name) => Family::Name(name),
+            None => Family::SansSerif,
+        };
+        let mut attrs = Attrs::new().family(family);
+        if bold {
+            attrs = attrs.weight(Weight::BOLD);
+        }
+        buffer.set_text(&mut self.font_system, text, attrs, Shaping::Advanced);
+        buffer.shape_until_scroll(&mut self.font_system, false);
+
+        let mut max_w = 0.0f32;
+        let mut max_bottom = line_h;
+        for run in buffer.layout_runs() {
+            max_w = max_w.max(run.line_w);
+            max_bottom = max_bottom.max(run.line_top + run.line_height);
+        }
+        (max_w.min(box_w.max(16.0)), max_bottom)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -101,7 +163,11 @@ impl TextCompiler {
         buffer.set_wrap(&mut self.font_system, Wrap::WordOrGlyph);
         buffer.set_size(&mut self.font_system, Some(box_w.max(16.0)), Some(box_h.max(16.0)));
 
-        let resolved_family = resolve_family(font_family, self.default_cjk_family.as_deref());
+        let resolved_family = resolve_family(
+            font_family,
+            self.default_cjk_family.as_deref(),
+            self.default_cjk_sans.as_deref(),
+        );
         let family = match resolved_family.as_deref() {
             Some("serif") => Family::Serif,
             Some("sans-serif") | Some("sans") => Family::SansSerif,
@@ -257,6 +323,7 @@ impl TextCompiler {
             glow: None,
             shadow_color: None,
             strikethrough: None,
+            highlight_bg: None,
         }
     }
 
@@ -361,8 +428,51 @@ pub fn blit_compiled_text(
     offset_x: i32,
     offset_y: i32,
 ) {
+    blit_compiled_text_clipped(
+        rgba,
+        canvas_w,
+        canvas_h,
+        compiled,
+        max_chars,
+        override_color,
+        offset_x,
+        offset_y,
+        None,
+    );
+}
+
+/// Blits a compiled text layout clipped to an optional pixel viewport rectangle (e.g. chat scroll area).
+#[allow(clippy::too_many_arguments)]
+pub fn blit_compiled_text_clipped(
+    rgba: &mut [u8],
+    canvas_w: u32,
+    canvas_h: u32,
+    compiled: &CompiledText,
+    max_chars: Option<usize>,
+    override_color: Option<Rgba>,
+    offset_x: i32,
+    offset_y: i32,
+    clip: Option<PixelRect>,
+) {
     let color = override_color.unwrap_or(compiled.color);
     let limit = max_chars.unwrap_or(usize::MAX);
+
+    // 0. Optional per-line fluorescent highlighter strip behind text
+    if let Some(hc) = compiled.highlight_bg {
+        for lr in &compiled.line_rects {
+            fill_rect_rgba_clipped(
+                rgba,
+                canvas_w,
+                canvas_h,
+                lr.x + offset_x - 5,
+                lr.y + offset_y + 1,
+                lr.w + 10,
+                (lr.h - 2).max(4),
+                hc,
+                clip,
+            );
+        }
+    }
 
     // 1. Optional pre-baked additive glow halo behind glyphs
     if let Some(glow) = &compiled.glow {
@@ -379,7 +489,7 @@ pub fn blit_compiled_text(
                 continue;
             }
             for &(dx, dy) in &offsets {
-                blit_glyph(
+                blit_glyph_clipped(
                     rgba,
                     canvas_w,
                     canvas_h,
@@ -387,6 +497,7 @@ pub fn blit_compiled_text(
                     offset_x + dx,
                     offset_y + dy,
                     sc,
+                    clip,
                 );
             }
         }
@@ -397,13 +508,13 @@ pub fn blit_compiled_text(
         if g.char_index >= limit {
             continue;
         }
-        blit_glyph(rgba, canvas_w, canvas_h, g, offset_x, offset_y, color);
+        blit_glyph_clipped(rgba, canvas_w, canvas_h, g, offset_x, offset_y, color, clip);
     }
 
-    // 3. Redaction black bars
+    // 4. Redaction black bars & optional strikethrough
     if max_chars.is_none() || limit >= compiled.total_chars {
         for r in &compiled.redaction_rects {
-            fill_rect_rgba(
+            fill_rect_rgba_clipped(
                 rgba,
                 canvas_w,
                 canvas_h,
@@ -412,14 +523,14 @@ pub fn blit_compiled_text(
                 r.w,
                 r.h,
                 Rgba::BLACK,
+                clip,
             );
         }
-        // 4. Optional permanent strikethrough (e.g. crimson cross-out on minimalist subtitles)
         if let Some(st_color) = compiled.strikethrough {
             for lr in &compiled.line_rects {
                 let thickness = (lr.h / 14).clamp(2, 4);
                 let pad_x = 8;
-                fill_rect_rgba(
+                fill_rect_rgba_clipped(
                     rgba,
                     canvas_w,
                     canvas_h,
@@ -428,6 +539,7 @@ pub fn blit_compiled_text(
                     lr.w + pad_x * 2,
                     thickness,
                     st_color,
+                    clip,
                 );
             }
         }
@@ -597,21 +709,45 @@ pub fn blit_glyph(
     offset_y: i32,
     color: Rgba,
 ) {
+    blit_glyph_clipped(rgba, canvas_w, canvas_h, g, offset_x, offset_y, color, None);
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn blit_glyph_clipped(
+    rgba: &mut [u8],
+    canvas_w: u32,
+    canvas_h: u32,
+    g: &RasterGlyph,
+    offset_x: i32,
+    offset_y: i32,
+    color: Rgba,
+    clip: Option<PixelRect>,
+) {
     let cw = canvas_w as i32;
     let ch = canvas_h as i32;
+    let (min_x, min_y, max_x, max_y) = match clip {
+        Some(c) => (
+            c.x.max(0),
+            c.y.max(0),
+            (c.x + c.w).min(cw),
+            (c.y + c.h).min(ch),
+        ),
+        None => (0, 0, cw, ch),
+    };
     let base_x = g.x + offset_x;
     let base_y = g.y + offset_y;
     let gw = g.width as i32;
     let gh = g.height as i32;
 
-    if base_x >= cw || base_y >= ch || base_x + gw <= 0 || base_y + gh <= 0 {
+    if base_x >= max_x || base_y >= max_y || base_x + gw <= min_x || base_y + gh <= min_y {
         return;
     }
 
-    let x0 = 0.max(-base_x);
-    let y0 = 0.max(-base_y);
-    let x1 = gw.min(cw - base_x);
-    let y1 = gh.min(ch - base_y);
+    let x0 = 0.max(min_x - base_x);
+    let y0 = 0.max(min_y - base_y);
+    let x1 = gw.min(max_x - base_x);
+    let y1 = gh.min(max_y - base_y);
 
     let cr = color.r as u32;
     let cg = color.g as u32;
@@ -671,12 +807,36 @@ pub fn fill_rect_rgba(
     h: i32,
     color: Rgba,
 ) {
+    fill_rect_rgba_clipped(rgba, canvas_w, canvas_h, x, y, w, h, color, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn fill_rect_rgba_clipped(
+    rgba: &mut [u8],
+    canvas_w: u32,
+    canvas_h: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    color: Rgba,
+    clip: Option<PixelRect>,
+) {
     let cw = canvas_w as i32;
     let ch = canvas_h as i32;
-    let x0 = x.clamp(0, cw);
-    let y0 = y.clamp(0, ch);
-    let x1 = (x + w).clamp(0, cw);
-    let y1 = (y + h).clamp(0, ch);
+    let (min_x, min_y, max_x, max_y) = match clip {
+        Some(c) => (
+            c.x.max(0),
+            c.y.max(0),
+            (c.x + c.w).min(cw),
+            (c.y + c.h).min(ch),
+        ),
+        None => (0, 0, cw, ch),
+    };
+    let x0 = x.clamp(min_x, max_x);
+    let y0 = y.clamp(min_y, max_y);
+    let x1 = (x + w).clamp(min_x, max_x);
+    let y1 = (y + h).clamp(min_y, max_y);
     if x0 >= x1 || y0 >= y1 {
         return;
     }
@@ -726,14 +886,38 @@ fn detect_best_cjk_family(font_system: &FontSystem) -> Option<String> {
     None
 }
 
-fn resolve_family(requested: Option<&str>, default_cjk: Option<&str>) -> Option<String> {
+fn detect_best_cjk_sans(font_system: &FontSystem) -> Option<String> {
+    let preferred = [
+        "PingFang SC",
+        "Hiragino Sans GB",
+        "Heiti SC",
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+        "STHeiti",
+    ];
+    let db = font_system.db();
+    for candidate in preferred {
+        for face in db.faces() {
+            if face.families.iter().any(|(name, _)| name == candidate) {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn resolve_family(
+    requested: Option<&str>,
+    default_cjk_serif: Option<&str>,
+    default_cjk_sans: Option<&str>,
+) -> Option<String> {
     match requested {
-        Some("serif") | Some("cjk-serif") => Some(default_cjk.unwrap_or("serif").to_string()),
+        Some("serif") | Some("cjk-serif") => Some(default_cjk_serif.unwrap_or("serif").to_string()),
         Some("sans") | Some("sans-serif") | Some("cjk-sans") => {
-            Some(default_cjk.unwrap_or("sans-serif").to_string())
+            Some(default_cjk_sans.or(default_cjk_serif).unwrap_or("sans-serif").to_string())
         }
         Some(other) => Some(other.to_string()),
-        None => default_cjk.map(|s| s.to_string()),
+        None => default_cjk_serif.map(|s| s.to_string()),
     }
 }
 

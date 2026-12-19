@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use vstruc_core::{AudioBed, AudioEvent, ImageFit, NormRect, Rgba, TimecodeMode, TimelineAudioTrack};
+use vstruc_sandbox::{SandboxBackend, Scene3dPreset};
 
 /// Per-video optional overrides for persistent retro TV station overlays.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -130,6 +131,16 @@ pub enum AnalogStylePreset {
     CctvNight,
     DossierTerminal,
     RetroMonitor,
+    /// Sony Handycam Hi8/MiniDV green-cyan NightShot + flashlight overexposure cone + handheld sway + VHS head-switch bar.
+    CamcorderNightshot,
+    /// Mandela Catalogue / uncanny archive extreme high-contrast monochrome + deep void + subtle VHS tracking.
+    UncannyMonochrome,
+    /// Local 58 / Gemini midnight off-air VHF broadcast: RF ghosting, H-Sync tear, VHF snow & CRT curvature.
+    MidnightBroadcast,
+    /// 1980s 16mm educational/clinical film reel: gate weave, drifting vertical emulsion scratches, dust & aged cellulose.
+    Film16mmClinical,
+    /// Chinese 2000s corridor door-peephole / cheap wide-angle security cam: fisheye lens, stark IR center & 8fps stutter.
+    PeepholeIr,
     Clean,
 }
 
@@ -186,6 +197,16 @@ pub enum SlideTheme {
     NewsStudio,
     /// 1990s Cable TV / EPG royal-blue & bright yellow teletext aesthetic.
     CableBlue,
+    /// Sony Handycam dark phosphor night-green OSD theme.
+    NightshotGreen,
+    /// Pure pitch-black Mandela Catalogue void with stark white & crimson typography.
+    UncannyVoid,
+    /// Midnight off-air broadcast deep blue-black signal screen with pale CRT cyan-white ink.
+    SignalBlueBlack,
+    /// 1980s yellowed 16mm clinical/educational film stock with warm dark sepia-ink typography.
+    ClinicalReel,
+    /// Stark cold-gray corridor infrared peephole dark slate aesthetic.
+    PeepholeDark,
     /// Uses the resolved custom template's exact `palette` colors!
     TemplateCustom,
 }
@@ -688,6 +709,65 @@ pub enum AnalogScene {
         #[serde(default)]
         audio: Vec<AudioEvent>,
     },
+    /// Built-in 3D modeling & PBR scene sandbox (Blender EEVEE Metal GPU with automatic Software3d fallback).
+    #[serde(alias = "scene_3d")]
+    Scene3d {
+        id: String,
+        /// Built-in 3D PBR preset (`rainy_courtyard`, `dark_corridor`, `bedroom_window`, `subway_platform`).
+        #[serde(default)]
+        preset: Option<Scene3dPreset>,
+        /// Optional custom sandboxed Python 3D modeling script using `vstruc_3d` PBR helpers.
+        #[serde(default)]
+        script: Option<PathBuf>,
+        #[serde(default)]
+        backend: SandboxBackend,
+        #[serde(default = "default_3d_samples")]
+        samples: u32,
+        #[serde(default = "default_3d_fog")]
+        fog_density: f32,
+        #[serde(default = "default_3d_rain")]
+        rain_intensity: f32,
+        #[serde(default)]
+        lamp_color_start: Option<[f32; 3]>,
+        #[serde(default)]
+        lamp_color_end: Option<[f32; 3]>,
+        #[serde(default = "default_true")]
+        curtain_open: bool,
+        #[serde(default = "default_true")]
+        figure_animate: bool,
+        #[serde(default = "default_3d_shake")]
+        camera_shake: f32,
+        /// Optional external `.glb` / `.gltf` 3D model path imported into the 3D scene.
+        #[serde(default)]
+        glb_model: Option<PathBuf>,
+        /// Optional CCTV camera label overlay (e.g. `"CAM-03 // BLDG-3 ENTRANCE"`).
+        #[serde(default)]
+        camera_label: Option<String>,
+        #[serde(default)]
+        start_time: Option<String>,
+        #[serde(default)]
+        timecode_mode: TimecodeMode,
+        #[serde(default)]
+        grayscale: bool,
+        #[serde(default = "default_one")]
+        contrast: f32,
+        #[serde(default)]
+        heading: Option<String>,
+        #[serde(default)]
+        caption: Option<String>,
+        #[serde(default)]
+        theme: Option<SlideTheme>,
+        #[serde(default)]
+        video_overlays: Vec<VideoPlacement>,
+        #[serde(default)]
+        narration: Option<String>,
+        #[serde(default)]
+        duration_sec: Option<f32>,
+        #[serde(default)]
+        sub_bass_hit: bool,
+        #[serde(default)]
+        audio: Vec<AudioEvent>,
+    },
     CctvFeed {
         id: String,
         camera_label: String,
@@ -784,6 +864,111 @@ pub enum AnalogScene {
         #[serde(default)]
         audio: Vec<AudioEvent>,
     },
+    /// First-person 1990s/2000s Hi8/MiniDV camcorder NightShot POV with authentic Handycam OSD corners
+    /// (`REC` / `PLAY`, battery bar, `SP` / `NIGHTSHOT`, ticking timestamp) over external video or image.
+    CamcorderPov {
+        id: String,
+        #[serde(default = "default_dv_status")]
+        status_label: String,
+        #[serde(default = "default_dv_mode")]
+        tape_mode: String,
+        #[serde(default = "default_dv_battery")]
+        battery_pct: u8,
+        #[serde(default)]
+        date_label: Option<String>,
+        #[serde(default = "default_cctv_time")]
+        start_time: String,
+        #[serde(default)]
+        timecode_mode: TimecodeMode,
+        #[serde(default)]
+        image: Option<PathBuf>,
+        #[serde(default)]
+        corrupt_image: Option<PathBuf>,
+        #[serde(default)]
+        video: Option<PathBuf>,
+        #[serde(default)]
+        corrupt_video: Option<PathBuf>,
+        #[serde(default)]
+        trim_start_sec: f32,
+        #[serde(default = "default_one")]
+        speed: f32,
+        #[serde(default)]
+        video_audio_gain: Option<f32>,
+        #[serde(default = "default_corrupt_at")]
+        corrupt_at: f32,
+        #[serde(default)]
+        caption: Option<String>,
+        #[serde(default)]
+        corrupt_caption: Option<String>,
+        #[serde(default)]
+        narration: Option<String>,
+        #[serde(default)]
+        duration_sec: Option<f32>,
+        #[serde(default)]
+        audio: Vec<AudioEvent>,
+    },
+    /// Mandela Catalogue / uncanny archive high-contrast monochrome portrait on pitch-black void,
+    /// with optional matte-black eye censor bar, suffocating slow push-in, and direct-to-viewer prompt.
+    UncannyPortrait {
+        id: String,
+        #[serde(default)]
+        case_tag: Option<String>,
+        #[serde(default)]
+        image: Option<PathBuf>,
+        #[serde(default)]
+        corrupt_image: Option<PathBuf>,
+        #[serde(default = "default_corrupt_at")]
+        corrupt_at: f32,
+        /// Draws a razor-sharp matte black redaction bar across the portrait's upper-middle eye line.
+        #[serde(default)]
+        censor_eyes: bool,
+        /// Optional normalized eye-bar vertical center [0.2..0.8] relative to canvas (default 0.36).
+        #[serde(default = "default_censor_y")]
+        censor_y: f32,
+        #[serde(default)]
+        prompt_text: Option<String>,
+        #[serde(default)]
+        corrupt_text: Option<String>,
+        #[serde(default = "default_one")]
+        zoom_start: f32,
+        #[serde(default = "default_uncanny_zoom")]
+        zoom_end: f32,
+        #[serde(default)]
+        narration: Option<String>,
+        #[serde(default)]
+        duration_sec: Option<f32>,
+        #[serde(default)]
+        audio: Vec<AudioEvent>,
+    },
+    /// 1980s 16mm psychological/medical screening slide or midnight instructional diagram plate
+    /// with plate ID, central specimen/SVG, diagnostic choices, projector advance clack, and mid-clip hijack.
+    ClinicalTest {
+        id: String,
+        plate_code: String,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        specimen_image: Option<PathBuf>,
+        #[serde(default)]
+        corrupt_specimen: Option<PathBuf>,
+        question: String,
+        #[serde(default)]
+        corrupt_question: Option<String>,
+        #[serde(default)]
+        choices: Vec<String>,
+        #[serde(default = "default_corrupt_at")]
+        corrupt_at: f32,
+        #[serde(default)]
+        theme: Option<SlideTheme>,
+        #[serde(default = "default_true")]
+        projector_click: bool,
+        #[serde(default)]
+        narration: Option<String>,
+        #[serde(default)]
+        duration_sec: Option<f32>,
+        #[serde(default)]
+        audio: Vec<AudioEvent>,
+    },
 }
 
 impl AnalogScene {
@@ -803,10 +988,14 @@ impl AnalogScene {
             | AnalogScene::OsDialog { audio, .. }
             | AnalogScene::ImageCard { audio, .. }
             | AnalogScene::VideoCard { audio, .. }
+            | AnalogScene::Scene3d { audio, .. }
             | AnalogScene::CctvFeed { audio, .. }
             | AnalogScene::Subliminal { audio, .. }
             | AnalogScene::Hijack { audio, .. }
-            | AnalogScene::DeadAir { audio, .. } => audio,
+            | AnalogScene::DeadAir { audio, .. }
+            | AnalogScene::CamcorderPov { audio, .. }
+            | AnalogScene::UncannyPortrait { audio, .. }
+            | AnalogScene::ClinicalTest { audio, .. } => audio,
         }
     }
 
@@ -818,6 +1007,7 @@ impl AnalogScene {
             | AnalogScene::RuleSlide { video_overlays, .. }
             | AnalogScene::ImageCard { video_overlays, .. }
             | AnalogScene::VideoCard { video_overlays, .. }
+            | AnalogScene::Scene3d { video_overlays, .. }
             | AnalogScene::CctvFeed { video_overlays, .. } => video_overlays,
             _ => &[],
         }
@@ -868,4 +1058,31 @@ fn default_ending_sec() -> f32 {
 }
 fn default_ok_btn() -> String {
     "确定 (OK)".into()
+}
+fn default_3d_samples() -> u32 {
+    16
+}
+fn default_3d_fog() -> f32 {
+    0.024
+}
+fn default_3d_rain() -> f32 {
+    0.75
+}
+fn default_3d_shake() -> f32 {
+    0.32
+}
+fn default_dv_status() -> String {
+    "REC".into()
+}
+fn default_dv_mode() -> String {
+    "SP  NIGHTSHOT".into()
+}
+fn default_dv_battery() -> u8 {
+    18
+}
+fn default_censor_y() -> f32 {
+    0.36
+}
+fn default_uncanny_zoom() -> f32 {
+    1.10
 }

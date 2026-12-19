@@ -135,6 +135,12 @@ pub fn render_timeline_to_mp4(
 
     let global_fx = &resolved.timeline.global_fx;
     let draft_mode = options.draft_mode;
+    let global_posterize_fps = global_fx.iter().find_map(|fx| match fx {
+        EffectConfig::PeepholeLens { posterize_fps, .. } if *posterize_fps > 0 && *posterize_fps < fps => {
+            Some(*posterize_fps)
+        }
+        _ => None,
+    });
 
     // Producer loop: render ordered batches in parallel with Rayon
     let mut frame_cursor = 0usize;
@@ -149,9 +155,33 @@ pub fn render_timeline_to_mp4(
             .par_iter_mut()
             .enumerate()
             .for_each(|(bi, frame_buf)| {
-                let global_frame = (frame_cursor + bi) as u32;
-                let (clip_idx, local_frame) = slice_map[bi];
+                let raw_global_frame = (frame_cursor + bi) as u32;
+                let (clip_idx, raw_local_frame) = slice_map[bi];
                 let cc = &bank.clips[clip_idx];
+                let eff_posterize = cc
+                    .resolved
+                    .clip
+                    .clip_fx
+                    .iter()
+                    .find_map(|fx| match fx {
+                        EffectConfig::PeepholeLens { posterize_fps, .. }
+                            if *posterize_fps > 0 && *posterize_fps < fps =>
+                        {
+                            Some(*posterize_fps)
+                        }
+                        _ => None,
+                    })
+                    .or(global_posterize_fps);
+
+                let (local_frame, global_frame) = if let Some(pfps) = eff_posterize {
+                    let step = (fps / pfps.max(1)).max(1);
+                    (
+                        (raw_local_frame / step) * step,
+                        (raw_global_frame / step) * step,
+                    )
+                } else {
+                    (raw_local_frame, raw_global_frame)
+                };
                 let clip_progress =
                     (local_frame as f32) / (cc.resolved.frame_count.max(1) as f32);
 

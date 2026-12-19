@@ -1,0 +1,275 @@
+pack: analog-horror
+channel: noir_sketch
+
+meta:
+  title: "凌晨 02:17 · 青槐苑三栋业主群"
+  organization: "规则怪谈"
+  year: "2026"
+  tape_id: "CHAT-602 // 02:17"
+  date_label: "2026/12/13"
+  seed: 20260217
+
+voice:
+  provider: auto
+  rate: "-10%"
+  broadcast_filter: false
+
+# 100% programmatic atmospheric midnight rain + dark ambient soundscape
+beds:
+  - kind: noir_rain
+    gain: 0.16
+  - kind: dark_ambient_pad
+    gain: 0.10
+  - kind: crt_whine
+    gain: 0.035
+
+# Programmatic uncanny detuned music-box motif (auto-ducks under narration & mutes on dead_air)
+soundtracks:
+  - id: midnight_lullaby
+    start_sec: 3.5
+    gain: 0.16
+    duck_under_speech: true
+    mute_on_dead_air: true
+    source:
+      kind: music
+      bpm: 72
+      instrument: music_box
+      notes:
+        - "E5:1.0"
+        - "C5:0.5"
+        - "B4:0.5"
+        - "A4:1.5"
+        - "R:0.5"
+        - "E5:1.0"
+        - "F5:0.5"
+        - "D#5:0.5"
+        - "E5:2.0"
+        - "R:2.0"
+      detune_cents: -20.0
+      wow_flutter: 0.36
+      reverb: 0.45
+      repeat: 0
+
+scenes:
+  # 1. Opening Title Card
+  - id: cover
+    type: title_card
+    heading: "凌晨 02:17 · 业主群守则"
+    subheading: "青 槐 苑 三 栋  ·  规 则 怪 谈"
+    warning_footer: "佩戴耳机观看  ·  若此刻屋外正在下雨，请勿拉开窗帘"
+    duration_sec: 3.6
+    narration: "凌晨两点十七分，你的手机屏幕在黑暗中突然亮了起来。"
+    audio:
+      # Programmatic crisp WeChat-style dual-tone notification ping
+      - offset_sec: 0.55
+        gain: 0.36
+        source:
+          kind: tone
+          waveform: sine
+          freq_hz: 880.0
+          duration_sec: 0.11
+          attack_sec: 0.005
+          decay_sec: 0.05
+          sustain: 0.4
+          release_sec: 0.05
+        fx: { reverb: 0.25 }
+      - offset_sec: 0.67
+        gain: 0.34
+        source:
+          kind: tone
+          waveform: sine
+          freq_hz: 1318.5
+          duration_sec: 0.16
+          attack_sec: 0.005
+          decay_sec: 0.07
+          sustain: 0.35
+          release_sec: 0.08
+        fx: { reverb: 0.28 }
+
+  # 2. WeChat Chat UI (Act I - Part 1: Urgent Property Manager Rules)
+  - id: wechat_notice
+    type: image_card
+    image: assets/wechat_chat_1.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.04
+    theme: noir_minimal
+    caption: "02:16 · 业主群突然弹出物业紧急通知，402 小陈刚发完消息便立刻撤回"
+    narration: "青槐苑三栋业主群，四十七人。物业张经理发出紧急守则：听到楼下有人喊你，千万不要拉开窗帘；如果路灯变成暗红色，请立刻关灯装睡。"
+    audio:
+      - offset_sec: 0.2
+        gain: 0.32
+        source: { kind: tone, waveform: sine, freq_hz: 987.77, duration_sec: 0.11, attack_sec: 0.004, decay_sec: 0.04, sustain: 0.4, release_sec: 0.05 }
+      - offset_sec: 0.33
+        gain: 0.30
+        source: { kind: tone, waveform: sine, freq_hz: 1318.5, duration_sec: 0.14, attack_sec: 0.004, decay_sec: 0.06, sustain: 0.3, release_sec: 0.06 }
+      - offset_sec: 2.8
+        gain: 0.28
+        source: { kind: synth, preset: clock_tick, duration_sec: 5.0 }
+        fx: { pan: 0.55, reverb: 0.22 }
+
+  # 3. WeChat Chat UI (Act I - Part 2: Mid-Clip Hijack! Group (47) -> (48))
+  - id: wechat_hijack
+    type: image_card
+    image: assets/wechat_chat_2.svg
+    corrupt_image: assets/wechat_chat_2_corrupt.svg
+    corrupt_at: 0.54
+    fit: contain
+    zoom_start: 1.01
+    zoom_end: 1.06
+    theme: noir_minimal
+    sub_bass_hit: true
+    caption: "群成员从 47 人变成了 48 人……有人正在楼下叫你拉开窗帘"
+    narration: "五零一李阿姨追问，张经理十点就回老家了，发消息的是谁？话音未落，群聊人数突然跳成了四十八。屏幕发红，一行字弹了出来：拉开窗帘，看看我。"
+    audio:
+      - offset_sec: 4.4
+        gain: 0.48
+        source: { kind: synth, preset: horror_riser, duration_sec: 2.6 }
+        fx: { reverb: 0.4 }
+      - offset_sec: 7.0
+        gain: 0.42
+        source: { kind: synth, preset: glitch_modem, duration_sec: 0.48 }
+        fx: { broadcast_filter: true }
+
+  # 4. Act II — Built-in 3D Sandbox (Blender 5.2 EEVEE Metal PBR / Software3d fallback)!
+  - id: outdoor_3d_reveal
+    type: scene3d
+    preset: rainy_courtyard
+    samples: 12
+    fog_density: 0.022
+    rain_intensity: 0.85
+    curtain_open: true
+    figure_animate: true
+    camera_shake: 0.30
+    theme: noir_minimal
+    heading: "02:17  //  602 室卧室窗台（3D 建模沙盒实时渲染）"
+    caption: "你还是没忍住，轻轻拉开了窗帘一角，望向雨夜中的小区中庭……"
+    duration_sec: 5.5
+    sub_bass_hit: true
+    narration: "你放下了手机，鬼使神差地走到窗边，缓缓拉开了窗帘。暴雨倾盆，中庭那盏老路灯正在诡异地转为血红色。"
+    audio:
+      - offset_sec: 0.2
+        gain: 0.38
+        source: { kind: synth, preset: whistle_wind, duration_sec: 5.0 }
+        fx: { reverb: 0.32 }
+      - offset_sec: 2.2
+        gain: 0.28
+        source: { kind: synth, preset: distant_siren, duration_sec: 3.2 }
+        fx: { pan: -0.45, reverb: 0.45 }
+
+  # 5. Act II — Photorealistic Balcony POV -> Uncanny Crimson Head-Snap Swap!
+  - id: outdoor_courtyard_stare
+    type: image_card
+    image: assets/outdoor_courtyard_normal.jpg
+    corrupt_image: assets/outdoor_courtyard_corrupt.jpg
+    corrupt_at: 0.56
+    fit: cover
+    zoom_start: 1.0
+    zoom_end: 1.12
+    theme: noir_minimal
+    sub_bass_hit: true
+    caption: "路灯下穿红雨衣的人影一动不动——直到它猛地把头拧了上来，死死盯住六楼。"
+    narration: "雨幕正下方，一个穿红雨衣的人静静站在路灯旁。下一秒，路灯彻底红透，它猛地把头仰到了极限，隔着六层楼的雨夜，死死盯住了你的眼睛。"
+    audio:
+      - offset_sec: 0.1
+        gain: 0.58
+        source: { kind: synth, preset: heartbeat, duration_sec: 6.2 }
+      - offset_sec: 3.2
+        gain: 0.56
+        source: { kind: synth, preset: horror_riser, duration_sec: 2.8 }
+        fx: { reverb: 0.45 }
+      - offset_sec: 6.0
+        gain: 0.52
+        source: { kind: synth, preset: tape_screech, duration_sec: 0.55 }
+        fx: { reverb: 0.38 }
+
+  # 6. Act III — Built-in 3D Sandbox Corridor CCTV (Blender 5.2 EEVEE Metal PBR)!
+  - id: cctv_entrance_3d
+    type: scene3d
+    preset: dark_corridor
+    samples: 12
+    fog_density: 0.022
+    figure_animate: true
+    camera_shake: 0.14
+    camera_label: "CAM-03 // BLDG-3 ENTRANCE"
+    start_time: "02:17:19"
+    timecode_mode: corrupt
+    grayscale: false
+    contrast: 1.15
+    caption: "三栋单元门门禁已被刷开 · 路灯下的人影消失了，它正走进楼道"
+    duration_sec: 5.0
+    narration: "你慌忙拉紧窗帘，却看到物业监控画面里，一楼单元门不知被谁刷开。一个高大的黑影正沿着闪烁的走廊，一步步走向电梯间。"
+    audio:
+      - offset_sec: 0.3
+        gain: 0.48
+        source: { kind: synth, preset: footsteps, duration_sec: 4.5 }
+        fx: { pan: -0.25, reverb: 0.48 }
+      - offset_sec: 2.8
+        gain: 0.28
+        source: { kind: synth, preset: radio_tuning, duration_sec: 1.8 }
+        fx: { broadcast_filter: true }
+
+  # 7. Real Rules Reveal with Redactions & Mid-Clip Hijack
+  - id: real_rules
+    type: rule_slide
+    rule_number: "青槐苑三栋 · 真实守则"
+    heading: "如果你刚才已经看过窗外"
+    body: "1. 三栋登记住户只有 47 户。群人数变成 48 时，所有物业通知均为伪造。\n2. 穿红雨衣的人不会主动上楼，除非你与它在红灯下 [对视] 。\n3. 电梯停在六楼时，保持绝对安静，切勿靠近防盗门。"
+    redact_words: ["[对视]"]
+    theme: noir_minimal
+    typewriter: true
+    corrupt:
+      at: 0.68
+      replacement_text: "太晚了。你刚才拉开窗帘的时候，它已经数清了这是六楼二号。"
+      strike_original: true
+      glitch_fx: true
+      stutter_audio: 3
+    sub_bass_hit: true
+    narration: "真实守则：三栋只有四十七户，群人数变成四十八时，一切通知均为伪造。它本不会上楼，除非你在红灯下和它对视过。"
+    audio:
+      - offset_sec: 0.4
+        gain: 0.30
+        source:
+          kind: music
+          bpm: 68
+          instrument: detuned_piano
+          notes: ["A3+C4+E4:2.0", "G#3+B3+E4:2.0", "F3+A3+C4:2.0", "E3+G#3+B3:2.0"]
+          detune_cents: -24.0
+          wow_flutter: 0.40
+          reverb: 0.55
+
+  # 8. 4-Frame Subliminal Flash
+  - id: flash_face
+    type: subliminal
+    image: assets/outdoor_courtyard_corrupt.jpg
+    text: "开   门"
+    frames: 4
+
+  # 9. Final Lock-Screen WeChat Notification + Loud Spatial Door Knocks!
+  - id: final_wechat_knock
+    type: image_card
+    image: assets/wechat_chat_final.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.05
+    theme: noir_minimal
+    duration_sec: 4.8
+    narration: "凌晨两点十八分。手机再次亮起。物业张经理发来最后一条消息：我到六零二门口了，开一下门。"
+    audio:
+      - offset_sec: 0.25
+        gain: 0.40
+        source: { kind: tone, waveform: sine, freq_hz: 880.0, duration_sec: 0.11, attack_sec: 0.004, decay_sec: 0.04, sustain: 0.4, release_sec: 0.05 }
+      - offset_sec: 0.37
+        gain: 0.38
+        source: { kind: tone, waveform: sine, freq_hz: 1318.5, duration_sec: 0.15, attack_sec: 0.004, decay_sec: 0.06, sustain: 0.3, release_sec: 0.06 }
+      - offset_sec: 1.95
+        gain: 0.78
+        source: { kind: synth, preset: door_knock, duration_sec: 1.5 }
+        fx: { pan: -0.72, reverb: 0.52 }
+
+  # 10. Chilling Closing Credits
+  - id: ending
+    type: ending_credits
+    headline: "你，刚才拉开窗帘了吗？"
+    credits: "《凌晨 02:17 · 青槐苑三栋业主群》\n由 vstruc 纯 Rust 引擎驱动 · 微信 SVG UI + 3D 户外建模视频 + AI 实景 + 纯代码程序化配乐"
+    duration_sec: 4.8

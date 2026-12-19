@@ -1,0 +1,164 @@
+pack: analog-horror
+channel: uncanny_archive
+meta:
+  title: "认知识别训练带 #04-B"
+  organization: "心理与异常识别档案室"
+  year: "1999"
+  tape_id: "ARCHIVE #04-B"
+  date_label: "1999/11/04"
+  seed: 19991104
+
+video:
+  width: 960
+  height: 720
+  fps: 30
+
+voice:
+  provider: edge-tts
+  voice: zh-CN-YunxiNeural
+  rate: "-18%"
+  broadcast_filter: true
+
+scenes:
+  - id: s01_intro_card
+    type: title_card
+    heading: "认知识别训练带 #04-B"
+    subheading: "仅限夜间单独观看 · 请关闭室内主灯"
+    warning_footer: "ARCHIVAL TAPE #04-B // DO NOT DUPLICATE"
+    duration_sec: 4.2
+    audio:
+      - offset_sec: 0.0
+        gain: 0.48
+        source:
+          kind: synth
+          preset: vcr_tracking
+          duration_sec: 1.4
+
+  - id: s02_room_check
+    type: clinical_test
+    plate_code: "TEST 01 // 空间确认"
+    title: "观看前自检"
+    specimen_image: assets/specimen_room_normal.svg
+    corrupt_specimen: assets/specimen_room_corrupt.svg
+    question: "请确认你此刻所处房间的门已反锁。"
+    corrupt_question: "门开了。不要回头。"
+    choices:
+      - "[ A ] 已反锁"
+      - "[ B ] 虚掩"
+      - "[ C ] 我刚才锁了"
+    corrupt_at: 0.66
+    theme: uncanny_void
+    projector_click: true
+    narration: "测试一。请确认你此刻所处房间的门，已经反锁。"
+    duration_sec: 7.2
+    audio:
+      - offset_sec: 4.5
+        gain: 0.68
+        source:
+          kind: synth
+          preset: subsonic_dread
+          duration_sec: 2.5
+
+  - id: s03_subject_normal
+    type: uncanny_portrait
+    case_tag: "SUBJECT 01 // NORMAL HUMAN BASELINE"
+    image: assets/subject_normal.jpg
+    censor_eyes: true
+    censor_y: 0.37
+    prompt_text: "请凝视这张面部档案三秒。\n你是否认识此人？"
+    zoom_start: 1.0
+    zoom_end: 1.05
+    narration: "请凝视这张面部档案。确认其五官比例是否符合人类特征。"
+    duration_sec: 6.2
+    audio:
+      - offset_sec: 0.0
+        gain: 0.55
+        source:
+          kind: synth
+          preset: projector_click
+          duration_sec: 0.24
+
+  - id: s04_flash_uncanny
+    type: subliminal
+    image: assets/subject_uncanny.jpg
+    frames: 6
+    sfx_burst: true
+    audio:
+      - offset_sec: 0.0
+        gain: 0.78
+        source:
+          kind: synth
+          preset: broadcast_cut
+          duration_sec: 0.25
+
+  - id: s05_subject_anomaly
+    type: uncanny_portrait
+    case_tag: "SUBJECT 02 // TYPE-3 ALTERNATE"
+    image: assets/subject_normal.jpg
+    corrupt_image: assets/subject_uncanny.jpg
+    corrupt_at: 0.38
+    censor_eyes: false
+    prompt_text: "如果你在门外或屏幕反光里看到这张脸……"
+    corrupt_text: "不要回应。不要眨眼。"
+    zoom_start: 1.02
+    zoom_end: 1.14
+    duration_sec: 7.4
+    audio:
+      - offset_sec: 2.7
+        gain: 0.62
+        source:
+          kind: synth
+          preset: tape_melt
+          duration_sec: 4.4
+      - offset_sec: 2.8
+        gain: 0.65
+        source:
+          kind: synth
+          preset: subsonic_dread
+          duration_sec: 4.2
+
+  - id: s06_corridor_found_clip
+    type: camcorder_pov
+    status_label: "PLAY ▸"
+    tape_mode: "SP  1999"
+    battery_pct: 12
+    date_label: "1999/11/04"
+    start_time: "02:17:09"
+    image: assets/corridor_peephole.jpg
+    corrupt_at: 0.62
+    caption: "……门外有人站着。"
+    corrupt_caption: "它已经听见你的呼吸了。"
+    duration_sec: 6.8
+    audio:
+      - offset_sec: 0.3
+        gain: 0.42
+        source:
+          kind: synth
+          preset: vcr_tracking
+          duration_sec: 0.9
+      - offset_sec: 2.6
+        gain: 0.72
+        source:
+          kind: synth
+          preset: door_knock
+          duration_sec: 1.6
+      - offset_sec: 4.3
+        gain: 0.74
+        source:
+          kind: synth
+          preset: broadcast_cut
+          duration_sec: 0.3
+
+  - id: s07_dead_air_stare
+    type: dead_air
+    ghost_image: assets/subject_uncanny.jpg
+    whisper_text: "别回头。"
+    reveal_at: 0.48
+    duration_sec: 5.5
+    audio:
+      - offset_sec: 0.0
+        gain: 0.62
+        source:
+          kind: synth
+          preset: tv_sign_off
+          duration_sec: 0.9

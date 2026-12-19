@@ -1,0 +1,55 @@
+pack: analog-horror
+channel: camcorder_dv
+meta:
+  title: "HI8 探灵录像带 #09"
+  organization: "HANDYCAM TRV-99"
+  year: "1999"
+  tape_id: "HI8-09"
+  date_label: "1999/11/04"
+  seed: 199909
+
+video:
+  width: 960
+  height: 720
+  fps: 30
+
+scenes:
+  - id: dv_intro
+    type: camcorder_pov
+    status_label: "REC"
+    tape_mode: "SP  NIGHTSHOT"
+    battery_pct: 14
+    date_label: "1999/11/04"
+    start_time: "02:17:04"
+    image: assets/corridor_peephole.jpg
+    corrupt_at: 0.60
+    caption: "三单元四楼走廊 · 声控灯坏了"
+    corrupt_caption: "……那个人刚才离我更远。"
+    duration_sec: 6.0
+    audio:
+      - offset_sec: 0.2
+        gain: 0.50
+        source:
+          kind: synth
+          preset: footsteps
+          duration_sec: 2.2
+      - offset_sec: 3.5
+        gain: 0.70
+        source:
+          kind: synth
+          preset: subsonic_dread
+          duration_sec: 2.3
+
+  - id: dv_cut
+    type: dead_air
+    ghost_image: assets/subject_uncanny.jpg
+    whisper_text: "BATTERY EXHAUSTED"
+    reveal_at: 0.50
+    duration_sec: 3.2
+    audio:
+      - offset_sec: 0.0
+        gain: 0.68
+        source:
+          kind: synth
+          preset: broadcast_cut
+          duration_sec: 0.35

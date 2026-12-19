@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520">
+  <rect width="800" height="520" fill="#090508"/>
+  <g stroke="#592228" stroke-width="1" opacity="0.6">
+    <line x1="0" y1="130" x2="800" y2="130"/>
+    <line x1="0" y1="260" x2="800" y2="260"/>
+    <line x1="0" y1="390" x2="800" y2="390"/>
+    <line x1="200" y1="0" x2="200" y2="520"/>
+    <line x1="400" y1="0" x2="400" y2="520"/>
+    <line x1="600" y1="0" x2="600" y2="520"/>
+  </g>
+  <!-- Distorted warning reticle -->
+  <circle cx="400" cy="255" r="192" fill="none" stroke="#c82828" stroke-width="2" stroke-dasharray="10 5"/>
+  <circle cx="400" cy="255" r="142" fill="none" stroke="#e44848" stroke-width="1.5"/>
+  <!-- Bleached moon turned into watching eye -->
+  <circle cx="400" cy="255" r="108" fill="#eceae6" stroke="#ffffff" stroke-width="2.5"/>
+  <!-- Dark iris & vertical staring pupil -->
+  <ellipse cx="400" cy="255" rx="68" ry="42" fill="#140c0e"/>
+  <ellipse cx="400" cy="255" rx="22" ry="38" fill="#030203"/>
+  <circle cx="386" cy="242" r="5" fill="#f6f2ee"/>
+  <!-- Fracture lines radiating across moon -->
+  <path d="M300 228 L355 245 L335 288" fill="none" stroke="#181214" stroke-width="2.5"/>
+  <path d="M500 240 L452 252 L475 296" fill="none" stroke="#181214" stroke-width="2.5"/>
+  <g fill="#e44646" font-family="monospace" font-size="16" font-weight="bold">
+    <text x="26" y="36">SIGNAL OVERRIDE // UNIDENTIFIED SOURCE</text>
+    <text x="580" y="36">DISTANCE: 0.00 KM</text>
+    <text x="26" y="492">IT IS LOOKING BACK // CLOSE ALL CURTAINS</text>
+  </g>
+</svg>

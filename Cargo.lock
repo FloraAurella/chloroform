@@ -1214,7 +1214,9 @@ dependencies = [
  "vstruc-audio",
  "vstruc-core",
  "vstruc-pack-analog",
+ "vstruc-pack-screenlife",
  "vstruc-render",
+ "vstruc-sandbox",
 ]
 
 [[package]]
@@ -1238,6 +1240,21 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "vstruc-core",
+ "vstruc-sandbox",
+]
+
+[[package]]
+name = "vstruc-pack-screenlife"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "rayon",
+ "schemars",
+ "serde",
+ "vstruc-core",
+ "vstruc-render",
+ "vstruc-sandbox",
 ]
 
 [[package]]
@@ -1253,6 +1270,19 @@ dependencies = [
  "serde",
  "tiny-skia",
  "vstruc-core",
+]
+
+[[package]]
+name = "vstruc-sandbox"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
 ]
 
 [[package]]

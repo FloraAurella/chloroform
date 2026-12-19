@@ -118,6 +118,27 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
             _ => {}
         }
 
+        if let Some(cam) = clip.camera {
+            if !cam.start_zoom.is_finite()
+                || !cam.end_zoom.is_finite()
+                || cam.start_zoom < 1.0
+                || cam.end_zoom < 1.0
+                || cam.start_zoom > 6.0
+                || cam.end_zoom > 6.0
+            {
+                errors.push(Diagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    code: "INVALID_CAMERA_ZOOM".into(),
+                    clip_id: Some(clip.id.clone()),
+                    message: format!(
+                        "Camera2d zoom ({:.2} -> {:.2}) must be within [1.0..6.0]",
+                        cam.start_zoom, cam.end_zoom
+                    ),
+                    hint: Some("Use zoom >= 1.0 (e.g. 1.0 full desktop, 1.8-2.2 closeup).".into()),
+                });
+            }
+        }
+
         for layer in &clip.layers {
             match layer {
                 Layer::Image { path, .. } => {
@@ -240,8 +261,12 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                     rect,
                     font_size,
                     line_height,
+                    clip_rect,
                     ..
                 } => {
+                    if clip_rect.is_some() {
+                        continue;
+                    }
                     let box_w = rect.w * timeline.spec.width as f32;
                     let box_h = rect.h * timeline.spec.height as f32;
                     if box_w > 0.0 && box_h > 0.0 && *font_size > 0.0 {
@@ -273,6 +298,50 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                                 ),
                             });
                         }
+                    }
+                }
+                Layer::SvgInline { svg, .. } => {
+                    if !svg.contains("<svg") {
+                        errors.push(Diagnostic {
+                            severity: DiagnosticSeverity::Error,
+                            code: "INVALID_INLINE_SVG".into(),
+                            clip_id: Some(clip.id.clone()),
+                            message: "SvgInline markup does not contain a <svg root element".into(),
+                            hint: Some("Provide valid inline <svg ...>...</svg> markup.".into()),
+                        });
+                    }
+                }
+                Layer::ProgressBar {
+                    progress_start,
+                    progress_end,
+                    ..
+                } => {
+                    if !progress_start.is_finite() || !progress_end.is_finite() {
+                        errors.push(Diagnostic {
+                            severity: DiagnosticSeverity::Error,
+                            code: "INVALID_PROGRESS_BAR".into(),
+                            clip_id: Some(clip.id.clone()),
+                            message: "ProgressBar progress values must be finite".into(),
+                            hint: None,
+                        });
+                    }
+                }
+                Layer::Cursor {
+                    move_start,
+                    move_end,
+                    ..
+                } => {
+                    if *move_start < 0.0 || *move_end > 1.001 || *move_end < *move_start {
+                        warnings.push(Diagnostic {
+                            severity: DiagnosticSeverity::Warning,
+                            code: "SUSPECT_CURSOR_TIMING".into(),
+                            clip_id: Some(clip.id.clone()),
+                            message: format!(
+                                "Cursor move window [{:.2}..{:.2}] is out of order or outside [0..1]",
+                                move_start, move_end
+                            ),
+                            hint: None,
+                        });
                     }
                 }
                 _ => {}

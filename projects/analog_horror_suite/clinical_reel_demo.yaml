@@ -1,0 +1,58 @@
+pack: analog-horror
+channel: clinical_reel
+meta:
+  title: "认知评估胶片 #1984-C"
+  organization: "第六行为科学研究所"
+  year: "1984"
+  tape_id: "REEL #04"
+  date_label: "1984/05/12"
+  seed: 198405
+
+video:
+  width: 960
+  height: 720
+  fps: 24
+
+scenes:
+  - id: reel_title
+    type: title_card
+    heading: "居家空间感知测试"
+    subheading: "第六行为科学研究所 · 1984年 16mm 内部摄制"
+    warning_footer: "16MM INSTRUCTIONAL REEL // 请受试者保持坐姿，目视银幕中央"
+    duration_sec: 3.6
+    audio:
+      - offset_sec: 0.0
+        gain: 0.72
+        source:
+          kind: synth
+          preset: projector_click
+          duration_sec: 0.25
+
+  - id: reel_plate
+    type: clinical_test
+    plate_code: "PLATE 04-A"
+    title: "室内安全感评估"
+    specimen_image: assets/specimen_room_normal.svg
+    corrupt_specimen: assets/specimen_room_corrupt.svg
+    question: "请观察平面图：此时房间内共有几人？"
+    corrupt_question: "它距你后背仅 0.8 米。继续盯着屏幕。"
+    choices:
+      - "A. 仅受试者一人"
+      - "B. 两人"
+      - "C. 无法确认"
+    corrupt_at: 0.56
+    projector_click: true
+    duration_sec: 6.4
+    audio:
+      - offset_sec: 3.55
+        gain: 0.74
+        source:
+          kind: synth
+          preset: projector_click
+          duration_sec: 0.26
+      - offset_sec: 3.7
+        gain: 0.58
+        source:
+          kind: synth
+          preset: subsonic_dread
+          duration_sec: 2.5

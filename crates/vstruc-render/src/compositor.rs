@@ -1,16 +1,72 @@
 use crate::fx::xorshift64;
 use crate::text::{
-    blit_compiled_text, fill_rect_rgba, CompiledText, HudGlyphAtlas, TextCompiler,
+    blit_compiled_text, blit_compiled_text_clipped, fill_rect_rgba, fill_rect_rgba_clipped,
+    CompiledText, HudGlyphAtlas, PixelRect, TextCompiler,
 };
 use crate::video::{load_video_frames, LoadedVideo};
 use anyhow::{Context, Result};
 use image::imageops::FilterType;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
-use vstruc_core::{
-    ImageFit, Layer, NormRect, ResolvedClip, ResolvedTimeline, Rgba, TimecodeMode, Transition,
+use tiny_skia::{
+    Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect,
+    SpreadMode, Stroke, Transform,
 };
+use vstruc_core::{
+    Camera2d, CursorStyle, ImageFit, Layer, NormRect, ResolvedClip, ResolvedTimeline, Rgba,
+    TimecodeMode, Transition,
+};
+
+thread_local! {
+    static VIRT_CAM_BUF: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Normalized viewport transform for razor-sharp static camera projection.
+#[derive(Debug, Clone, Copy)]
+struct ViewTransform {
+    offset_x: f32,
+    offset_y: f32,
+    zoom: f32,
+}
+
+impl ViewTransform {
+    const IDENTITY: Self = Self {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        zoom: 1.0,
+    };
+
+    fn from_camera(cx: f32, cy: f32, zoom: f32) -> Self {
+        let z = zoom.max(1.0);
+        let view_w = 1.0 / z;
+        let view_h = 1.0 / z;
+        let ox = (cx - view_w * 0.5).clamp(0.0, (1.0 - view_w).max(0.0));
+        let oy = (cy - view_h * 0.5).clamp(0.0, (1.0 - view_h).max(0.0));
+        Self {
+            offset_x: ox,
+            offset_y: oy,
+            zoom: z,
+        }
+    }
+
+    #[inline]
+    fn rect(&self, r: NormRect) -> NormRect {
+        NormRect::new(
+            (r.x - self.offset_x) * self.zoom,
+            (r.y - self.offset_y) * self.zoom,
+            r.w * self.zoom,
+            r.h * self.zoom,
+        )
+    }
+
+    #[inline]
+    fn point(&self, x: f32, y: f32) -> (f32, f32) {
+        ((x - self.offset_x) * self.zoom, (y - self.offset_y) * self.zoom)
+    }
+}
 
 /// Pre-loaded decoded RGBA image asset.
 #[derive(Debug, Clone)]
@@ -46,6 +102,7 @@ pub enum CompiledLayer {
         zoom_end: f32,
         visible_start: f32,
         visible_end: f32,
+        clip_rect: Option<PixelRect>,
     },
     DynamicVideo {
         video: LoadedVideo,
@@ -70,6 +127,62 @@ pub enum CompiledLayer {
         corrupt_at: Option<f32>,
         corrupt_text: Option<CompiledText>,
         strike_original: bool,
+        visible_start: f32,
+        visible_end: f32,
+        clip_rect: Option<PixelRect>,
+        scroll_y_start_px: f32,
+        scroll_y_end_px: f32,
+    },
+    DynamicRoundedRect {
+        rect: NormRect,
+        radius_px: f32,
+        color: Rgba,
+        gradient_end_color: Option<Rgba>,
+        border_color: Option<Rgba>,
+        border_width: f32,
+        shadow_color: Option<Rgba>,
+        shadow_blur_px: f32,
+        shadow_offset_y: f32,
+        clip_rect: Option<PixelRect>,
+        scroll_y_start: f32,
+        scroll_y_end: f32,
+        visible_start: f32,
+        visible_end: f32,
+    },
+    DynamicSvgInline {
+        img: LoadedImage,
+        rect: NormRect,
+        opacity: f32,
+        clip_rect: Option<PixelRect>,
+        scroll_y_start: f32,
+        scroll_y_end: f32,
+        visible_start: f32,
+        visible_end: f32,
+    },
+    DynamicProgressBar {
+        rect: NormRect,
+        track_color: Rgba,
+        fill_color: Rgba,
+        border_color: Option<Rgba>,
+        radius_px: f32,
+        progress_start: f32,
+        progress_end: f32,
+        clip_rect: Option<PixelRect>,
+        scroll_y_start: f32,
+        scroll_y_end: f32,
+        visible_start: f32,
+        visible_end: f32,
+    },
+    DynamicCursor {
+        style: CursorStyle,
+        start_x: f32,
+        start_y: f32,
+        end_x: f32,
+        end_y: f32,
+        move_start: f32,
+        move_end: f32,
+        click_at: Option<f32>,
+        size_px: f32,
         visible_start: f32,
         visible_end: f32,
     },
@@ -104,6 +217,11 @@ pub enum CompiledLayer {
 #[derive(Debug, Clone)]
 pub struct CompiledClip {
     pub resolved: ResolvedClip,
+    /// Virtual canvas dimensions (equals output WxH except for moving-camera supersampled clips).
+    pub virt_width: u32,
+    pub virt_height: u32,
+    /// Present only for moving-camera transition clips; static camera clips project directly via ViewTransform.
+    pub dynamic_camera: Option<Camera2d>,
     /// Pre-rasterized static base buffer (background + static rects + color bars + static text/images).
     pub static_base: Arc<Vec<u8>>,
     pub dynamic_layers: Vec<CompiledLayer>,
@@ -125,9 +243,33 @@ impl CompiledSceneBank {
         let hud_atlas = text_compiler.compile_hud_atlas(hud_size);
 
         let mut compiled_clips = Vec::with_capacity(resolved.clips.len());
+        let mut svg_cache: HashMap<(u64, u32, u32), LoadedImage> = HashMap::new();
+        let mut img_cache: HashMap<(std::path::PathBuf, u32, u32), LoadedImage> = HashMap::new();
 
         for rc in &resolved.clips {
-            let mut pixmap = Pixmap::new(width, height).context("Failed allocating clip pixmap")?;
+            // Dual-track camera strategy:
+            // - Static hold camera -> direct ViewTransform into output WxH (100% vector-sharp glyphs, 0 extra RAM)
+            // - Moving pan/zoom camera -> supersampled virtual canvas (up to 1.5x) sampled smoothly per frame
+            let (cw, ch, vt, dynamic_camera) = match rc.clip.camera {
+                Some(cam) if cam.is_static() => (
+                    width,
+                    height,
+                    ViewTransform::from_camera(cam.start_cx, cam.start_cy, cam.start_zoom),
+                    None,
+                ),
+                Some(cam) => {
+                    let max_z = cam.start_zoom.max(cam.end_zoom);
+                    let ss = max_z.clamp(1.0, 1.5);
+                    let vw = (((width as f32 * ss).round() as u32) & !1).max(width);
+                    let vh = (((height as f32 * ss).round() as u32) & !1).max(height);
+                    (vw, vh, ViewTransform::IDENTITY, Some(cam))
+                }
+                None => (width, height, ViewTransform::IDENTITY, None),
+            };
+            let px_scale_1080 = (ch as f32 / 1080.0) * vt.zoom;
+            let px_scale_720 = (ch as f32 / 720.0) * vt.zoom;
+
+            let mut pixmap = Pixmap::new(cw, ch).context("Failed allocating clip pixmap")?;
             let bg = resolved.timeline.spec.background;
             pixmap.fill(Color::from_rgba8(bg.r, bg.g, bg.b, 255));
 
@@ -143,27 +285,29 @@ impl CompiledSceneBank {
                         border_color,
                         border_width,
                     } => {
+                        let trect = vt.rect(*rect);
+                        let tbw = *border_width * vt.zoom;
                         if !has_dynamic_below {
                             draw_solid_rect_into_rgba(
                                 &mut base_rgba,
-                                width,
-                                height,
-                                *rect,
+                                cw,
+                                ch,
+                                trect,
                                 *color,
                                 *border_color,
-                                *border_width,
+                                tbw,
                             );
                         } else {
                             dynamic_layers.push(CompiledLayer::DynamicSolidRect {
-                                rect: *rect,
+                                rect: trect,
                                 color: *color,
                                 border_color: *border_color,
-                                border_width: *border_width,
+                                border_width: tbw,
                             });
                         }
                     }
                     Layer::ColorBars { rect } => {
-                        draw_color_bars(&mut base_rgba, width, height, *rect);
+                        draw_color_bars(&mut base_rgba, cw, ch, vt.rect(*rect));
                     }
                     Layer::ProceduralCctvRoom {
                         rect,
@@ -172,7 +316,7 @@ impl CompiledSceneBank {
                     } => {
                         has_dynamic_below = true;
                         dynamic_layers.push(CompiledLayer::DynamicCctvRoom {
-                            rect: *rect,
+                            rect: vt.rect(*rect),
                             entity_appear_at: *entity_appear_at,
                             zoom_end: *zoom_end,
                         });
@@ -189,38 +333,54 @@ impl CompiledSceneBank {
                         zoom_end,
                         visible_start,
                         visible_end,
+                        clip_rect,
                     } => {
+                        let trect = vt.rect(*rect);
+                        if !rect_intersects_unit(trect) {
+                            continue;
+                        }
+                        let tclip = clip_rect.map(|c| norm_to_pixel_rect(vt.rect(c), cw, ch));
                         let abs = if path.is_absolute() {
                             path.clone()
                         } else {
                             base_dir.join(path)
                         };
-                        let target_w = ((rect.w * width as f32).ceil() as u32).max(32);
-                        let target_h = ((rect.h * height as f32).ceil() as u32).max(32);
-                        let img = load_image_or_svg_rgba(&abs, target_w, target_h, width, height)?;
+                        let target_w = ((trect.w * cw as f32).ceil() as u32).clamp(32, 2400);
+                        let target_h = ((trect.h * ch as f32).ceil() as u32).clamp(32, 2400);
+                        let cache_key = (abs.clone(), target_w, target_h);
+                        let img = if let Some(cached) = img_cache.get(&cache_key) {
+                            cached.clone()
+                        } else {
+                            let loaded = load_image_or_svg_rgba(&abs, target_w, target_h, cw, ch)?;
+                            img_cache.insert(cache_key, loaded.clone());
+                            loaded
+                        };
                         let op_end = opacity_end.unwrap_or(*opacity);
                         let is_animated = (*zoom_start - *zoom_end).abs() > 0.002
                             || (*opacity - op_end).abs() > 0.002
                             || *visible_start > 0.001
                             || *visible_end < 0.999;
                         if !is_animated && !has_dynamic_below {
-                            blit_image_rgba(
+                            blit_rgba_slice_clipped(
                                 &mut base_rgba,
-                                width,
-                                height,
-                                &img,
-                                *rect,
+                                cw,
+                                ch,
+                                &img.rgba,
+                                img.width,
+                                img.height,
+                                trect,
                                 *fit,
                                 *opacity,
                                 *grayscale,
                                 *contrast,
                                 *zoom_start,
+                                tclip,
                             );
                         } else {
                             has_dynamic_below = true;
                             dynamic_layers.push(CompiledLayer::DynamicImage {
                                 img,
-                                rect: *rect,
+                                rect: trect,
                                 fit: *fit,
                                 opacity_start: *opacity,
                                 opacity_end: op_end,
@@ -230,6 +390,7 @@ impl CompiledSceneBank {
                                 zoom_end: *zoom_end,
                                 visible_start: *visible_start,
                                 visible_end: *visible_end,
+                                clip_rect: tclip,
                             });
                         }
                     }
@@ -251,19 +412,20 @@ impl CompiledSceneBank {
                         visible_start,
                         visible_end,
                     } => {
+                        let trect = vt.rect(*rect);
                         let abs = if path.is_absolute() {
                             path.clone()
                         } else {
                             base_dir.join(path)
                         };
-                        let target_w = ((rect.w * width as f32).ceil() as u32).max(32);
-                        let target_h = ((rect.h * height as f32).ceil() as u32).max(32);
+                        let target_w = ((trect.w * cw as f32).ceil() as u32).clamp(32, 2400);
+                        let target_h = ((trect.h * ch as f32).ceil() as u32).clamp(32, 2400);
                         let video = load_video_frames(
                             &abs,
                             target_w,
                             target_h,
-                            width,
-                            height,
+                            cw,
+                            ch,
                             *fit,
                             resolved.timeline.spec.fps.max(1),
                             rc.duration_sec,
@@ -274,7 +436,7 @@ impl CompiledSceneBank {
                         has_dynamic_below = true;
                         dynamic_layers.push(CompiledLayer::DynamicVideo {
                             video,
-                            rect: *rect,
+                            rect: trect,
                             fit: *fit,
                             opacity_start: *opacity,
                             opacity_end: opacity_end.unwrap_or(*opacity),
@@ -283,7 +445,7 @@ impl CompiledSceneBank {
                             zoom_start: *zoom_start,
                             zoom_end: *zoom_end,
                             border_color: *border_color,
-                            border_width: *border_width,
+                            border_width: *border_width * vt.zoom,
                             visible_start: *visible_start,
                             visible_end: *visible_end,
                         });
@@ -306,17 +468,22 @@ impl CompiledSceneBank {
                         strikethrough,
                         visible_start,
                         visible_end,
+                        clip_rect,
+                        scroll_y_start,
+                        scroll_y_end,
+                        highlight_bg,
                     } => {
-                        // Scale font size proportionally relative to 720p reference height so --draft looks identical!
-                        let scale = height as f32 / 720.0;
-                        let scaled_fs = (*font_size * scale).max(10.0);
-                        let scaled_glow = ((*glow_radius as f32) * scale).round() as u32;
-                        let bx = rect.x * width as f32;
-                        let by = rect.y * height as f32;
-                        let bw = rect.w * width as f32;
-                        let bh = rect.h * height as f32;
+                        let trect = vt.rect(*rect);
+                        let tclip = clip_rect.map(|c| norm_to_pixel_rect(vt.rect(c), cw, ch));
+                        // Scale font size proportionally relative to 720p reference height & camera zoom
+                        let scaled_fs = (*font_size * px_scale_720).max(8.0);
+                        let scaled_glow = ((*glow_radius as f32) * px_scale_720).round() as u32;
+                        let bx = trect.x * cw as f32;
+                        let by = trect.y * ch as f32;
+                        let bw = trect.w * cw as f32;
+                        let bh = trect.h * ch as f32;
 
-                        let compiled = TextCompiler::decorate_compiled_text(
+                        let mut compiled = TextCompiler::decorate_compiled_text(
                             text_compiler.compile_text_box(
                                 text,
                                 bx,
@@ -336,16 +503,30 @@ impl CompiledSceneBank {
                             *shadow_color,
                             *strikethrough,
                         );
+                        compiled.highlight_bg = *highlight_bg;
 
+                        let s0_px = *scroll_y_start * vt.zoom * ch as f32;
+                        let s1_px = *scroll_y_end * vt.zoom * ch as f32;
+                        let has_scroll_anim = (s0_px - s1_px).abs() > 0.5;
                         let is_static = typewriter.is_none()
                             && corrupt.is_none()
+                            && !has_scroll_anim
                             && *visible_start <= 0.001
                             && *visible_end >= 0.999
                             && !has_dynamic_below;
 
                         if is_static {
-                            // Bake directly into static base buffer -> ZERO per-frame text work!
-                            blit_compiled_text(&mut base_rgba, width, height, &compiled, None, None, 0, 0);
+                            blit_compiled_text_clipped(
+                                &mut base_rgba,
+                                cw,
+                                ch,
+                                &compiled,
+                                None,
+                                None,
+                                0,
+                                s0_px.round() as i32,
+                                tclip,
+                            );
                         } else {
                             let corrupt_compiled = corrupt.as_ref().map(|c| {
                                 TextCompiler::decorate_compiled_text(
@@ -364,11 +545,12 @@ impl CompiledSceneBank {
                                         &[],
                                     ),
                                     Some(c.color),
-                                    (6.0 * scale).round() as u32,
+                                    (6.0 * px_scale_720).round() as u32,
                                     *shadow_color,
                                     None,
                                 )
                             });
+                            has_dynamic_below = true;
                             dynamic_layers.push(CompiledLayer::DynamicText {
                                 compiled,
                                 typewriter_start: typewriter.as_ref().map(|t| t.start),
@@ -382,8 +564,229 @@ impl CompiledSceneBank {
                                     .unwrap_or(false),
                                 visible_start: *visible_start,
                                 visible_end: *visible_end,
+                                clip_rect: tclip,
+                                scroll_y_start_px: s0_px,
+                                scroll_y_end_px: s1_px,
                             });
                         }
+                    }
+                    Layer::RoundedRect {
+                        rect,
+                        radius_px,
+                        color,
+                        gradient_end_color,
+                        border_color,
+                        border_width,
+                        shadow_color,
+                        shadow_blur_px,
+                        shadow_offset_y,
+                        clip_rect,
+                        scroll_y_start,
+                        scroll_y_end,
+                        visible_start,
+                        visible_end,
+                    } => {
+                        let trect = vt.rect(*rect);
+                        let tclip = clip_rect.map(|c| norm_to_pixel_rect(vt.rect(c), cw, ch));
+                        let rad = (*radius_px * px_scale_1080).max(0.0);
+                        let bw = (*border_width * px_scale_1080).max(0.0);
+                        let sblur = (*shadow_blur_px * px_scale_1080).max(0.0);
+                        let soff = *shadow_offset_y * px_scale_1080;
+                        let s0 = *scroll_y_start * vt.zoom;
+                        let s1 = *scroll_y_end * vt.zoom;
+                        let is_static = (s0 - s1).abs() < 1e-4
+                            && *visible_start <= 0.001
+                            && *visible_end >= 0.999
+                            && !has_dynamic_below;
+                        if is_static {
+                            let shifted = NormRect::new(trect.x, trect.y + s0, trect.w, trect.h);
+                            if rect_intersects_unit(shifted) {
+                                draw_rounded_rect_into_rgba(
+                                    &mut base_rgba,
+                                    cw,
+                                    ch,
+                                    shifted,
+                                    rad,
+                                    *color,
+                                    *gradient_end_color,
+                                    *border_color,
+                                    bw,
+                                    *shadow_color,
+                                    sblur,
+                                    soff,
+                                    tclip,
+                                );
+                            }
+                        } else {
+                            has_dynamic_below = true;
+                            dynamic_layers.push(CompiledLayer::DynamicRoundedRect {
+                                rect: trect,
+                                radius_px: rad,
+                                color: *color,
+                                gradient_end_color: *gradient_end_color,
+                                border_color: *border_color,
+                                border_width: bw,
+                                shadow_color: *shadow_color,
+                                shadow_blur_px: sblur,
+                                shadow_offset_y: soff,
+                                clip_rect: tclip,
+                                scroll_y_start: s0,
+                                scroll_y_end: s1,
+                                visible_start: *visible_start,
+                                visible_end: *visible_end,
+                            });
+                        }
+                    }
+                    Layer::SvgInline {
+                        svg,
+                        rect,
+                        opacity,
+                        clip_rect,
+                        scroll_y_start,
+                        scroll_y_end,
+                        visible_start,
+                        visible_end,
+                    } => {
+                        let trect = vt.rect(*rect);
+                        let tclip = clip_rect.map(|c| norm_to_pixel_rect(vt.rect(c), cw, ch));
+                        let s0 = *scroll_y_start * vt.zoom;
+                        let s1 = *scroll_y_end * vt.zoom;
+                        let shifted0 = NormRect::new(trect.x, trect.y + s0, trect.w, trect.h);
+                        let shifted1 = NormRect::new(trect.x, trect.y + s1, trect.w, trect.h);
+                        if !rect_intersects_unit(shifted0) && !rect_intersects_unit(shifted1) {
+                            continue;
+                        }
+                        let target_w = ((trect.w * cw as f32).ceil() as u32).clamp(16, 2400);
+                        let target_h = ((trect.h * ch as f32).ceil() as u32).clamp(16, 2400);
+                        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                        svg.hash(&mut hasher);
+                        let key = (hasher.finish(), target_w, target_h);
+                        let img = if let Some(cached) = svg_cache.get(&key) {
+                            cached.clone()
+                        } else {
+                            let loaded = rasterize_svg_bytes(svg.as_bytes(), target_w, target_h)?;
+                            svg_cache.insert(key, loaded.clone());
+                            loaded
+                        };
+                        let is_static = (s0 - s1).abs() < 1e-4
+                            && *visible_start <= 0.001
+                            && *visible_end >= 0.999
+                            && !has_dynamic_below;
+                        if is_static {
+                            blit_rgba_slice_clipped(
+                                &mut base_rgba,
+                                cw,
+                                ch,
+                                &img.rgba,
+                                img.width,
+                                img.height,
+                                shifted0,
+                                ImageFit::Contain,
+                                *opacity,
+                                false,
+                                1.0,
+                                1.0,
+                                tclip,
+                            );
+                        } else {
+                            has_dynamic_below = true;
+                            dynamic_layers.push(CompiledLayer::DynamicSvgInline {
+                                img,
+                                rect: trect,
+                                opacity: *opacity,
+                                clip_rect: tclip,
+                                scroll_y_start: s0,
+                                scroll_y_end: s1,
+                                visible_start: *visible_start,
+                                visible_end: *visible_end,
+                            });
+                        }
+                    }
+                    Layer::ProgressBar {
+                        rect,
+                        track_color,
+                        fill_color,
+                        border_color,
+                        radius_px,
+                        progress_start,
+                        progress_end,
+                        clip_rect,
+                        scroll_y_start,
+                        scroll_y_end,
+                        visible_start,
+                        visible_end,
+                    } => {
+                        let trect = vt.rect(*rect);
+                        let tclip = clip_rect.map(|c| norm_to_pixel_rect(vt.rect(c), cw, ch));
+                        let rad = (*radius_px * px_scale_1080).max(0.0);
+                        let s0 = *scroll_y_start * vt.zoom;
+                        let s1 = *scroll_y_end * vt.zoom;
+                        let is_static = (*progress_start - *progress_end).abs() < 1e-4
+                            && (s0 - s1).abs() < 1e-4
+                            && *visible_start <= 0.001
+                            && *visible_end >= 0.999
+                            && !has_dynamic_below;
+                        if is_static {
+                            let shifted = NormRect::new(trect.x, trect.y + s0, trect.w, trect.h);
+                            draw_progress_bar_into_rgba(
+                                &mut base_rgba,
+                                cw,
+                                ch,
+                                shifted,
+                                *track_color,
+                                *fill_color,
+                                *border_color,
+                                rad,
+                                *progress_start,
+                                tclip,
+                            );
+                        } else {
+                            has_dynamic_below = true;
+                            dynamic_layers.push(CompiledLayer::DynamicProgressBar {
+                                rect: trect,
+                                track_color: *track_color,
+                                fill_color: *fill_color,
+                                border_color: *border_color,
+                                radius_px: rad,
+                                progress_start: *progress_start,
+                                progress_end: *progress_end,
+                                clip_rect: tclip,
+                                scroll_y_start: s0,
+                                scroll_y_end: s1,
+                                visible_start: *visible_start,
+                                visible_end: *visible_end,
+                            });
+                        }
+                    }
+                    Layer::Cursor {
+                        style,
+                        start_x,
+                        start_y,
+                        end_x,
+                        end_y,
+                        move_start,
+                        move_end,
+                        click_at,
+                        size_px,
+                        visible_start,
+                        visible_end,
+                    } => {
+                        let (sx, sy) = vt.point(*start_x, *start_y);
+                        let (ex, ey) = vt.point(*end_x, *end_y);
+                        has_dynamic_below = true;
+                        dynamic_layers.push(CompiledLayer::DynamicCursor {
+                            style: *style,
+                            start_x: sx,
+                            start_y: sy,
+                            end_x: ex,
+                            end_y: ey,
+                            move_start: *move_start,
+                            move_end: *move_end,
+                            click_at: *click_at,
+                            size_px: (*size_px * px_scale_1080).max(12.0),
+                            visible_start: *visible_start,
+                            visible_end: *visible_end,
+                        });
                     }
                     Layer::MarqueeText {
                         text,
@@ -397,10 +800,10 @@ impl CompiledSceneBank {
                         speed_px_per_sec,
                     } => {
                         has_dynamic_below = true;
-                        let scale = height as f32 / 720.0;
-                        let scaled_fs = (*font_size * scale).max(12.0);
-                        let scaled_glow = ((*glow_radius as f32) * scale).round() as u32;
-                        let by = (*y * height as f32) - scaled_fs * 0.65;
+                        let scaled_fs = (*font_size * px_scale_720).max(12.0);
+                        let scaled_glow = ((*glow_radius as f32) * px_scale_720).round() as u32;
+                        let (_, ty) = vt.point(0.0, *y);
+                        let by = (ty * ch as f32) - scaled_fs * 0.65;
                         let raw_compiled = text_compiler.compile_text_box(
                             text,
                             0.0,
@@ -419,8 +822,8 @@ impl CompiledSceneBank {
                             .line_rects
                             .first()
                             .map(|r| r.w)
-                            .unwrap_or(width as i32);
-                        let cycle_width = (text_w + (width as i32 / 10)).max(width as i32);
+                            .unwrap_or(cw as i32);
+                        let cycle_width = (text_w + (cw as i32 / 10)).max(cw as i32);
                         let compiled = TextCompiler::decorate_compiled_text(
                             raw_compiled,
                             glow_color.or(Some(*color)),
@@ -431,7 +834,7 @@ impl CompiledSceneBank {
                         dynamic_layers.push(CompiledLayer::MarqueeText {
                             compiled,
                             cycle_width,
-                            speed_px_per_sec: *speed_px_per_sec * scale,
+                            speed_px_per_sec: *speed_px_per_sec * px_scale_720,
                         });
                     }
                     Layer::Waveform {
@@ -444,7 +847,7 @@ impl CompiledSceneBank {
                     } => {
                         has_dynamic_below = true;
                         dynamic_layers.push(CompiledLayer::DynamicWaveform {
-                            rect: *rect,
+                            rect: vt.rect(*rect),
                             color: *color,
                             glow_color: glow_color.unwrap_or(*color),
                             strands: (*strands).clamp(1, 5),
@@ -473,7 +876,7 @@ impl CompiledSceneBank {
                         monochrome,
                     } => {
                         dynamic_layers.push(CompiledLayer::ProceduralNoise {
-                            rect: *rect,
+                            rect: vt.rect(*rect),
                             opacity: *opacity,
                             monochrome: *monochrome,
                         });
@@ -483,6 +886,9 @@ impl CompiledSceneBank {
 
             compiled_clips.push(CompiledClip {
                 resolved: rc.clone(),
+                virt_width: cw,
+                virt_height: ch,
+                dynamic_camera,
                 static_base: Arc::new(base_rgba),
                 dynamic_layers,
             });
@@ -509,6 +915,67 @@ impl CompiledSceneBank {
         let total = clip.resolved.frame_count.max(1);
         let progress = (local_frame as f32) / (total as f32);
 
+        if let Some(cam) = clip.dynamic_camera {
+            let vw = clip.virt_width;
+            let vh = clip.virt_height;
+            let needed = (vw as usize) * (vh as usize) * 4;
+            VIRT_CAM_BUF.with(|cell| {
+                let mut vbuf = cell.borrow_mut();
+                if vbuf.len() != needed {
+                    vbuf.resize(needed, 0);
+                }
+                self.render_layers_into(
+                    clip,
+                    local_frame,
+                    global_frame,
+                    fps,
+                    seed,
+                    progress,
+                    vw,
+                    vh,
+                    &mut vbuf,
+                );
+                sample_camera_bilinear(
+                    &vbuf,
+                    vw,
+                    vh,
+                    out_rgba,
+                    self.width,
+                    self.height,
+                    cam,
+                    progress,
+                );
+            });
+        } else {
+            self.render_layers_into(
+                clip,
+                local_frame,
+                global_frame,
+                fps,
+                seed,
+                progress,
+                self.width,
+                self.height,
+                out_rgba,
+            );
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_layers_into(
+        &self,
+        clip: &CompiledClip,
+        local_frame: u32,
+        global_frame: u32,
+        fps: u32,
+        seed: u64,
+        progress: f32,
+        cw: u32,
+        ch: u32,
+        out_rgba: &mut [u8],
+    ) {
+        let total = clip.resolved.frame_count.max(1);
+
         // 1. Copy pre-rasterized static base buffer (instant memcpy!)
         out_rgba.copy_from_slice(&clip.static_base);
 
@@ -523,8 +990,8 @@ impl CompiledSceneBank {
                 } => {
                     draw_solid_rect_into_rgba(
                         out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         *rect,
                         *color,
                         *border_color,
@@ -538,8 +1005,8 @@ impl CompiledSceneBank {
                 } => {
                     draw_procedural_cctv_room(
                         out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         *rect,
                         progress,
                         *entity_appear_at,
@@ -560,6 +1027,7 @@ impl CompiledSceneBank {
                     zoom_end,
                     visible_start,
                     visible_end,
+                    clip_rect,
                 } => {
                     if progress < *visible_start || progress > *visible_end {
                         continue;
@@ -569,17 +1037,20 @@ impl CompiledSceneBank {
                     .clamp(0.0, 1.0);
                     let zoom = zoom_start + (zoom_end - zoom_start) * local_p;
                     let opacity = opacity_start + (opacity_end - opacity_start) * local_p;
-                    blit_image_rgba(
+                    blit_rgba_slice_clipped(
                         out_rgba,
-                        self.width,
-                        self.height,
-                        img,
+                        cw,
+                        ch,
+                        &img.rgba,
+                        img.width,
+                        img.height,
                         *rect,
                         *fit,
                         opacity,
                         *grayscale,
                         *contrast,
                         zoom,
+                        *clip_rect,
                     );
                 }
                 CompiledLayer::DynamicVideo {
@@ -610,8 +1081,8 @@ impl CompiledSceneBank {
                     let frame_slice = video.frame_at(vid_frame);
                     blit_rgba_slice(
                         out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         frame_slice,
                         video.width,
                         video.height,
@@ -626,8 +1097,8 @@ impl CompiledSceneBank {
                         if *border_width > 0.1 {
                             draw_solid_rect_into_rgba(
                                 out_rgba,
-                                self.width,
-                                self.height,
+                                cw,
+                                ch,
                                 *rect,
                                 Rgba::new(0, 0, 0, 0),
                                 Some(*bc),
@@ -646,10 +1117,19 @@ impl CompiledSceneBank {
                     strike_original,
                     visible_start,
                     visible_end,
+                    clip_rect,
+                    scroll_y_start_px,
+                    scroll_y_end_px,
                 } => {
                     if progress < *visible_start || progress > *visible_end {
                         continue;
                     }
+                    let local_p = ((progress - *visible_start)
+                        / (*visible_end - *visible_start).max(0.001))
+                    .clamp(0.0, 1.0);
+                    let scroll_y = (scroll_y_start_px
+                        + (scroll_y_end_px - scroll_y_start_px) * ease_out_cubic(local_p))
+                    .round() as i32;
                     let is_corrupted = corrupt_at.map(|at| progress >= at).unwrap_or(false);
 
                     let visible_chars = if let Some(tw_s) = typewriter_start {
@@ -667,27 +1147,28 @@ impl CompiledSceneBank {
 
                     if is_corrupted {
                         if *strike_original {
-                            // Keep original text slightly dimmed + blood-red strikethrough + corrupted replacement
-                            blit_compiled_text(
+                            blit_compiled_text_clipped(
                                 out_rgba,
-                                self.width,
-                                self.height,
+                                cw,
+                                ch,
                                 compiled,
                                 None,
                                 Some(Rgba::new(150, 150, 150, 190)),
                                 0,
-                                0,
+                                scroll_y,
+                                *clip_rect,
                             );
                             for lr in &compiled.line_rects {
-                                fill_rect_rgba(
+                                fill_rect_rgba_clipped(
                                     out_rgba,
-                                    self.width,
-                                    self.height,
+                                    cw,
+                                    ch,
                                     lr.x - 4,
-                                    lr.y + lr.h / 2 - 2,
+                                    lr.y + scroll_y + lr.h / 2 - 2,
                                     lr.w + 8,
                                     4,
                                     Rgba::BLOOD_RED,
+                                    *clip_rect,
                                 );
                             }
                         }
@@ -695,46 +1176,204 @@ impl CompiledSceneBank {
                             let jitter_x = ((xorshift64(seed ^ global_frame as u64) % 5) as i32) - 2;
                             let jitter_y =
                                 ((xorshift64(seed ^ (global_frame as u64 + 77)) % 3) as i32) - 1;
-                            blit_compiled_text(
+                            blit_compiled_text_clipped(
                                 out_rgba,
-                                self.width,
-                                self.height,
+                                cw,
+                                ch,
                                 ct,
                                 None,
                                 None,
                                 jitter_x,
-                                jitter_y,
+                                scroll_y + jitter_y,
+                                *clip_rect,
                             );
                         }
                     } else {
-                        blit_compiled_text(
+                        blit_compiled_text_clipped(
                             out_rgba,
-                            self.width,
-                            self.height,
+                            cw,
+                            ch,
                             compiled,
                             visible_chars,
                             None,
                             0,
-                            0,
+                            scroll_y,
+                            *clip_rect,
                         );
-                        // Blinking phosphor block cursor during typewriter reveal
+                        // Blinking caret during typewriter reveal
                         if *show_cursor && (global_frame / (fps.max(2) / 4).max(1)) % 2 == 0 {
                             let idx = visible_chars
                                 .unwrap_or(compiled.total_chars)
                                 .min(compiled.cursor_after_char.len().saturating_sub(1));
                             let cp = compiled.cursor_after_char[idx];
-                            fill_rect_rgba(
+                            fill_rect_rgba_clipped(
                                 out_rgba,
-                                self.width,
-                                self.height,
+                                cw,
+                                ch,
                                 cp.x + 2,
-                                cp.y + 4,
-                                (cp.height / 3).max(6),
-                                (cp.height - 6).max(12),
+                                cp.y + scroll_y + 2,
+                                (cp.height / 12).clamp(2, 4),
+                                (cp.height - 2).max(12),
                                 compiled.color,
+                                *clip_rect,
                             );
                         }
                     }
+                }
+                CompiledLayer::DynamicRoundedRect {
+                    rect,
+                    radius_px,
+                    color,
+                    gradient_end_color,
+                    border_color,
+                    border_width,
+                    shadow_color,
+                    shadow_blur_px,
+                    shadow_offset_y,
+                    clip_rect,
+                    scroll_y_start,
+                    scroll_y_end,
+                    visible_start,
+                    visible_end,
+                } => {
+                    if progress < *visible_start || progress > *visible_end {
+                        continue;
+                    }
+                    let local_p = ((progress - *visible_start)
+                        / (*visible_end - *visible_start).max(0.001))
+                    .clamp(0.0, 1.0);
+                    let sy = scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
+                    let shifted = NormRect::new(rect.x, rect.y + sy, rect.w, rect.h);
+                    draw_rounded_rect_into_rgba(
+                        out_rgba,
+                        cw,
+                        ch,
+                        shifted,
+                        *radius_px,
+                        *color,
+                        *gradient_end_color,
+                        *border_color,
+                        *border_width,
+                        *shadow_color,
+                        *shadow_blur_px,
+                        *shadow_offset_y,
+                        *clip_rect,
+                    );
+                }
+                CompiledLayer::DynamicSvgInline {
+                    img,
+                    rect,
+                    opacity,
+                    clip_rect,
+                    scroll_y_start,
+                    scroll_y_end,
+                    visible_start,
+                    visible_end,
+                } => {
+                    if progress < *visible_start || progress > *visible_end {
+                        continue;
+                    }
+                    let local_p = ((progress - *visible_start)
+                        / (*visible_end - *visible_start).max(0.001))
+                    .clamp(0.0, 1.0);
+                    let sy = scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
+                    let shifted = NormRect::new(rect.x, rect.y + sy, rect.w, rect.h);
+                    blit_rgba_slice_clipped(
+                        out_rgba,
+                        cw,
+                        ch,
+                        &img.rgba,
+                        img.width,
+                        img.height,
+                        shifted,
+                        ImageFit::Contain,
+                        *opacity,
+                        false,
+                        1.0,
+                        1.0,
+                        *clip_rect,
+                    );
+                }
+                CompiledLayer::DynamicProgressBar {
+                    rect,
+                    track_color,
+                    fill_color,
+                    border_color,
+                    radius_px,
+                    progress_start,
+                    progress_end,
+                    clip_rect,
+                    scroll_y_start,
+                    scroll_y_end,
+                    visible_start,
+                    visible_end,
+                } => {
+                    if progress < *visible_start || progress > *visible_end {
+                        continue;
+                    }
+                    let local_p = ((progress - *visible_start)
+                        / (*visible_end - *visible_start).max(0.001))
+                    .clamp(0.0, 1.0);
+                    let sy = scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
+                    let val = progress_start + (progress_end - progress_start) * local_p;
+                    let shifted = NormRect::new(rect.x, rect.y + sy, rect.w, rect.h);
+                    draw_progress_bar_into_rgba(
+                        out_rgba,
+                        cw,
+                        ch,
+                        shifted,
+                        *track_color,
+                        *fill_color,
+                        *border_color,
+                        *radius_px,
+                        val,
+                        *clip_rect,
+                    );
+                }
+                CompiledLayer::DynamicCursor {
+                    style,
+                    start_x,
+                    start_y,
+                    end_x,
+                    end_y,
+                    move_start,
+                    move_end,
+                    click_at,
+                    size_px,
+                    visible_start,
+                    visible_end,
+                } => {
+                    if progress < *visible_start || progress > *visible_end {
+                        continue;
+                    }
+                    let t = if progress <= *move_start {
+                        0.0
+                    } else if progress >= *move_end {
+                        1.0
+                    } else {
+                        let u = (progress - *move_start) / (*move_end - *move_start).max(0.001);
+                        ease_in_out_cubic(u)
+                    };
+                    let cx = start_x + (end_x - start_x) * t;
+                    let cy = start_y + (end_y - start_y) * t;
+                    let click_phase = click_at.and_then(|ca| {
+                        let dt = progress - ca;
+                        if (0.0..=0.14).contains(&dt) {
+                            Some(dt / 0.14)
+                        } else {
+                            None
+                        }
+                    });
+                    draw_cursor_into_rgba(
+                        out_rgba,
+                        cw,
+                        ch,
+                        *style,
+                        cx * cw as f32,
+                        cy * ch as f32,
+                        *size_px,
+                        click_phase,
+                    );
                 }
                 CompiledLayer::MarqueeText {
                     compiled,
@@ -744,11 +1383,11 @@ impl CompiledSceneBank {
                     let t_sec = local_frame as f32 / fps.max(1) as f32;
                     let shift = ((t_sec * speed_px_per_sec) as i32).rem_euclid((*cycle_width).max(1));
                     let x0 = -shift;
-                    blit_compiled_text(out_rgba, self.width, self.height, compiled, None, None, x0, 0);
+                    blit_compiled_text(out_rgba, cw, ch, compiled, None, None, x0, 0);
                     blit_compiled_text(
                         out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         compiled,
                         None,
                         None,
@@ -766,8 +1405,8 @@ impl CompiledSceneBank {
                 } => {
                     draw_glowing_waveform(
                         out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         *rect,
                         *color,
                         *glow_color,
@@ -822,37 +1461,39 @@ impl CompiledSceneBank {
                         }
                     };
 
-                    let margin_x = (self.width as f32 * 0.045) as i32;
-                    let margin_y = (self.height as f32 * 0.045) as i32;
-                    let bottom_y = (self.height as f32 * 0.90) as i32;
+                    let margin_x = (cw as f32 * 0.045) as i32;
+                    let margin_y = (ch as f32 * 0.045) as i32;
+                    let bottom_y = (ch as f32 * 0.90) as i32;
 
                     // Blinking red REC indicator
-                    if (global_frame / (fps / 2).max(1)) % 2 == 0 {
-                        let dot = (self.height as f32 * 0.018).max(8.0) as i32;
-                        fill_rect_rgba(
+                    if !camera_label.is_empty() {
+                        if (global_frame / (fps / 2).max(1)) % 2 == 0 {
+                            let dot = (ch as f32 * 0.018).max(8.0) as i32;
+                            fill_rect_rgba(
+                                out_rgba,
+                                cw,
+                                ch,
+                                margin_x,
+                                margin_y + 4,
+                                dot,
+                                dot,
+                                Rgba::BLOOD_RED,
+                            );
+                        }
+                        self.hud_atlas.draw_string(
                             out_rgba,
-                            self.width,
-                            self.height,
-                            margin_x,
-                            margin_y + 4,
-                            dot,
-                            dot,
-                            Rgba::BLOOD_RED,
+                            cw,
+                            ch,
+                            margin_x + (ch as f32 * 0.032) as i32,
+                            margin_y,
+                            &format!("REC  {camera_label}"),
+                            *color,
                         );
                     }
                     self.hud_atlas.draw_string(
                         out_rgba,
-                        self.width,
-                        self.height,
-                        margin_x + (self.height as f32 * 0.032) as i32,
-                        margin_y,
-                        &format!("REC  {camera_label}"),
-                        *color,
-                    );
-                    self.hud_atlas.draw_string(
-                        out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         margin_x,
                         bottom_y,
                         &format!("{date_label}  {time_str}"),
@@ -866,8 +1507,8 @@ impl CompiledSceneBank {
                 } => {
                     draw_procedural_noise(
                         out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         *rect,
                         *opacity,
                         *monochrome,
@@ -883,8 +1524,8 @@ impl CompiledSceneBank {
                 Transition::StaticFlash if local_frame < 3 => {
                     draw_procedural_noise(
                         out_rgba,
-                        self.width,
-                        self.height,
+                        cw,
+                        ch,
                         NormRect::FULL,
                         0.85,
                         true,
@@ -1436,35 +2077,6 @@ fn load_svg_rgba(path: &Path, target_w: u32, target_h: u32) -> Result<LoadedImag
 }
 
 #[allow(clippy::too_many_arguments)]
-fn blit_image_rgba(
-    dst: &mut [u8],
-    canvas_w: u32,
-    canvas_h: u32,
-    img: &LoadedImage,
-    rect: NormRect,
-    fit: ImageFit,
-    opacity: f32,
-    grayscale: bool,
-    contrast: f32,
-    zoom: f32,
-) {
-    blit_rgba_slice(
-        dst,
-        canvas_w,
-        canvas_h,
-        &img.rgba,
-        img.width,
-        img.height,
-        rect,
-        fit,
-        opacity,
-        grayscale,
-        contrast,
-        zoom,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
 fn blit_rgba_slice(
     dst: &mut [u8],
     canvas_w: u32,
@@ -1553,6 +2165,636 @@ fn blit_rgba_slice(
             dst[di] = (r * a + dst[di] as f32 * inv).clamp(0.0, 255.0) as u8;
             dst[di + 1] = (g * a + dst[di + 1] as f32 * inv).clamp(0.0, 255.0) as u8;
             dst[di + 2] = (b * a + dst[di + 2] as f32 * inv).clamp(0.0, 255.0) as u8;
+            dst[di + 3] = 255;
+        }
+    }
+}
+
+#[inline]
+fn ease_out_cubic(t: f32) -> f32 {
+    let u = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - u * u * u
+}
+
+#[inline]
+fn ease_in_out_cubic(t: f32) -> f32 {
+    let p = t.clamp(0.0, 1.0);
+    if p < 0.5 {
+        4.0 * p * p * p
+    } else {
+        1.0 - (-2.0 * p + 2.0).powi(3) * 0.5
+    }
+}
+
+#[inline]
+fn rect_intersects_unit(r: NormRect) -> bool {
+    r.w > 0.0 && r.h > 0.0 && r.x < 1.05 && r.y < 1.05 && (r.x + r.w) > -0.05 && (r.y + r.h) > -0.05
+}
+
+#[inline]
+fn norm_to_pixel_rect(r: NormRect, cw: u32, ch: u32) -> PixelRect {
+    PixelRect {
+        x: (r.x * cw as f32).round() as i32,
+        y: (r.y * ch as f32).round() as i32,
+        w: (r.w * cw as f32).round().max(1.0) as i32,
+        h: (r.h * ch as f32).round().max(1.0) as i32,
+    }
+}
+
+fn rasterize_svg_bytes(bytes: &[u8], target_w: u32, target_h: u32) -> Result<LoadedImage> {
+    let mut opt = resvg::usvg::Options::default();
+    opt.fontdb_mut().load_system_fonts();
+    let tree = resvg::usvg::Tree::from_data(bytes, &opt).context("Failed parsing inline SVG")?;
+    let svg_size = tree.size();
+    let src_w = svg_size.width().max(1.0);
+    let src_h = svg_size.height().max(1.0);
+    let desired_w = ((target_w as f32 * 1.25).round() as u32).clamp(24, 2400);
+    let desired_h = ((target_h as f32 * 1.25).round() as u32).clamp(24, 2400);
+    let scale = (desired_w as f32 / src_w).min(desired_h as f32 / src_h).max(0.05);
+    let out_w = ((src_w * scale).round() as u32).max(1);
+    let out_h = ((src_h * scale).round() as u32).max(1);
+
+    let mut pixmap = Pixmap::new(out_w, out_h).context("Failed allocating inline SVG pixmap")?;
+    resvg::render(&tree, Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+
+    let mut raw = pixmap.take();
+    for px in raw.chunks_exact_mut(4) {
+        let a = px[3];
+        if a > 0 && a < 255 {
+            let af = a as f32 / 255.0;
+            px[0] = ((px[0] as f32 / af).min(255.0)) as u8;
+            px[1] = ((px[1] as f32 / af).min(255.0)) as u8;
+            px[2] = ((px[2] as f32 / af).min(255.0)) as u8;
+        }
+    }
+    Ok(LoadedImage {
+        width: out_w,
+        height: out_h,
+        rgba: Arc::new(raw),
+    })
+}
+
+fn build_rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+    if w <= 0.5 || h <= 0.5 {
+        return None;
+    }
+    let rad = r.clamp(0.0, (w * 0.5).min(h * 0.5));
+    let mut pb = PathBuilder::new();
+    if rad < 0.5 {
+        pb.push_rect(Rect::from_xywh(x, y, w, h)?);
+        return pb.finish();
+    }
+    // Standard cubic Bezier quarter-circle kappa (~0.55228475)
+    let k = rad * 0.55228475;
+    let x1 = x + w;
+    let y1 = y + h;
+    pb.move_to(x + rad, y);
+    pb.line_to(x1 - rad, y);
+    pb.cubic_to(x1 - rad + k, y, x1, y + rad - k, x1, y + rad);
+    pb.line_to(x1, y1 - rad);
+    pb.cubic_to(x1, y1 - rad + k, x1 - rad + k, y1, x1 - rad, y1);
+    pb.line_to(x + rad, y1);
+    pb.cubic_to(x + rad - k, y1, x, y1 - rad + k, x, y1 - rad);
+    pb.line_to(x, y + rad);
+    pb.cubic_to(x, y + rad - k, x + rad - k, y, x + rad, y);
+    pb.close();
+    pb.finish()
+}
+
+/// Alpha-blends a premultiplied tiny-skia Pixmap into a straight-RGBA destination buffer with optional clipping.
+#[allow(clippy::too_many_arguments)]
+fn blend_pixmap_into_rgba(
+    dst: &mut [u8],
+    cw: u32,
+    ch: u32,
+    pm: &Pixmap,
+    base_x: i32,
+    base_y: i32,
+    clip: Option<PixelRect>,
+) {
+    let (min_x, min_y, max_x, max_y) = match clip {
+        Some(c) => (
+            c.x.max(0),
+            c.y.max(0),
+            (c.x + c.w).min(cw as i32),
+            (c.y + c.h).min(ch as i32),
+        ),
+        None => (0, 0, cw as i32, ch as i32),
+    };
+    let pw = pm.width() as i32;
+    let ph = pm.height() as i32;
+    if base_x >= max_x || base_y >= max_y || base_x + pw <= min_x || base_y + ph <= min_y {
+        return;
+    }
+    let sx0 = 0.max(min_x - base_x);
+    let sy0 = 0.max(min_y - base_y);
+    let sx1 = pw.min(max_x - base_x);
+    let sy1 = ph.min(max_y - base_y);
+    let src = pm.data();
+
+    for sy in sy0..sy1 {
+        let dy = (base_y + sy) as usize;
+        let drow = dy * cw as usize;
+        let srow = sy as usize * pw as usize;
+        for sx in sx0..sx1 {
+            let si = (srow + sx as usize) * 4;
+            let sa = src[si + 3] as u32;
+            if sa == 0 {
+                continue;
+            }
+            let di = (drow + (base_x + sx) as usize) * 4;
+            if sa == 255 {
+                dst[di] = src[si];
+                dst[di + 1] = src[si + 1];
+                dst[di + 2] = src[si + 2];
+                dst[di + 3] = 255;
+            } else {
+                // src is premultiplied: out = src_premul + dst * (1 - sa)
+                let inv = 255 - sa;
+                dst[di] = (src[si] as u32 + ((dst[di] as u32 * inv) / 255)).min(255) as u8;
+                dst[di + 1] = (src[si + 1] as u32 + ((dst[di + 1] as u32 * inv) / 255)).min(255) as u8;
+                dst[di + 2] = (src[si + 2] as u32 + ((dst[di + 2] as u32 * inv) / 255)).min(255) as u8;
+                dst[di + 3] = 255;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_rounded_rect_into_rgba(
+    dst: &mut [u8],
+    cw: u32,
+    ch: u32,
+    rect: NormRect,
+    radius_px: f32,
+    color: Rgba,
+    gradient_end_color: Option<Rgba>,
+    border_color: Option<Rgba>,
+    border_width: f32,
+    shadow_color: Option<Rgba>,
+    shadow_blur_px: f32,
+    shadow_offset_y: f32,
+    clip: Option<PixelRect>,
+) {
+    let rx = rect.x * cw as f32;
+    let ry = rect.y * ch as f32;
+    let rw = (rect.w * cw as f32).max(1.0);
+    let rh = (rect.h * ch as f32).max(1.0);
+
+    let pad_blur = if shadow_color.is_some() {
+        (shadow_blur_px.ceil() as i32).clamp(0, 28)
+    } else {
+        0
+    };
+    let pad_border = border_width.ceil() as i32 + 2;
+    let pad = pad_blur + pad_border + shadow_offset_y.abs().ceil() as i32;
+
+    let bx = rx.floor() as i32 - pad;
+    let by = ry.floor() as i32 - pad;
+    let bw = (rw.ceil() as i32 + pad * 2).clamp(2, (cw as i32 * 2).max(4096)) as u32;
+    let bh = (rh.ceil() as i32 + pad * 2).clamp(2, (ch as i32 * 2).max(4096)) as u32;
+
+    // Early cull if completely offscreen or outside clip
+    if bx >= cw as i32 || by >= ch as i32 || bx + bw as i32 <= 0 || by + bh as i32 <= 0 {
+        return;
+    }
+
+    let Some(mut pm) = Pixmap::new(bw, bh) else {
+        return;
+    };
+    let lx = rx - bx as f32;
+    let ly = ry - by as f32;
+
+    // 1. Optional multi-ring soft drop shadow (6 smooth quadratic rings)
+    if let Some(sc) = shadow_color {
+        if sc.a > 0 && shadow_blur_px > 0.5 {
+            let rings = 6usize;
+            for r_i in 0..rings {
+                let frac = (r_i + 1) as f32 / rings as f32;
+                let expand = shadow_blur_px * frac;
+                let falloff = (1.0 - frac * 0.80).powi(2);
+                let ring_a = ((sc.a as f32) * falloff * 1.45 / rings as f32)
+                    .round()
+                    .clamp(1.0, 255.0) as u8;
+                if let Some(sp) = build_rounded_rect_path(
+                    lx - expand * 0.52,
+                    ly + shadow_offset_y - expand * 0.34,
+                    rw + expand * 1.04,
+                    rh + expand * 0.92,
+                    radius_px + expand * 0.48,
+                ) {
+                    let mut p = Paint::default();
+                    p.anti_alias = true;
+                    p.set_color_rgba8(sc.r, sc.g, sc.b, ring_a);
+                    pm.fill_path(&sp, &p, FillRule::Winding, Transform::identity(), None);
+                }
+            }
+        }
+    }
+
+    // 2. Main rounded rect body (solid or vertical linear gradient)
+    if color.a > 0 || gradient_end_color.map(|g| g.a > 0).unwrap_or(false) {
+        if let Some(path) = build_rounded_rect_path(lx, ly, rw, rh, radius_px) {
+            let mut paint = Paint::default();
+            paint.anti_alias = true;
+            if let Some(end_c) = gradient_end_color {
+                if let Some(grad) = LinearGradient::new(
+                    Point::from_xy(lx, ly),
+                    Point::from_xy(lx, ly + rh),
+                    vec![
+                        GradientStop::new(0.0, Color::from_rgba8(color.r, color.g, color.b, color.a)),
+                        GradientStop::new(1.0, Color::from_rgba8(end_c.r, end_c.g, end_c.b, end_c.a)),
+                    ],
+                    SpreadMode::Pad,
+                    Transform::identity(),
+                ) {
+                    paint.shader = grad;
+                } else {
+                    paint.set_color_rgba8(color.r, color.g, color.b, color.a);
+                }
+            } else {
+                paint.set_color_rgba8(color.r, color.g, color.b, color.a);
+            }
+            pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    // 3. Optional crisp stroke border
+    if let Some(bc) = border_color {
+        if border_width > 0.1 && bc.a > 0 {
+            let inset = border_width * 0.5;
+            if let Some(path) = build_rounded_rect_path(
+                lx + inset,
+                ly + inset,
+                (rw - border_width).max(1.0),
+                (rh - border_width).max(1.0),
+                (radius_px - inset).max(0.0),
+            ) {
+                let mut paint = Paint::default();
+                paint.anti_alias = true;
+                paint.set_color_rgba8(bc.r, bc.g, bc.b, bc.a);
+                let stroke = Stroke {
+                    width: border_width,
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+    }
+
+    blend_pixmap_into_rgba(dst, cw, ch, &pm, bx, by, clip);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_progress_bar_into_rgba(
+    dst: &mut [u8],
+    cw: u32,
+    ch: u32,
+    rect: NormRect,
+    track_color: Rgba,
+    fill_color: Rgba,
+    border_color: Option<Rgba>,
+    radius_px: f32,
+    progress: f32,
+    clip: Option<PixelRect>,
+) {
+    draw_rounded_rect_into_rgba(
+        dst,
+        cw,
+        ch,
+        rect,
+        radius_px,
+        track_color,
+        None,
+        border_color,
+        if border_color.is_some() { 1.2 } else { 0.0 },
+        None,
+        0.0,
+        0.0,
+        clip,
+    );
+    let p = progress.clamp(0.0, 1.0);
+    if p > 0.005 {
+        let fill_rect = NormRect::new(rect.x, rect.y, rect.w * p, rect.h);
+        draw_rounded_rect_into_rgba(
+            dst,
+            cw,
+            ch,
+            fill_rect,
+            radius_px,
+            fill_color,
+            None,
+            None,
+            0.0,
+            None,
+            0.0,
+            0.0,
+            clip,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_cursor_into_rgba(
+    dst: &mut [u8],
+    cw: u32,
+    ch: u32,
+    style: CursorStyle,
+    tip_x: f32,
+    tip_y: f32,
+    size_px: f32,
+    click_phase: Option<f32>,
+) {
+    let press_scale = if let Some(cp) = click_phase {
+        if cp < 0.45 {
+            0.88
+        } else {
+            1.0
+        }
+    } else {
+        1.0
+    };
+    let s = (size_px * press_scale).clamp(12.0, 96.0);
+    let pad = (s * 0.9).ceil() as i32;
+    let bx = tip_x.floor() as i32 - pad;
+    let by = tip_y.floor() as i32 - pad;
+    let bw = (s.ceil() as i32 + pad * 2).max(16) as u32;
+    let bh = (s.ceil() as i32 + pad * 2).max(16) as u32;
+    let Some(mut pm) = Pixmap::new(bw, bh) else {
+        return;
+    };
+    let ox = tip_x - bx as f32;
+    let oy = tip_y - by as f32;
+
+    // Optional subtle click ring ripple
+    if let Some(cp) = click_phase {
+        let ring_r = 4.0 + cp * s * 0.65;
+        let alpha = ((1.0 - cp) * 145.0).round().clamp(0.0, 255.0) as u8;
+        if let Some(circle) = PathBuilder::from_circle(ox, oy, ring_r) {
+            let mut p = Paint::default();
+            p.anti_alias = true;
+            p.set_color_rgba8(66, 138, 245, alpha);
+            let st = Stroke {
+                width: 2.0,
+                ..Stroke::default()
+            };
+            pm.stroke_path(&circle, &p, &st, Transform::identity(), None);
+        }
+    }
+
+    match style {
+        CursorStyle::Arrow | CursorStyle::Hand => {
+            // Classic crisp Windows XP arrow polygon
+            let pts = [
+                (0.00, 0.00),
+                (0.00, 0.92),
+                (0.24, 0.70),
+                (0.40, 1.00),
+                (0.53, 0.94),
+                (0.37, 0.64),
+                (0.68, 0.64),
+            ];
+            let mut pb = PathBuilder::new();
+            pb.move_to(ox + pts[0].0 * s, oy + pts[0].1 * s);
+            for &(px, py) in &pts[1..] {
+                pb.line_to(ox + px * s, oy + py * s);
+            }
+            pb.close();
+            if let Some(path) = pb.finish() {
+                // Soft drop shadow
+                let mut sp = Paint::default();
+                sp.anti_alias = true;
+                sp.set_color_rgba8(0, 0, 0, 72);
+                pm.fill_path(
+                    &path,
+                    &sp,
+                    FillRule::Winding,
+                    Transform::from_translate(1.8, 2.2),
+                    None,
+                );
+                // White fill
+                let mut fp = Paint::default();
+                fp.anti_alias = true;
+                fp.set_color_rgba8(255, 255, 255, 255);
+                pm.fill_path(&path, &fp, FillRule::Winding, Transform::identity(), None);
+                // Crisp black outline
+                let mut bp = Paint::default();
+                bp.anti_alias = true;
+                bp.set_color_rgba8(12, 12, 12, 255);
+                let stroke = Stroke {
+                    width: (s * 0.065).clamp(1.2, 2.6),
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&path, &bp, &stroke, Transform::identity(), None);
+            }
+        }
+        CursorStyle::IBeam => {
+            let mut pb = PathBuilder::new();
+            let half = s * 0.18;
+            pb.move_to(ox - half, oy);
+            pb.line_to(ox + half, oy);
+            pb.move_to(ox, oy);
+            pb.line_to(ox, oy + s * 0.85);
+            pb.move_to(ox - half, oy + s * 0.85);
+            pb.line_to(ox + half, oy + s * 0.85);
+            if let Some(path) = pb.finish() {
+                // High-contrast dual-stroke I-Beam (visible on both dark Gemini & bright XP surfaces)
+                let mut halo = Paint::default();
+                halo.anti_alias = true;
+                halo.set_color_rgba8(245, 248, 255, 210);
+                let halo_stroke = Stroke {
+                    width: (s * 0.13).clamp(2.8, 4.8),
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&path, &halo, &halo_stroke, Transform::identity(), None);
+
+                let mut p = Paint::default();
+                p.anti_alias = true;
+                p.set_color_rgba8(18, 20, 24, 255);
+                let stroke = Stroke {
+                    width: (s * 0.065).clamp(1.4, 2.5),
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&path, &p, &stroke, Transform::identity(), None);
+            }
+        }
+    }
+
+    blend_pixmap_into_rgba(dst, cw, ch, &pm, bx, by, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blit_rgba_slice_clipped(
+    dst: &mut [u8],
+    canvas_w: u32,
+    canvas_h: u32,
+    src_rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+    rect: NormRect,
+    fit: ImageFit,
+    opacity: f32,
+    grayscale: bool,
+    contrast: f32,
+    zoom: f32,
+    clip: Option<PixelRect>,
+) {
+    let rx = (rect.x * canvas_w as f32).round() as i32;
+    let ry = (rect.y * canvas_h as f32).round() as i32;
+    let rw = (rect.w * canvas_w as f32).round().max(1.0) as i32;
+    let rh = (rect.h * canvas_h as f32).round().max(1.0) as i32;
+
+    let (min_x, min_y, max_x, max_y) = match clip {
+        Some(c) => (
+            c.x.max(0),
+            c.y.max(0),
+            (c.x + c.w).min(canvas_w as i32),
+            (c.y + c.h).min(canvas_h as i32),
+        ),
+        None => (0, 0, canvas_w as i32, canvas_h as i32),
+    };
+
+    let src_aspect = src_w as f32 / src_h.max(1) as f32;
+    let dst_aspect = rw as f32 / rh as f32;
+    let base_scale = match fit {
+        ImageFit::Cover => {
+            if src_aspect > dst_aspect {
+                src_h as f32 / rh as f32
+            } else {
+                src_w as f32 / rw as f32
+            }
+        }
+        ImageFit::Contain => {
+            if src_aspect > dst_aspect {
+                src_w as f32 / rw as f32
+            } else {
+                src_h as f32 / rh as f32
+            }
+        }
+    };
+    let scale = base_scale / zoom.max(0.2);
+
+    let x0 = rx.clamp(min_x, max_x);
+    let y0 = ry.clamp(min_y, max_y);
+    let x1 = (rx + rw).clamp(min_x, max_x);
+    let y1 = (ry + rh).clamp(min_y, max_y);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+
+    let cx_dst = rx as f32 + rw as f32 * 0.5;
+    let cy_dst = ry as f32 + rh as f32 * 0.5;
+    let cx_src = src_w as f32 * 0.5;
+    let cy_src = src_h as f32 * 0.5;
+    let op = opacity.clamp(0.0, 1.0);
+
+    for py in y0..y1 {
+        let sy = ((py as f32 - cy_dst) * scale + cy_src).floor() as i32;
+        if sy < 0 || sy >= src_h as i32 {
+            continue;
+        }
+        let srow = sy as usize * src_w as usize;
+        let drow = py as usize * canvas_w as usize;
+        for px in x0..x1 {
+            let sx = ((px as f32 - cx_dst) * scale + cx_src).floor() as i32;
+            if sx < 0 || sx >= src_w as i32 {
+                continue;
+            }
+            let si = (srow + sx as usize) * 4;
+            let a = (src_rgba[si + 3] as f32 / 255.0) * op;
+            if a <= 0.002 {
+                continue;
+            }
+            let di = (drow + px as usize) * 4;
+            let mut r = src_rgba[si] as f32;
+            let mut g = src_rgba[si + 1] as f32;
+            let mut b = src_rgba[si + 2] as f32;
+            if grayscale {
+                let l = 0.299 * r + 0.587 * g + 0.114 * b;
+                r = l;
+                g = l;
+                b = l;
+            }
+            if (contrast - 1.0).abs() > 0.01 {
+                r = ((r - 128.0) * contrast + 128.0).clamp(0.0, 255.0);
+                g = ((g - 128.0) * contrast + 128.0).clamp(0.0, 255.0);
+                b = ((b - 128.0) * contrast + 128.0).clamp(0.0, 255.0);
+            }
+            let inv = 1.0 - a;
+            dst[di] = (r * a + dst[di] as f32 * inv).clamp(0.0, 255.0) as u8;
+            dst[di + 1] = (g * a + dst[di + 1] as f32 * inv).clamp(0.0, 255.0) as u8;
+            dst[di + 2] = (b * a + dst[di + 2] as f32 * inv).clamp(0.0, 255.0) as u8;
+            dst[di + 3] = 255;
+        }
+    }
+}
+
+/// Bilinearly samples a Camera2d viewport from a supersampled virtual canvas into `out_rgba`.
+#[allow(clippy::too_many_arguments)]
+fn sample_camera_bilinear(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    dst: &mut [u8],
+    dw: u32,
+    dh: u32,
+    cam: Camera2d,
+    progress: f32,
+) {
+    let (cx, cy, zoom) = cam.eval(progress);
+    let view_w = 1.0 / zoom.max(1.0);
+    let view_h = 1.0 / zoom.max(1.0);
+    let ox = (cx - view_w * 0.5).clamp(0.0, (1.0 - view_w).max(0.0));
+    let oy = (cy - view_h * 0.5).clamp(0.0, (1.0 - view_h).max(0.0));
+
+    let sw_f = (sw - 1) as f32;
+    let sh_f = (sh - 1) as f32;
+    let dw_inv = 1.0 / dw.max(1) as f32;
+    let dh_inv = 1.0 / dh.max(1) as f32;
+    let sw_u = sw as usize;
+
+    for py in 0..dh {
+        let v = oy + (py as f32 + 0.5) * dh_inv * view_h;
+        let fy = (v * sh_f).clamp(0.0, sh_f);
+        let y0 = fy.floor() as usize;
+        let y1 = (y0 + 1).min(sh as usize - 1);
+        let wy = fy - y0 as f32;
+        let iwy = 1.0 - wy;
+        let r0 = y0 * sw_u;
+        let r1 = y1 * sw_u;
+        let drow = py as usize * dw as usize;
+
+        for px in 0..dw {
+            let u = ox + (px as f32 + 0.5) * dw_inv * view_w;
+            let fx = (u * sw_f).clamp(0.0, sw_f);
+            let x0 = fx.floor() as usize;
+            let x1 = (x0 + 1).min(sw as usize - 1);
+            let wx = fx - x0 as f32;
+            let iwx = 1.0 - wx;
+
+            let w00 = iwx * iwy;
+            let w10 = wx * iwy;
+            let w01 = iwx * wy;
+            let w11 = wx * wy;
+
+            let i00 = (r0 + x0) * 4;
+            let i10 = (r0 + x1) * 4;
+            let i01 = (r1 + x0) * 4;
+            let i11 = (r1 + x1) * 4;
+            let di = (drow + px as usize) * 4;
+
+            dst[di] = (src[i00] as f32 * w00
+                + src[i10] as f32 * w10
+                + src[i01] as f32 * w01
+                + src[i11] as f32 * w11) as u8;
+            dst[di + 1] = (src[i00 + 1] as f32 * w00
+                + src[i10 + 1] as f32 * w10
+                + src[i01 + 1] as f32 * w01
+                + src[i11 + 1] as f32 * w11) as u8;
+            dst[di + 2] = (src[i00 + 2] as f32 * w00
+                + src[i10 + 2] as f32 * w10
+                + src[i01 + 2] as f32 * w01
+                + src[i11 + 2] as f32 * w11) as u8;
             dst[di + 3] = 255;
         }
     }

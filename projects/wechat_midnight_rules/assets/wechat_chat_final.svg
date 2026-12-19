@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <rect width="1280" height="720" fill="#040405"/>
+  <!-- Lock Screen Notification Card glowing in pitch darkness -->
+  <text x="640" y="168" text-anchor="middle" fill="#EAEAEA" font-family="PingFang SC, Heiti SC, sans-serif" font-size="88" font-weight="200">02:18</text>
+  <text x="640" y="212" text-anchor="middle" fill="#9E9E9E" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20">12月13日  星期日  ·  青槐苑三栋</text>
+
+  <!-- Notification 1 -->
+  <rect x="340" y="276" width="600" height="114" rx="22" fill="#1B1D20" stroke="#363940" stroke-width="1.5"/>
+  <rect x="366" y="302" width="44" height="44" rx="10" fill="#1AAD19"/>
+  <text x="388" y="331" text-anchor="middle" fill="#FFFFFF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="18" font-weight="700">微</text>
+  <text x="428" y="320" fill="#A0A4AC" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">微信  ·  刚刚</text>
+  <text x="428" y="347" fill="#F4F4F4" font-family="PingFang SC, Heiti SC, sans-serif" font-size="19" font-weight="700">青槐苑三栋业主群 (48)</text>
+  <text x="428" y="374" fill="#D8D8D8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="17">物业-张经理：刚才路灯下，我看见你拉开窗帘了。</text>
+
+  <!-- Notification 2 (Crimson) -->
+  <rect x="340" y="416" width="600" height="114" rx="22" fill="#280A0C" stroke="#C92626" stroke-width="2"/>
+  <rect x="366" y="442" width="44" height="44" rx="10" fill="#B8161A"/>
+  <text x="388" y="471" text-anchor="middle" fill="#FFFFFF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20" font-weight="700">!</text>
+  <text x="428" y="460" fill="#FF8080" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">微信  ·  现在</text>
+  <text x="428" y="487" fill="#FF4040" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20" font-weight="700">物业-张经理</text>
+  <text x="428" y="516" fill="#FFE6E6" font-family="PingFang SC, Heiti SC, sans-serif" font-size="19" font-weight="700">我到 602 门口了，开一下门。</text>
+</svg>

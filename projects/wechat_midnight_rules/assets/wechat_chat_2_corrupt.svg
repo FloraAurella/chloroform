@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <radialGradient id="redGlow" cx="50%" cy="55%" r="52%">
+      <stop offset="0%" stop-color="#8C0D0D" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#050203" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" fill="#060203"/>
+  <rect width="1280" height="720" fill="url(#redGlow)"/>
+
+  <!-- Corrupted Phone Screen -->
+  <rect x="424" y="22" width="432" height="676" rx="34" fill="#1C0E10" stroke="#A61C1C" stroke-width="3.5"/>
+  <rect x="436" y="34" width="408" height="652" rx="26" fill="#120708"/>
+
+  <!-- Status Bar -->
+  <text x="462" y="64" fill="#FF4A4A" font-family="PingFang SC, Heiti SC, sans-serif" font-size="16" font-weight="700">02:17</text>
+  <text x="742" y="63" fill="#FF3B3B" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13" font-weight="700">04%</text>
+
+  <!-- Nav Bar: Group count mutated to (48)!! -->
+  <rect x="436" y="76" width="408" height="48" fill="#210B0D"/>
+  <line x1="436" y1="124" x2="844" y2="124" stroke="#6B1418" stroke-width="1.5"/>
+  <text x="454" y="107" fill="#FF8A8A" font-family="PingFang SC, Heiti SC, sans-serif" font-size="22">‹</text>
+  <text x="640" y="107" text-anchor="middle" fill="#FF3838" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20" font-weight="700">青槐苑三栋业主群 (48)</text>
+
+  <!-- Previous messages dimmed/scratched -->
+  <rect x="502" y="152" width="318" height="58" rx="8" fill="#221415"/>
+  <text x="516" y="176" fill="#8C5A5C" font-family="PingFang SC, Heiti SC, sans-serif" font-size="14">501-李阿姨：刚才发消息的是谁？？</text>
+  <text x="516" y="198" fill="#8C5A5C" font-family="PingFang SC, Heiti SC, sans-serif" font-size="14">"501-李阿姨" 已被移出群聊</text>
+
+  <!-- System Alert Pill -->
+  <rect x="492" y="232" width="296" height="30" rx="15" fill="#3A0C0E" stroke="#B81D1D" stroke-width="1"/>
+  <text x="640" y="252" text-anchor="middle" fill="#FF7373" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13" font-weight="700">"未知成员" 加入了群聊 · 距离你 18 米</text>
+
+  <!-- Sinister Hijacked Message 1 -->
+  <rect x="452" y="292" width="40" height="40" rx="6" fill="#9E0B0F"/>
+  <text x="472" y="319" text-anchor="middle" fill="#FFF0F0" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20" font-weight="700">?</text>
+  <text x="504" y="304" fill="#FF5252" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13" font-weight="700">物业-张经理（@602）</text>
+  <rect x="504" y="312" width="318" height="86" rx="8" fill="#3B0B0D" stroke="#D92424" stroke-width="1.5"/>
+  <text x="518" y="340" fill="#FFE6E6" font-family="PingFang SC, Heiti SC, sans-serif" font-size="17" font-weight="700">别听他们的。</text>
+  <text x="518" y="370" fill="#FF4040" font-family="PingFang SC, Heiti SC, sans-serif" font-size="18" font-weight="700">我就在路灯下，拉开窗帘看看我。</text>
+
+  <!-- Sinister Hijacked Message 2 -->
+  <rect x="452" y="424" width="40" height="40" rx="6" fill="#9E0B0F"/>
+  <text x="472" y="451" text-anchor="middle" fill="#FFF0F0" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20" font-weight="700">?</text>
+  <rect x="504" y="424" width="318" height="62" rx="8" fill="#3B0B0D" stroke="#D92424" stroke-width="1.5"/>
+  <text x="518" y="462" fill="#FF2E2E" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20" font-weight="700">拉 开 窗 帘 。  看 窗 外 。</text>
+
+  <!-- Bottom typing warning -->
+  <text x="640" y="572" text-anchor="middle" fill="#D93636" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">对方正在抬头看着 602 室的窗户……</text>
+
+  <rect x="436" y="628" width="408" height="58" fill="#1F0A0B"/>
+  <rect x="486" y="639" width="276" height="36" rx="6" fill="#2E1113"/>
+</svg>

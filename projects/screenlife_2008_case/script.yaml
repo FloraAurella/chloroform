@@ -1,0 +1,249 @@
+pack: screenlife
+meta:
+  title: "2008年雨夜回溯：一百公里外的火"
+  year: "2008"
+  clock_start: "19:28"
+  seed: 20081210
+
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+
+desktop:
+  os: xp_bliss
+  ai_skin: gemini
+  ai_name: "Gemini"
+  ai_model: "Gemini 3.5 Pro"
+  user_name: "许寻"
+  ai_welcome_chip: "2026 · 离线案卷推演模式"
+  icons:
+    - "我的文档"
+    - "我的电脑"
+    - "回收站"
+    - "Internet Explorer"
+    - "腾讯QQ"
+    - "暴风影音"
+    - "Microsoft Word"
+
+steps:
+  # 1. 全景开场：2008 写实 XP 桌面 × 2026 深邃黑曜石 Gemini Agent 浮窗（图 1 欢迎态）
+  - action: open_window
+    window: ai
+    greeting: "许寻，晚上好！"
+    subtitle: "三天后，我哥会去自首，说那把火是他放的。可起火那会儿，他在一百公里外。"
+    duration: 3.2
+
+  # 2. 镜头推向右下角 QQ 上线弹窗，鼠标移动并点击
+  - action: toast_popup
+    app: qq
+    title: "QQ 提示"
+    sender: "许平"
+    body: "上线了"
+    cursor_click: true
+    clock: "19:30"
+    camera:
+      target: toast
+      focus: center
+      zoom: 2.05
+      pan_sec: 0.65
+    duration: 2.2
+
+  # 3. 打开高精细度 QQ 2008 蓝色聊天窗，收到哥哥留言
+  - action: qq_message
+    contact: "许平(41526087)"
+    signature: "一中化学实验室"
+    sender: "许平"
+    time: "19:30:12"
+    text: "小寻，五百块生活费和家里相机的内存卡放你房东那了。今晚别回老房子。"
+    camera:
+      target: qq
+      focus: center
+      zoom: 1.72
+      pan_sec: 0.65
+    duration: 2.8
+
+  # 4. 陌生催债人发来伪装成回单的文件，传到一半突然取消
+  - action: qq_file_transfer
+    contact: "斌子(563208417)"
+    sender: "斌子"
+    time: "19:31:05"
+    filename: "汇款截图_32000.bmp"
+    size_label: "14.8 MB"
+    progress_start: 0.18
+    progress_end: 0.84
+    status_text: "对方取消了接收文件"
+    status_error: true
+    clock: "19:31"
+    camera:
+      target: qq
+      focus: bottom
+      zoom: 1.82
+      pan_sec: 0.50
+    duration: 3.0
+
+  # 5. 镜头摇回 Gemini 胶囊输入栏：先犹豫打字删掉，再弹出 2008 蓝白分色拼音候选框！
+  - action: user_type
+    target: ai
+    hesitate_delete: "我哥是不是真的去过废化肥厂"
+    text: "昨晚火里烧死的是放高利贷的高强。但我收拾旧大衣，翻出一张省城急诊单。"
+    ime_pinyin: "sheng'che"
+    ime_choices: ["1.省城", "2.省", "3.生", "4.声", "5.胜"]
+    clock: "19:32"
+    camera:
+      target: ai
+      focus: input
+      zoom: 1.92
+      pan_sec: 0.70
+    duration: 3.0
+
+  # 6. Gemini Agent 思考与暗色工具调用卡逐条打绿勾
+  - action: ai_think
+    seconds: 2.4
+    tools:
+      - label: "展开 MOV_0891_片段.avi 频谱与声波图"
+        detail: "分析原视频底噪与环境声学标记"
+        status: done
+      - label: "核对 12月10日 省城急诊时间戳与火情记录"
+        status: done
+    camera:
+      target: ai
+      focus: center
+      zoom: 1.48
+      pan_sec: 0.55
+
+  # 7. 图 2 同款 Gemini Agent 分段式暗灰卡片气泡 + 暗色珊瑚红声波图证据卡！
+  - action: ai_reply
+    text: |
+      机位没动，但声轨里先后录到了火车鸣笛和厂区集合号，间隔正好 3.5 秒。
+
+      按声源传播距离推算，有两条异常线索：
+      ◦ 拍摄位置不在锅炉房内，而在废化肥厂南侧围墙外。
+      ◦ 21:26 急诊收费单上留的签字人，并不是你哥的笔迹。
+
+      要不要我先顺着这张急诊单，把今晚所有线索排进交叉时间线？
+    card:
+      kind: waveform
+      title: "MOV_0891_片段.avi · 原视频自带的声音"
+      markers:
+        - label: "火车鸣笛"
+          at: 0.28
+          span: 0.20
+        - label: "集合号"
+          at: 0.80
+          span: 0.16
+      span_label: "3.5 秒"
+    camera:
+      target: ai
+      focus: top
+      zoom: 1.46
+      pan_sec: 0.50
+    duration: 4.2
+
+  # 8. 主角极简回复（展示自适应紧凑钴蓝小胶囊！）
+  - action: user_type
+    target: ai
+    text: "排。"
+    clock: "19:33"
+    camera:
+      target: ai
+      focus: bottom
+      zoom: 1.85
+      pan_sec: 0.45
+    duration: 1.5
+
+  # 9. 右侧打开高精 IE 6.0 地方社会新闻页面
+  - action: browser_open
+    url: "http://news.jiangcheng.com.cn/society/20081211.htm"
+    page_title: "江城晚报 - 社会新闻 - Microsoft Internet Explorer"
+    site_header: "江城晚报"
+    nav_tabs: ["首页", "要闻", "社会", "体育", "财经", "副刊"]
+    section_title: "社会新闻"
+    headlines:
+      - "城北废化肥厂锅炉房火灾案 警方征集线索"
+      - "男子酒后驾驶摩托车撞上护栏"
+      - "市民拾金不昧，两万元现金当场归还失主"
+      - "冬季取暖须防一氧化碳中毒，市消防发布提醒"
+      - "老旧小区加装路灯，居民夜归不再摸黑"
+    clock: "19:34"
+    camera:
+      target: browser
+      focus: top
+      zoom: 1.62
+      pan_sec: 0.65
+    duration: 2.8
+
+  # 10. Gemini Agent 排布暗色高对比荧光时间线卡片 + 分段追问气泡
+  - action: ai_reply
+    text: |
+      把今晚拿到的东西排进时间线，有一种可能你不会想看。
+
+      你哥不是在替自己顶罪。他是在替当时穿校服跑出厂区的人扛下这把火。
+    card:
+      kind: timeline
+      title: "交叉时间线核对"
+      entries:
+        - time_label: "12月10日 周日"
+          highlight: true
+          critical: false
+          lines:
+            - "18:00 左右 许安穿校服哭着从废化肥厂路口跑出来"
+            - "21:26 哥带许安在省城急诊（单子一直藏着没交）"
+        - time_label: "21:28 锅炉房起火"
+          highlight: true
+          critical: true
+          lines:
+            - "铁门从外头锁死，一百公里外根本来不及赶回"
+    camera:
+      target: ai
+      focus: bottom
+      zoom: 1.82
+      pan_sec: 0.65
+    duration: 4.2
+
+  # 11. 打开 XP 资源管理器检查证据照片
+  - action: explorer_open
+    title: "F:\\证据备份\\1210现场"
+    address: "F:\\证据备份\\1210现场"
+    items:
+      - name: "CORRIDOR_01.JPG"
+        path: "../analog_horror_suite/assets/corridor_peephole.jpg"
+      - name: "PORTRAIT_A.JPG"
+        path: "../analog_horror_suite/assets/subject_normal.jpg"
+      - name: "MOV_0891.AVI"
+        is_video: true
+    clock: "19:36"
+    camera:
+      target: explorer
+      focus: top
+      zoom: 1.62
+      pan_sec: 0.60
+    duration: 2.6
+
+  # 12. 高潮反转：Gemini Agent 沙盒终端弹出深红木马隔离警报！
+  - action: terminal_alert
+    title: "Gemini Agent - 沙盒安全分析结果"
+    command: "gemini-sandbox --analyze 汇款截图_32000.bmp.exe"
+    alert_title: "灰鸽子远控木马 · 已隔离"
+    alert_body: "点开它，他就能悄悄打开你的摄像头、翻遍你的硬盘。他一直在线盯着你。"
+    logs:
+      - "19:36:14  10.0.2.15:1043 -> 221.228.14.9:8000  [PSH, ACK] BLOCKED"
+      - "taskkill /f /im QQ.exe  --> 成功：已强制终止可疑会话"
+    alert_detail: "状态：Gemini 沙盒已拦截外联并隔离进程"
+    clock: "19:36"
+    camera:
+      target: terminal
+      focus: center
+      zoom: 1.68
+      pan_sec: 0.55
+    duration: 3.4
+
+  # 13. 镜头缓缓拉回全桌面全景，收尾留白
+  - action: camera_move
+    camera:
+      target: desktop
+      zoom: 1.0
+      pan_sec: 0.90
+    subtitle: "他不是在躲警察。他是在等我把这张单子翻出来。"
+    clock: "19:37"
+    duration: 2.8

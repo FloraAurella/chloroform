@@ -51,6 +51,9 @@ Available `--retro-fx` presets: `vhs1996`, `warm_cable_tv`, `aged_vcd`, `noir_fi
    - Raster `.png`/`.jpg`/`.webp` (e.g., vintage 1990s local TV folk backgrounds, mascots, flash photos, uncanny swapped variants)
    - Vector `.svg` (TV station logos, folk ornamental borders, chalk sketches, floorplans)
 3. **Author `tape.yaml`** referencing `channel: <builtin-or-custom-id>` and your `assets/*` paths.
+   - **CRITICAL Narration Rule** (see full spec in [NARRATION_GUIDE.md](NARRATION_GUIDE.md)): **NEVER write plot-recap / 营销号解说 narration** (forbidden: *"你放下了手机…话音未落…下一秒屏幕变红…"*). Follow the visuals strictly:
+     - **Omit `narration` completely** on WeChat/chat UIs, silent CCTV feeds, 3D outdoor reveals, and lock-screen shots — let diegetic foley (`noir_rain`, notification pings, `heartbeat`, `footsteps`, `door_knock`) and silence carry the dread! Keep ≥ 50% of scenes narration-free in found-footage / chat / noir horror.
+     - **Only include `narration`** when it is: (1) **in-world TV/radio/ad speech** (`tv_broadcast`, `eas_alert`), (2) **verbatim reading of on-screen rule/warning text** (`rule_slide`, `hijack`), or (3) **a terse ≤ 12-char diegetic voice message/whisper**. Never summarize what the viewer can already see on screen!
 4. **Validate**: `vstruc validate tape.yaml --json`
 5. **Render & Visually Inspect**:
    ```bash
@@ -142,3 +145,38 @@ Agents can import external `.mp4` / `.mov` / `.webm` / `.mkv` / `.avi` / `.gif` 
       label: "现场连线 LIVE"
       audio_gain: 0.35
 ```
+
+## Built-in 3D Modeling & PBR Scene Sandbox (`vstruc sandbox` + `type: scene3d`)
+
+`vstruc` embeds a safe, deterministic 3D modeling & rendering sandbox with automatic dual-backend selection:
+- **Primary backend (`blender`)**: Headless Blender 4.2/5.2 EEVEE (Metal/GPU PBR) with wet asphalt reflections, volumetric fog/lights, animated curtains, articulated figures, and `.glb`/`.gltf` model import — cached via SHA-256 so repeated renders take **0 ms**.
+- **Automatic fallback (`software3d`)**: Built-in zero-dependency pure-Rust 3D perspective renderer activated automatically when Blender is not installed.
+
+```bash
+# Check backend status & list built-in 3D presets + vstruc_3d Python API
+vstruc sandbox status --json
+vstruc sandbox presets --json
+
+# Rapid single-frame PNG preview (~1.5s) for Agent visual QA before full animation render
+vstruc sandbox preview --preset rainy_courtyard --frame 110 -o preview_3d.png
+vstruc sandbox render --preset dark_corridor --duration 5.0 -o corridor.mp4 --json
+
+# Or run a sandboxed custom Python 3D modeling script using `vstruc_3d` PBR helpers
+vstruc sandbox preview my_scene.py --frame 60 -o custom_preview.png
+```
+
+In `tape.yaml`, embed 3D scenes directly with `type: scene3d` (optional `camera_label` automatically composites the live CCTV `REC ●` timecode HUD on top!):
+```yaml
+- id: outdoor_3d_reveal
+  type: scene3d
+  preset: rainy_courtyard     # or `script: assets/my_3d.py` + optional `glb_model: assets/prop.glb`
+  fog_density: 0.024
+  rain_intensity: 0.85
+  curtain_open: true
+  figure_animate: true
+  heading: "02:17 // 602 室卧室窗台"
+  caption: "你轻轻拉开了窗帘一角，望向雨夜中的小区中庭……"
+  narration: "暴雨倾盆，中庭那盏老路灯正在诡异地转为血红色。"
+```
+
+> **Audio Anti-Overlap Guarantee**: `duration_sec` alongside `narration` acts as a minimum floor (`min_sec`) so TTS never truncates or overlaps across cuts; all clip SFX/reverb tails fade smoothly within clip boundaries by default (`allow_tail_bleed: false`), and `vstruc assets --json` reports exact `audio_audit` metrics (`tts_overlaps`, `clamped_clip_events`).

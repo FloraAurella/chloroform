@@ -1,0 +1,45 @@
+pack: analog-horror
+channel: peephole_cam
+meta:
+  title: "402 室门外监控"
+  organization: "UNIT-3 PEEPHOLE IR"
+  year: "2004"
+  tape_id: "DOOR-402"
+  date_label: "2004/11/14"
+  seed: 200411
+
+video:
+  width: 960
+  height: 720
+  fps: 30
+
+scenes:
+  - id: peep_hallway
+    type: cctv_feed
+    camera_label: "UNIT-3 // 402 DOOR PEEPHOLE"
+    date_label: "2004/11/14"
+    start_time: "02:17:04"
+    image: assets/corridor_peephole.jpg
+    corrupt_image: assets/subject_uncanny.jpg
+    corrupt_at: 0.78
+    caption: "……门外站着的人已经三分钟没动了。"
+    duration_sec: 7.2
+    audio:
+      - offset_sec: 1.4
+        gain: 0.76
+        source:
+          kind: synth
+          preset: door_knock
+          duration_sec: 1.5
+      - offset_sec: 4.8
+        gain: 0.70
+        source:
+          kind: synth
+          preset: subsonic_dread
+          duration_sec: 2.2
+      - offset_sec: 5.55
+        gain: 0.78
+        source:
+          kind: synth
+          preset: broadcast_cut
+          duration_sec: 0.3

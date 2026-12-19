@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use vstruc_core::{AudioScoreDocument, AudioSource, BedKind, ResolvedTimeline};
+use vstruc_core::{AudioScoreDocument, AudioSource, BedKind, ResolvedTimeline, SynthPreset};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioInspectReport {
@@ -21,8 +21,39 @@ pub struct AudioInspectReport {
     pub silent: bool,
 }
 
+/// Returns true if a clip-level non-TTS audio source should gently duck while TTS is speaking.
+fn default_duck_under_speech(source: &AudioSource) -> bool {
+    match source {
+        AudioSource::Tts { .. } => false,
+        AudioSource::Music(_) | AudioSource::Tone(_) => true,
+        AudioSource::File { .. } => true,
+        AudioSource::Synth { preset, .. } => matches!(
+            preset,
+            SynthPreset::ClockTick
+                | SynthPreset::WhistleWind
+                | SynthPreset::DistantSiren
+                | SynthPreset::Heartbeat
+                | SynthPreset::RadioTuning
+                | SynthPreset::DialTone
+                | SynthPreset::PhoneRing
+                | SynthPreset::HorrorRiser
+                | SynthPreset::CommercialChime
+                | SynthPreset::NewsStinger
+                | SynthPreset::BellToll
+                | SynthPreset::SubsonicDread
+                | SynthPreset::VcrTracking
+                | SynthPreset::TapeMelt
+        ),
+    }
+}
+
 /// Mixes all beds, timeline BGM tracks (with speech ducking), procedural SFX/tones/music,
 /// and TTS/audio files for a resolved timeline into a master 48kHz stereo 16-bit WAV file.
+///
+/// Guarantees:
+/// - Clip-scoped events (`!allow_tail_bleed`) never bleed across clip boundaries (60ms smooth fade).
+/// - Vocal Bus Exclusivity: two TTS tracks never overlap even on forced `Fixed` clip durations.
+/// - `dead_air` (`mute_beds`) clips strictly silence beds, soundtracks, and prior-clip bleed.
 pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result<()> {
     let sr = resolved.timeline.audio_master.sample_rate;
     let total_audio_frames =
@@ -54,26 +85,48 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
         }
     }
 
-    // 2. Precompute smooth speech-ducking envelope (~0.42x / -7.5dB while TTS is speaking)
+    // 2. Precompute Vocal Bus Exclusivity cut points (sorted TTS start times) + speech ducking envelope
+    let mut tts_starts: Vec<(usize, f32)> = resolved
+        .audio_events
+        .iter()
+        .enumerate()
+        .filter(|(_, rev)| matches!(rev.event.source, AudioSource::Tts { .. }) && rev.resolved_wav.is_some())
+        .map(|(i, rev)| (i, rev.start_sec.max(0.0)))
+        .collect();
+    tts_starts.sort_by(|a, b| a.1.total_cmp(&b.1));
+
+    let mut next_tts_start_for: std::collections::HashMap<usize, f32> = std::collections::HashMap::new();
+    for w in tts_starts.windows(2) {
+        next_tts_start_for.insert(w[0].0, w[1].1);
+    }
+
     let mut speech_duck = vec![1.0f32; total_audio_frames];
     let duck_ramp = ((sr as f32) * 0.14) as usize;
     let duck_floor = 0.42f32;
-    for rev in &resolved.audio_events {
+    for (ev_i, rev) in resolved.audio_events.iter().enumerate() {
         if matches!(rev.event.source, AudioSource::Tts { .. }) && rev.resolved_wav.is_some() {
-            let s = ((rev.start_sec.max(0.0) * sr as f32).round() as usize).min(total_audio_frames);
-            let e = (((rev.start_sec + rev.duration_sec).max(0.0) * sr as f32).round() as usize)
-                .min(total_audio_frames);
-            for v in &mut speech_duck[s..e] {
-                *v = v.min(duck_floor);
+            let mut effective_end = rev.start_sec + rev.duration_sec;
+            if !rev.event.allow_tail_bleed {
+                effective_end = effective_end.min(rev.clip_end_sec);
             }
-            for k in 0..duck_ramp {
-                let ratio = duck_floor + (1.0 - duck_floor) * ((k + 1) as f32 / duck_ramp as f32);
-                if let Some(idx) = s.checked_sub(k + 1) {
-                    speech_duck[idx] = speech_duck[idx].min(ratio);
+            if let Some(&next_start) = next_tts_start_for.get(&ev_i) {
+                effective_end = effective_end.min((next_start - 0.04).max(rev.start_sec));
+            }
+            let s = ((rev.start_sec.max(0.0) * sr as f32).round() as usize).min(total_audio_frames);
+            let e = ((effective_end.max(0.0) * sr as f32).round() as usize).min(total_audio_frames);
+            if e > s {
+                for v in &mut speech_duck[s..e] {
+                    *v = v.min(duck_floor);
                 }
-                let idx = e + k;
-                if idx < total_audio_frames {
-                    speech_duck[idx] = speech_duck[idx].min(ratio);
+                for k in 0..duck_ramp {
+                    let ratio = duck_floor + (1.0 - duck_floor) * ((k + 1) as f32 / duck_ramp as f32);
+                    if let Some(idx) = s.checked_sub(k + 1) {
+                        speech_duck[idx] = speech_duck[idx].min(ratio);
+                    }
+                    let idx = e + k;
+                    if idx < total_audio_frames {
+                        speech_duck[idx] = speech_duck[idx].min(ratio);
+                    }
                 }
             }
         }
@@ -87,7 +140,6 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
             sr,
             resolved.timeline.spec.seed ^ (idx as u64).wrapping_mul(0xABCD_1234),
         );
-        // Melodic music beds gently duck under narration so speech stays crystal clear!
         let melodic = matches!(
             bed.kind,
             BedKind::MusicBoxLullaby | BedKind::RetroTvMuzak | BedKind::DarkAmbientPad
@@ -115,7 +167,6 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
             AudioSource::Tone(spec) => synth_tone(spec, sr, seed),
             AudioSource::Music(score) => {
                 let mut sc = score.clone();
-                // If user didn't set loop_to_sec and repeat == 1 on a timeline track, let it play as specified
                 if sc.loop_to_sec.is_none() && sc.repeat == 0 {
                     sc.loop_to_sec = Some((resolved.total_duration_sec - tr.start_sec).max(0.5));
                 }
@@ -150,7 +201,8 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
         }
     }
 
-    // 5. Discrete clip audio events (TTS, files, procedural SFX, parametric tones, music motifs)
+    // 5. Discrete clip audio events with strict clip-boundary fade, vocal-bus exclusivity & speech ducking
+    let boundary_fade_frames = ((sr as f32) * 0.060).round() as usize; // 60ms smooth cosine fade-out
     for (ev_i, rev) in resolved.audio_events.iter().enumerate() {
         let seed = resolved.timeline.spec.seed ^ (ev_i as u64).wrapping_mul(0x91E1_0DA5);
         let raw_pcm: Vec<f32> = match &rev.event.source {
@@ -171,16 +223,68 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
 
         let pcm = apply_audio_fx_chain(raw_pcm, sr, &rev.event.fx);
         let start_frame = (rev.start_sec.max(0.0) * sr as f32).round() as usize;
-        let ev_frames = pcm.len() / 2;
+        let clip_end_frame = ((rev.clip_end_sec.max(0.0) * sr as f32).round() as usize).min(total_audio_frames);
+        let is_tts = matches!(rev.event.source, AudioSource::Tts { .. });
+        let is_parent_dead_air = resolved
+            .clips
+            .get(rev.clip_index)
+            .map(|c| c.clip.mute_beds)
+            .unwrap_or(false);
+
+        // Determine hard stop boundary to guarantee ZERO bleed / ZERO TTS overlap
+        let mut hard_end_frame = total_audio_frames;
+        if !rev.event.allow_tail_bleed {
+            hard_end_frame = hard_end_frame.min(clip_end_frame);
+        }
+        if is_tts {
+            if let Some(&next_tts_sec) = next_tts_start_for.get(&ev_i) {
+                let guard_frame = ((next_tts_sec - 0.04).max(0.0) * sr as f32).round() as usize;
+                hard_end_frame = hard_end_frame.min(guard_frame);
+            }
+        }
+
+        if start_frame >= hard_end_frame {
+            continue;
+        }
+
+        let max_len = hard_end_frame - start_frame;
+        let raw_frames = pcm.len() / 2;
+        let ev_frames = raw_frames.min(max_len);
+        let was_clamped = raw_frames > max_len;
         let gain = rev.event.gain;
+        let should_duck = rev
+            .event
+            .duck_under_speech
+            .unwrap_or_else(|| default_duck_under_speech(&rev.event.source));
 
         for i in 0..ev_frames {
             let dst = start_frame + i;
-            if dst >= total_audio_frames {
-                break;
+            let mut g = gain;
+
+            // Smooth cosine fade-out if clamped at clip end or vocal-bus guard
+            if was_clamped && ev_frames > 16 {
+                let fade_len = boundary_fade_frames.min(ev_frames / 2).max(16);
+                let rem = ev_frames - i;
+                if rem < fade_len {
+                    let u = rem as f32 / fade_len as f32;
+                    g *= 0.5 - 0.5 * (u * std::f32::consts::PI).cos();
+                }
             }
-            master[dst * 2] += pcm[i * 2] * gain;
-            master[dst * 2 + 1] += pcm[i * 2 + 1] * gain;
+
+            // If an event has `allow_tail_bleed: true` and enters a *later* dead_air clip, silence it!
+            if !is_parent_dead_air && dst >= clip_end_frame {
+                g *= bed_env[dst];
+            }
+
+            // Gentle speech ducking (~-4.5 dB) for clip-level background music & ambient SFX
+            if should_duck {
+                // Map speech_duck [0.42..1.0] -> [0.58..1.0] so foley/music stays present yet non-competing
+                let duck_g = 0.58 + 0.42 * ((speech_duck[dst] - duck_floor) / (1.0 - duck_floor)).clamp(0.0, 1.0);
+                g *= duck_g;
+            }
+
+            master[dst * 2] += pcm[i * 2] * g;
+            master[dst * 2 + 1] += pcm[i * 2 + 1] * g;
         }
     }
 
@@ -357,6 +461,7 @@ mod tests {
                     audio_events: vec![],
                     mute_beds: false,
                     transition_in: None,
+                    camera: None,
                 },
                 Clip {
                     id: "dead".into(),
@@ -366,6 +471,7 @@ mod tests {
                     audio_events: vec![],
                     mute_beds: true,
                     transition_in: None,
+                    camera: None,
                 },
             ],
             global_fx: vec![],
@@ -396,6 +502,74 @@ mod tests {
     }
 
     #[test]
+    fn clip_sfx_and_reverb_do_not_bleed_into_next_clip() {
+        let timeline = Timeline {
+            spec: VideoSpec {
+                fps: 30,
+                ..Default::default()
+            },
+            clips: vec![
+                Clip {
+                    id: "c1".into(),
+                    duration: DurationSpec::Fixed { seconds: 0.5 },
+                    layers: vec![],
+                    clip_fx: vec![],
+                    audio_events: vec![AudioEvent {
+                        offset_sec: 0.0,
+                        gain: 0.85,
+                        source: AudioSource::Synth {
+                            preset: SynthPreset::CalibrationTone,
+                            duration_sec: 3.0, // intentionally longer than 0.5s clip!
+                        },
+                        fx: AudioClipFx {
+                            reverb: 0.55, // adds extra tail too!
+                            ..Default::default()
+                        },
+                        allow_tail_bleed: false,
+                        duck_under_speech: None,
+                    }],
+                    mute_beds: false,
+                    transition_in: None,
+                    camera: None,
+                },
+                Clip {
+                    id: "c2_silent".into(),
+                    duration: DurationSpec::Fixed { seconds: 0.5 },
+                    layers: vec![],
+                    clip_fx: vec![],
+                    audio_events: vec![],
+                    mute_beds: false,
+                    transition_in: None,
+                    camera: None,
+                },
+            ],
+            global_fx: vec![],
+            audio_beds: vec![],
+            audio_tracks: vec![],
+            audio_master: AudioMasterConfig::default(),
+        };
+
+        let resolved = resolve_timeline(timeline, &HashMap::new());
+        let tmp = std::env::temp_dir().join("vstruc_test_no_bleed.wav");
+        mix_timeline_audio(&resolved, &tmp).unwrap();
+        let samples = read_wav_stereo_f32(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+
+        // Clip 1 (0.2s) must be clearly audible
+        let s1 = samples[9_600 * 2..12_000 * 2]
+            .iter()
+            .map(|v| v.abs())
+            .fold(0.0f32, f32::max);
+        // Clip 2 (0.55s..0.95s) must be strictly silent (zero bleed!)
+        let s2 = samples[26_400 * 2..45_600 * 2]
+            .iter()
+            .map(|v| v.abs())
+            .fold(0.0f32, f32::max);
+        assert!(s1 > 0.1, "Expected audible tone in clip 1, got {s1}");
+        assert!(s2 < 0.0005, "Expected zero audio bleed in clip 2, got {s2}");
+    }
+
+    #[test]
     fn standalone_audio_score_mixes_and_inspects_cleanly() {
         let doc = AudioScoreDocument {
             sample_rate: 48_000,
@@ -419,6 +593,8 @@ mod tests {
                         reverb: 0.35,
                         ..Default::default()
                     },
+                    allow_tail_bleed: false,
+                    duck_under_speech: None,
                 },
                 AudioEvent {
                     offset_sec: 0.5,
@@ -439,6 +615,8 @@ mod tests {
                         tail_sec: 0.4,
                     }),
                     fx: AudioClipFx::default(),
+                    allow_tail_bleed: false,
+                    duck_under_speech: None,
                 },
             ],
         };

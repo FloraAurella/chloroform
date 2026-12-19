@@ -1,8 +1,10 @@
 mod audio_cmd;
 mod inspect;
+mod sandbox_cmd;
 
 use anyhow::{bail, Context, Result};
 use audio_cmd::{handle_audio_command, AudioAction};
+use sandbox_cmd::{handle_sandbox_command, SandboxAction};
 use clap::{Parser, Subcommand, ValueEnum};
 use schemars::schema_for;
 use serde::Serialize;
@@ -10,16 +12,20 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use vstruc_audio::{mix_timeline_audio, prepare_timeline_audio};
 use vstruc_core::{
-    resolve_timeline, validate_timeline, AudioBed, AudioScoreDocument, BedKind, Rgba, Timeline,
+    audit_audio_timeline, resolve_timeline, validate_timeline, AudioBed, AudioScoreDocument,
+    AudioTimelineAudit, BedKind, Rgba, Timeline,
 };
 use vstruc_pack_analog::templates::default_template_search_dirs;
 use vstruc_pack_analog::{
-    compile_analog_script_with_search_dirs, discover_all_templates, list_channels,
-    parse_hex_color, resolve_template, save_custom_template, AnalogTapeScript,
-    ChannelTemplate, DisclaimerOverlay, SlideTheme, StationBugOverlay,
-    TemplatePalette, TickerOverlay,
+    compile_analog_script_with_context, discover_all_templates, list_channels, parse_hex_color,
+    resolve_template, save_custom_template, AnalogTapeScript, ChannelTemplate, CompileContext,
+    DisclaimerOverlay, SlideTheme, StationBugOverlay, TemplatePalette, TickerOverlay,
+};
+use vstruc_pack_screenlife::{
+    compile_screenlife_script_with_context, ScreenlifeCompileContext, ScreenlifeScript,
 };
 use vstruc_render::{render_timeline_to_mp4, HwAccelMode, RenderOptions, RenderStats};
+use vstruc_sandbox::Scene3dSpec;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -48,6 +54,11 @@ enum Commands {
     Audio {
         #[command(subcommand)]
         action: AudioAction,
+    },
+    /// Built-in 3D modeling & PBR scene sandbox (Blender EEVEE Metal GPU + automatic Software3d fallback).
+    Sandbox {
+        #[command(subcommand)]
+        action: SandboxAction,
     },
     /// Initialize a starter project directory for any built-in or custom channel template.
     Init {
@@ -139,7 +150,7 @@ enum TemplateAction {
         width: Option<u32>,
         #[arg(long)]
         height: Option<u32>,
-        /// Retro post-process style: vhs1996 | warm_cable_tv | aged_vcd | noir_film | eas_broadcast | cctv_night | dossier_terminal | retro_monitor | clean.
+        /// Retro post-process style: vhs1996 | warm_cable_tv | aged_vcd | noir_film | eas_broadcast | cctv_night | dossier_terminal | retro_monitor | camcorder_nightshot | uncanny_monochrome | midnight_broadcast | film16mm_clinical | peephole_ir | clean.
         #[arg(long)]
         retro_fx: Option<String>,
         /// Frame decoration: none | simple | double_gold | news_bar.
@@ -193,9 +204,11 @@ enum TemplateAction {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 enum SchemaTarget {
     Analog,
+    Screenlife,
     Ir,
     Template,
     AudioScore,
+    Scene3d,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -221,6 +234,7 @@ struct RenderJsonReport {
     total_wall_ms: u128,
     audio_prepare_ms: u128,
     audio_mix_ms: u128,
+    audio_audit: AudioTimelineAudit,
     render: RenderStats,
 }
 
@@ -231,6 +245,7 @@ fn main() -> Result<()> {
         Commands::Channels { json } => cmd_channels(json),
         Commands::Template { action } => cmd_template(action),
         Commands::Audio { action } => handle_audio_command(action),
+        Commands::Sandbox { action } => handle_sandbox_command(action),
         Commands::Init { dir, channel } => cmd_init(&dir, &channel),
         Commands::Schema { target } => cmd_schema(target),
         Commands::Validate { script, json } => cmd_validate(&script, json),
@@ -405,7 +420,7 @@ fn cmd_template(action: TemplateAction) -> Result<()> {
                 tmpl.retro_fx = serde_json::from_value(serde_json::Value::String(normalized))
                     .with_context(|| {
                         format!(
-                            "Invalid --retro-fx '{fx_str}'. Valid: vhs1996, warm_cable_tv, aged_vcd, noir_film, eas_broadcast, cctv_night, dossier_terminal, retro_monitor, clean"
+                            "Invalid --retro-fx '{fx_str}'. Valid: vhs1996, warm_cable_tv, aged_vcd, noir_film, eas_broadcast, cctv_night, dossier_terminal, retro_monitor, camcorder_nightshot, uncanny_monochrome, midnight_broadcast, film16mm_clinical, peephole_ir, clean"
                         )
                     })?;
             }
@@ -533,6 +548,94 @@ fn cmd_template(action: TemplateAction) -> Result<()> {
 }
 
 fn cmd_init(dir: &Path, channel: &str) -> Result<()> {
+    if matches!(channel, "screenlife" | "xp_ai_gemini" | "xp_ai_chatgpt") {
+        std::fs::create_dir_all(dir)?;
+        let (skin, ai_name, model) = if channel == "xp_ai_chatgpt" {
+            ("chat_gpt", "ChatGPT", "GPT-6.3 Astra")
+        } else {
+            ("gemini", "Gemini", "Gemini 3.5 Pro")
+        };
+        let starter = format!(
+            r#"pack: screenlife
+meta:
+  title: "2008年雨夜线索"
+  year: "2008"
+  clock_start: "19:28"
+  seed: 20080808
+
+desktop:
+  os: xp_bliss
+  ai_skin: {skin}
+  ai_name: "{ai_name}"
+  ai_model: "{model}"
+  user_name: "陈默"
+
+steps:
+  - action: open_window
+    window: ai
+    greeting: "陈默，晚上好！"
+    subtitle: "三天后，他会去自首。可起火那会儿，人在一百公里外。"
+    duration: 2.6
+
+  - action: toast_popup
+    app: qq
+    title: "QQ 提示"
+    sender: "老陈"
+    body: "上线了"
+    cursor_click: true
+    clock: "19:30"
+    camera: {{ target: "toast", zoom: 2.05 }}
+    duration: 2.2
+
+  - action: qq_message
+    contact: "老陈(41526087)"
+    signature: "一中化学实验室"
+    sender: "老陈"
+    time: "19:30:12"
+    text: "内存卡放房东那了，别让别人先拿到。"
+    camera: {{ target: "qq", focus: "center", zoom: 1.75 }}
+    duration: 2.8
+
+  - action: user_type
+    target: ai
+    hesitate_delete: "他是不是真去过"
+    text: "帮我查昨晚省城急诊单上的名字。"
+    ime_pinyin: "sheng'che"
+    ime_choices: ["1.省城", "2.省", "3.生", "4.声"]
+    camera: {{ target: "ai", focus: "input", zoom: 1.95 }}
+
+  - action: ai_think
+    seconds: 2.2
+    tools:
+      - label: "展开录音文件频谱与声波图"
+        status: done
+    camera: {{ target: "ai", focus: "bottom", zoom: 1.90 }}
+
+  - action: ai_reply
+    text: |
+      声轨里同时出现了火车鸣笛和集合号，间隔正好 3.5 秒。
+
+      ◦ 火车鸣笛：21:14 经过城东铁路涵洞
+      ◦ 集合号：城北废化肥厂南侧围墙外广播
+
+      要我把今晚所有时间点排成交叉时间线吗？
+    card:
+      kind: waveform
+      title: "MOV_0891.avi · 原视频自带的声音"
+      markers:
+        - {{ label: "火车鸣笛", at: 0.28, span: 0.20 }}
+        - {{ label: "集合号", at: 0.80, span: 0.16 }}
+      span_label: "3.5 秒"
+    camera: {{ target: "ai", focus: "bottom", zoom: 1.95 }}
+    duration: 3.4
+"#
+        );
+        let out = dir.join("script.yaml");
+        std::fs::write(&out, starter)?;
+        println!("Initialized Screenlife ('{channel}') starter project at {}", out.display());
+        return Ok(());
+    }
+
     let dirs = default_template_search_dirs(Some(dir));
     let tmpl = resolve_template(channel, &dirs)?;
     std::fs::create_dir_all(dir)?;
@@ -755,16 +858,18 @@ scenes:
 fn cmd_schema(target: SchemaTarget) -> Result<()> {
     let json = match target {
         SchemaTarget::Analog => serde_json::to_string_pretty(&schema_for!(AnalogTapeScript))?,
+        SchemaTarget::Screenlife => serde_json::to_string_pretty(&schema_for!(ScreenlifeScript))?,
         SchemaTarget::Ir => serde_json::to_string_pretty(&schema_for!(Timeline))?,
         SchemaTarget::Template => serde_json::to_string_pretty(&schema_for!(ChannelTemplate))?,
         SchemaTarget::AudioScore => serde_json::to_string_pretty(&schema_for!(AudioScoreDocument))?,
+        SchemaTarget::Scene3d => serde_json::to_string_pretty(&schema_for!(Scene3dSpec))?,
     };
     println!("{json}");
     Ok(())
 }
 
 fn cmd_validate(script: &Path, json: bool) -> Result<()> {
-    let (timeline, base_dir) = load_timeline(script)?;
+    let (timeline, base_dir) = load_timeline(script, None, false, false)?;
     let report = validate_timeline(&timeline, Some(&base_dir));
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -790,16 +895,18 @@ fn cmd_validate(script: &Path, json: bool) -> Result<()> {
 }
 
 fn cmd_assets(script: &Path, cache_dir: Option<&Path>, json: bool) -> Result<()> {
-    let (timeline, base_dir) = load_timeline(script)?;
+    let (timeline, base_dir) = load_timeline(script, cache_dir, false, false)?;
     let cache = resolve_cache_dir(cache_dir, &base_dir);
     let (probed, report) = prepare_timeline_audio(&timeline, &base_dir, &cache)?;
     let resolved = resolve_timeline(timeline, &probed);
+    let audit = audit_audio_timeline(&resolved);
 
     if json {
         #[derive(Serialize)]
         struct Out<'a> {
             total_frames: u32,
             total_duration_sec: f32,
+            audio_audit: &'a AudioTimelineAudit,
             audio: &'a vstruc_audio::PreparedAudioReport,
         }
         println!(
@@ -807,22 +914,28 @@ fn cmd_assets(script: &Path, cache_dir: Option<&Path>, json: bool) -> Result<()>
             serde_json::to_string_pretty(&Out {
                 total_frames: resolved.total_frames,
                 total_duration_sec: resolved.total_duration_sec,
+                audio_audit: &audit,
                 audio: &report,
             })?
         );
     } else {
         println!(
-            "Prepared {} audio asset(s) in {} | Total duration: {:.2}s ({} frames)",
+            "Prepared {} audio asset(s) in {} | Total duration: {:.2}s ({} frames) | TTS overlaps: {}, clamped clip SFX: {}",
             report.assets.len(),
             report.cache_dir.display(),
             resolved.total_duration_sec,
-            resolved.total_frames
+            resolved.total_frames,
+            audit.tts_overlaps,
+            audit.clamped_clip_events
         );
         for a in &report.assets {
             println!(
                 "  - {}[{}]: {:.2}s via {} (cached={})",
                 a.clip_id, a.event_index, a.duration_sec, a.provider_used, a.cached
             );
+        }
+        for issue in &audit.issues {
+            println!("  [AUDIT] {} ({}): {}", issue.kind, issue.clip_id, issue.detail);
         }
     }
     Ok(())
@@ -842,7 +955,7 @@ fn cmd_render(
     json: bool,
 ) -> Result<()> {
     let t_total = Instant::now();
-    let (mut timeline, base_dir) = load_timeline(script)?;
+    let (mut timeline, base_dir) = load_timeline(script, cache_dir, true, draft)?;
 
     if draft {
         let is_wide = timeline.spec.width * 10 > timeline.spec.height * 15;
@@ -882,6 +995,7 @@ fn cmd_render(
     let audio_prepare_ms = t_audio_prep.elapsed().as_millis();
 
     let resolved = resolve_timeline(timeline, &probed);
+    let audio_audit = audit_audio_timeline(&resolved);
 
     let t_mix = Instant::now();
     let master_wav = cache.join("master_mix.wav");
@@ -904,6 +1018,7 @@ fn cmd_render(
                 total_wall_ms,
                 audio_prepare_ms,
                 audio_mix_ms,
+                audio_audit,
                 render: stats,
             })?
         );
@@ -915,7 +1030,10 @@ fn cmd_render(
         );
         println!("  Encoder  : {}", stats.encoder);
         println!("  AudioPrep: {} ms", audio_prepare_ms);
-        println!("  AudioMix : {} ms", audio_mix_ms);
+        println!(
+            "  AudioMix : {} ms (tts_overlaps={}, clamped_clip_sfx={})",
+            audio_mix_ms, audio_audit.tts_overlaps, audio_audit.clamped_clip_events
+        );
         println!("  Compile  : {} ms", stats.compile_ms);
         println!(
             "  Render+Enc: {} ms ({:.1} fps | {:.1}x realtime)",
@@ -939,7 +1057,12 @@ fn cmd_render(
     Ok(())
 }
 
-fn load_timeline(script_path: &Path) -> Result<(Timeline, PathBuf)> {
+fn load_timeline(
+    script_path: &Path,
+    cache_dir: Option<&Path>,
+    materialize_3d: bool,
+    draft_3d: bool,
+) -> Result<(Timeline, PathBuf)> {
     let raw = std::fs::read_to_string(script_path)
         .with_context(|| format!("Failed reading script {}", script_path.display()))?;
     let base_dir = script_path
@@ -961,13 +1084,32 @@ fn load_timeline(script_path: &Path) -> Result<(Timeline, PathBuf)> {
         serde_json::to_value(yaml_val)?
     };
 
-    if val.get("scenes").is_some() || val.get("pack").is_some() {
+    let pack_name = val.get("pack").and_then(|v| v.as_str()).unwrap_or("");
+    if pack_name == "screenlife" || (val.get("steps").is_some() && val.get("scenes").is_none()) {
+        let sl: ScreenlifeScript =
+            serde_json::from_value(val).context("Failed parsing Screenlife desktop script")?;
+        let cache = resolve_cache_dir(cache_dir, &base_dir);
+        let ctx = ScreenlifeCompileContext {
+            base_dir: base_dir.clone(),
+            cache_dir: cache,
+            materialize_3d,
+            draft_3d,
+        };
+        Ok((compile_screenlife_script_with_context(&sl, &ctx)?, base_dir))
+    } else if val.get("scenes").is_some() || val.get("pack").is_some() {
         let analog: AnalogTapeScript =
             serde_json::from_value(val).context("Failed parsing Analog Horror script")?;
         let search_dirs = default_template_search_dirs(Some(&base_dir));
         let _ = discover_all_templates(&search_dirs);
+        let cache = resolve_cache_dir(cache_dir, &base_dir);
+        let ctx = CompileContext {
+            base_dir: base_dir.clone(),
+            cache_dir: cache,
+            materialize_3d,
+            draft_3d,
+        };
         Ok((
-            compile_analog_script_with_search_dirs(&analog, &search_dirs)?,
+            compile_analog_script_with_context(&analog, &search_dirs, &ctx)?,
             base_dir,
         ))
     } else {

@@ -533,6 +533,296 @@ pub fn synth_preset(
                 out[i * 2 + 1] = r.tanh() * 0.55;
             }
         }
+        SynthPreset::TapeMelt => {
+            // Sickening VHS tape slowdown / pitch-drag melt + oxide flutter + muffled hiss
+            let mut ph1 = 0.0f32;
+            let mut ph2 = 0.0f32;
+            let mut lp = Biquad::lowpass(sr, 1350.0, 0.9);
+            let fade = (0.08 * sr) as usize;
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let p = (t / dur).clamp(0.0, 1.0);
+                let env = edge_envelope(i, frames, fade);
+                // Pitch collapses from normal speed down to 0.24x with warped tape flutter
+                let speed = (1.0 - 0.76 * p.powf(1.35))
+                    * (1.0 + 0.045 * (TAU * (4.5 - 2.6 * p) * t).sin());
+                let f1 = 293.66 * speed;
+                let f2 = 349.23 * speed * 0.992;
+                ph1 += TAU * f1 / sr;
+                ph2 += TAU * f2 / sr;
+                let chord = (ph1.sin() * 0.45 + (ph1 * 2.0).sin() * 0.16 + ph2.sin() * 0.36)
+                    * (1.0 - p * 0.22);
+                let hiss = rng.next_bipolar() * (0.10 + 0.14 * p);
+                let s = (lp.process(chord + hiss) * 0.85 * env).tanh() * 0.72;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s * 0.96;
+            }
+        }
+        SynthPreset::ProjectorClick => {
+            // Crisp mechanical Kodak Carousel 16mm slide advance clack + shutter snap
+            let mut bp = Biquad::bandpass(sr, 1450.0, 2.2);
+            let mut thump_lp = Biquad::lowpass(sr, 260.0, 0.9);
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let n = rng.next_bipolar();
+                // Two-stage mechanical latch (t=0.0s release clack, t=0.068s drop-in snap)
+                let e1 = (-t * 145.0).exp();
+                let e2 = if t > 0.068 {
+                    (-(t - 0.068) * 95.0).exp() * 0.88
+                } else {
+                    0.0
+                };
+                let metal = bp.process(n) * (e1 * 1.4 + e2 * 1.8);
+                let body = thump_lp.process(n) * (e1 * 1.1 + e2 * 1.3)
+                    + (TAU * 175.0 * t).sin() * e1 * 0.35
+                    + if t > 0.068 {
+                        (TAU * 132.0 * (t - 0.068)).sin() * e2 * 0.42
+                    } else {
+                        0.0
+                    };
+                let s = ((metal + body) * 0.78).tanh() * 0.76;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s * 0.94;
+            }
+        }
+        SynthPreset::VcrTracking => {
+            // Rhythmic analog VCR head-tracking buzz + tearing static crackle
+            let mut bp = Biquad::bandpass(sr, 1100.0, 1.3);
+            let fade = (0.04 * sr) as usize;
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let env = edge_envelope(i, frames, fade);
+                let buzz_gate = 0.55 + 0.45 * (TAU * 14.5 * t).sin();
+                let frame_buzz = ((TAU * 59.94 * t).sin() * 0.42
+                    + (TAU * 179.82 * t).sin() * 0.25)
+                    * buzz_gate;
+                let crackle = if rng.next_unit() < 0.035 {
+                    rng.next_bipolar() * 1.25
+                } else {
+                    rng.next_bipolar() * 0.32
+                };
+                let s = ((frame_buzz + bp.process(crackle) * 0.75) * env).tanh() * 0.68;
+                out[i * 2] = s;
+                out[i * 2 + 1] = ((frame_buzz + rng.next_bipolar() * 0.22) * env).tanh() * 0.64;
+            }
+        }
+        SynthPreset::SubsonicDread => {
+            // Physiological 34Hz + 37.5Hz beating infrasonic chest-pressure swell
+            let fade = (0.22 * sr) as usize;
+            let mut lp = Biquad::lowpass(sr, 160.0, 0.8);
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let p = (t / dur).clamp(0.0, 1.0);
+                let env = edge_envelope(i, frames, fade) * (0.45 + 0.55 * p);
+                let beat_l = (TAU * 34.0 * t).sin() * 0.52 + (TAU * 37.5 * t).sin() * 0.44;
+                let beat_r = (TAU * 34.0 * t).sin() * 0.52 + (TAU * 37.9 * t).sin() * 0.44;
+                let rumble = lp.process(rng.next_bipolar()) * 0.38;
+                let l = ((beat_l + rumble) * env).tanh() * 0.76;
+                let r = ((beat_r + rumble) * env).tanh() * 0.76;
+                out[i * 2] = l;
+                out[i * 2 + 1] = r;
+            }
+        }
+        SynthPreset::BroadcastCut => {
+            // Sudden VHF carrier snap + dead-relay thump (ideal right before dead air / hijack)
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let snap = (-t * 210.0).exp() * rng.next_bipolar() * 0.95;
+                let thump = (TAU * 58.0 * t).sin() * (-t * 24.0).exp() * 0.72;
+                let chirp = (TAU * (1800.0 * (-t * 32.0).exp() + 90.0) * t).sin()
+                    * (-t * 28.0).exp()
+                    * 0.38;
+                let s = (snap + thump + chirp).tanh() * 0.78;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::KeyboardTyping => {
+            // Realistic variable-cadence 2008 mechanical/membrane keyboard typing stream
+            let mut key_times: Vec<(f32, f32, bool)> = Vec::new();
+            let mut cursor = 0.02f32;
+            while cursor < dur - 0.03 {
+                let is_space = rng.next_unit() < 0.16;
+                let pitch = 0.86 + rng.next_unit() * 0.30;
+                key_times.push((cursor, pitch, is_space));
+                let pause = if rng.next_unit() < 0.14 {
+                    0.16 + rng.next_unit() * 0.11
+                } else {
+                    0.068 + rng.next_unit() * 0.062
+                };
+                cursor += pause;
+            }
+            if key_times.is_empty() {
+                key_times.push((0.01, 1.0, false));
+            }
+            let mut bp = Biquad::bandpass(sr, 3200.0, 1.8);
+            for &(kt, pitch, is_space) in &key_times {
+                let start = (kt * sr) as usize;
+                let len = (0.045 * sr) as usize;
+                let pan = -0.18 + rng.next_unit() * 0.36;
+                let gl = (1.0 - pan).clamp(0.5, 1.0);
+                let gr = (1.0 + pan).clamp(0.5, 1.0);
+                let amp = if is_space { 0.88 } else { 0.56 + rng.next_unit() * 0.24 };
+                let body_hz = if is_space { 145.0 } else { 220.0 * pitch };
+                for k in 0..len {
+                    let idx = start + k;
+                    if idx >= frames {
+                        break;
+                    }
+                    let lt = k as f32 / sr;
+                    let click = (-lt * 460.0).exp() * bp.process(rng.next_bipolar()) * 1.45;
+                    let thock = (-lt * 135.0).exp() * (TAU * body_hz * lt).sin() * 0.55;
+                    let up = if lt > 0.018 {
+                        let ut = lt - 0.018;
+                        (-ut * 380.0).exp() * rng.next_bipolar() * 0.22
+                    } else {
+                        0.0
+                    };
+                    let s = ((click + thock + up) * amp).clamp(-0.95, 0.95);
+                    out[idx * 2] = (out[idx * 2] + s * gl).clamp(-0.98, 0.98);
+                    out[idx * 2 + 1] = (out[idx * 2 + 1] + s * gr).clamp(-0.98, 0.98);
+                }
+            }
+        }
+        SynthPreset::KeyboardBackspace => {
+            // Rapid crisp repeated backspace key taps (hesitation / erase beat)
+            let mut bp = Biquad::bandpass(sr, 2600.0, 2.0);
+            let mut cursor = 0.015f32;
+            let mut idx_k = 0usize;
+            while cursor < dur - 0.02 || idx_k == 0 {
+                let start = (cursor * sr) as usize;
+                let len = (0.036 * sr) as usize;
+                for k in 0..len {
+                    let idx = start + k;
+                    if idx >= frames {
+                        break;
+                    }
+                    let lt = k as f32 / sr;
+                    let click = (-lt * 420.0).exp() * bp.process(rng.next_bipolar()) * 1.35;
+                    let body = (-lt * 150.0).exp() * (TAU * 175.0 * lt).sin() * 0.48;
+                    let s = ((click + body) * 0.68).clamp(-0.95, 0.95);
+                    out[idx * 2] = (out[idx * 2] + s * 0.92).clamp(-0.98, 0.98);
+                    out[idx * 2 + 1] = (out[idx * 2 + 1] + s).clamp(-0.98, 0.98);
+                }
+                cursor += 0.058 + rng.next_unit() * 0.014;
+                idx_k += 1;
+            }
+        }
+        SynthPreset::MouseClick => {
+            // Crisp tactile optical mouse microswitch press + subtle release click
+            let mut hp = Biquad::highpass(sr, 1800.0, 1.1);
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let n = hp.process(rng.next_bipolar());
+                let down = (-t * 620.0).exp() * (n * 1.3 + (TAU * 2850.0 * t).sin() * 0.45);
+                let up = if t > 0.042 {
+                    let ut = t - 0.042;
+                    (-ut * 580.0).exp() * (n * 0.72 + (TAU * 3400.0 * ut).sin() * 0.28)
+                } else {
+                    0.0
+                };
+                let s = ((down + up) * 0.72).tanh();
+                out[i * 2] = s * 0.92;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::ImMessagePing => {
+            // Classic nostalgic 2008 IM double-chirp notification ("di-di" harmonic ping)
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let p1 = if t < 0.14 {
+                    let env = (1.0 - (-t * 320.0).exp()) * (-t * 28.0).exp();
+                    let f = 1480.0 + 260.0 * (-t * 45.0).exp();
+                    ((TAU * f * t).sin() * 0.72 + (TAU * f * 2.0 * t).sin() * 0.22) * env
+                } else {
+                    0.0
+                };
+                let p2 = if t >= 0.125 && t < 0.34 {
+                    let lt = t - 0.125;
+                    let env = (1.0 - (-lt * 320.0).exp()) * (-lt * 22.0).exp();
+                    let f = 1760.0 + 320.0 * (-lt * 40.0).exp();
+                    ((TAU * f * lt).sin() * 0.75 + (TAU * f * 2.0 * lt).sin() * 0.24) * env
+                } else {
+                    0.0
+                };
+                let s = (p1 + p2) * 0.62;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::ImOnlineCough => {
+            // Subtle nostalgic contact-online double-tap wood/chime alert
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let tap1 = if t < 0.11 {
+                    let env = (1.0 - (-t * 400.0).exp()) * (-t * 44.0).exp();
+                    ((TAU * 620.0 * t).sin() * 0.65 + (TAU * 930.0 * t).sin() * 0.30) * env
+                } else {
+                    0.0
+                };
+                let tap2 = if t >= 0.11 && t < 0.28 {
+                    let lt = t - 0.11;
+                    let env = (1.0 - (-lt * 400.0).exp()) * (-lt * 32.0).exp();
+                    ((TAU * 820.0 * lt).sin() * 0.65 + (TAU * 1230.0 * lt).sin() * 0.28) * env
+                } else {
+                    0.0
+                };
+                let s = (tap1 + tap2) * 0.56;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::XpNotify => {
+            // Warm nostalgic two-note desktop balloon notification chime
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let n1 = if t < 0.32 {
+                    let env = (1.0 - (-t * 220.0).exp()) * (-t * 9.0).exp();
+                    ((TAU * 587.33 * t).sin() * 0.6 + (TAU * 1174.66 * t).sin() * 0.22) * env
+                } else {
+                    0.0
+                };
+                let n2 = if t >= 0.095 {
+                    let lt = t - 0.095;
+                    let env = (1.0 - (-lt * 220.0).exp()) * (-lt * 6.5).exp();
+                    ((TAU * 880.0 * lt).sin() * 0.62 + (TAU * 1760.0 * lt).sin() * 0.18) * env
+                } else {
+                    0.0
+                };
+                let s = (n1 + n2) * 0.48;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::XpError => {
+            // Authoritative retro OS critical-stop / trojan alert low-mid chord thud
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let env = (1.0 - (-t * 360.0).exp()) * (-t * 7.8).exp();
+                let chord = (TAU * 196.0 * t).sin() * 0.45
+                    + (TAU * 233.08 * t).sin() * 0.38
+                    + (TAU * 293.66 * t).sin() * 0.34
+                    + (TAU * 466.16 * t).sin() * 0.18;
+                let punch = (-t * 90.0).exp() * (TAU * 98.0 * t).sin() * 0.45;
+                let s = ((chord * env + punch) * 0.72).tanh() * 0.76;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::AiThinkPulse => {
+            // Subtle airy crystalline completion chime for AI tool-call finish
+            let fade = (0.02 * sr) as usize;
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let env = edge_envelope(i, frames, fade) * (-t * 5.2).exp();
+                let shimmer = (TAU * 783.99 * t).sin() * 0.42
+                    + (TAU * 1174.66 * t).sin() * 0.28
+                    + (TAU * 1567.98 * t).sin() * 0.15;
+                let s = shimmer * env * 0.42;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s * 0.96;
+            }
+        }
     }
 
     out
@@ -908,6 +1198,104 @@ pub fn synth_bed(kind: BedKind, total_frames: usize, sample_rate: u32, seed: u64
                 let s = (phase.sin() * 1.45).tanh() * env * 0.76;
                 out[i * 2] = s;
                 out[i * 2 + 1] = s;
+            }
+        }
+        BedKind::CamcorderMotor => {
+            // Authentic Sony Hi8/MiniDV internal cassette transport motor whirr + head drum hum + faint room air
+            let mut bp_motor = Biquad::bandpass(sr, 245.0, 3.8);
+            let mut lp_air = Biquad::lowpass(sr, 1800.0, 0.707);
+            for i in 0..total_frames {
+                let t = i as f32 / sr;
+                let flutter = 0.88 + 0.12 * (TAU * 6.2 * t).sin();
+                // Head drum spinning at ~30Hz (1800 rpm) + harmonics
+                let drum = (TAU * 30.0 * t).sin() * 0.12
+                    + (TAU * 90.0 * t).sin() * 0.16
+                    + (TAU * 240.0 * t).sin() * 0.11 * flutter;
+                let n = rng.next_bipolar();
+                let mech = bp_motor.process(n) * 0.42 * flutter;
+                let air = lp_air.process(n) * 0.18;
+                let l = (drum + mech + air) * 0.52;
+                let r = (drum * 0.96 + mech * 1.04 + rng.next_bipolar() * 0.05) * 0.52;
+                out[i * 2] = l.clamp(-0.95, 0.95);
+                out[i * 2 + 1] = r.clamp(-0.95, 0.95);
+            }
+        }
+        BedKind::FilmProjectorLoop => {
+            // Rhythmic 18fps 16mm optical projector clatter + optical-track crackle + warm tube hum
+            let mut bp_clack = Biquad::bandpass(sr, 920.0, 2.4);
+            let mut lp_hiss = Biquad::lowpass(sr, 2400.0, 0.707);
+            let period = 1.0 / 18.0;
+            for i in 0..total_frames {
+                let t = i as f32 / sr;
+                let ct = t % period;
+                let shutter = (-ct * 110.0).exp();
+                let n = rng.next_bipolar();
+                let clatter = bp_clack.process(n) * shutter * 0.62;
+                let pop = if rng.next_unit() < 0.00045 {
+                    rng.next_bipolar() * 0.75
+                } else {
+                    0.0
+                };
+                let hum = (TAU * 60.0 * t).sin() * 0.14 + (TAU * 120.0 * t).sin() * 0.08;
+                let hiss = lp_hiss.process(n) * 0.16;
+                let s = (clatter + hiss + hum + pop).tanh() * 0.56;
+                out[i * 2] = s;
+                out[i * 2 + 1] = (s * 0.95 + pop * 0.2).clamp(-0.95, 0.95);
+            }
+        }
+        BedKind::DeadChannelSnow => {
+            // Midnight off-air VHF carrier static snow + 50/60Hz broadcast hum + slow atmospheric RF drift
+            let mut bp_rf = Biquad::bandpass(sr, 2100.0, 0.9);
+            let mut lp_low = Biquad::lowpass(sr, 280.0, 0.8);
+            for i in 0..total_frames {
+                let t = i as f32 / sr;
+                let drift = 0.75 + 0.25 * (TAU * 0.19 * t).sin();
+                let nl = rng.next_bipolar();
+                let nr = rng.next_bipolar();
+                let rf_l = bp_rf.process(nl) * 0.36 * drift;
+                let rf_r = (nr * 0.26 + rf_l * 0.45) * drift;
+                let hum = (TAU * 50.0 * t).sin() * 0.24
+                    + (TAU * 100.0 * t).sin() * 0.11
+                    + lp_low.process(nl) * 0.22;
+                out[i * 2] = ((rf_l + hum) * 0.62).tanh();
+                out[i * 2 + 1] = ((rf_r + hum) * 0.62).tanh();
+            }
+        }
+        BedKind::PcCaseHum => {
+            // Subtle 2008 desktop PC cooling fan airflow + gentle 100Hz PSU/HDD hum
+            let mut lp_fan = Biquad::lowpass(sr, 520.0, 0.707);
+            let mut bp_whir = Biquad::bandpass(sr, 215.0, 3.2);
+            for i in 0..total_frames {
+                let t = i as f32 / sr;
+                let n = rng.next_bipolar();
+                let air = lp_fan.process(n) * 0.38;
+                let fan = bp_whir.process(n) * 0.26;
+                let psu = (TAU * 100.0 * t).sin() * 0.10 + (TAU * 150.0 * t).sin() * 0.05;
+                let s = (air + fan + psu) * 0.55;
+                out[i * 2] = s;
+                out[i * 2 + 1] = (s * 0.96 + rng.next_bipolar() * 0.015).clamp(-0.95, 0.95);
+            }
+        }
+        BedKind::NightSuspensePad => {
+            // Sparse dark investigative tension drone (soft minor-second / fifth glass pad)
+            let mut lp = Biquad::lowpass(sr, 680.0, 0.75);
+            for i in 0..total_frames {
+                let t = i as f32 / sr;
+                let breathe = 0.62 + 0.38 * (TAU * 0.085 * t).sin();
+                let pulse = 0.78 + 0.22 * (TAU * 0.21 * t + 0.8).sin();
+                let sub = (TAU * 55.0 * t).sin() * 0.30;
+                let root = (TAU * 110.0 * t).sin() * 0.24;
+                let fifth = (TAU * 164.81 * t).sin() * 0.16 * pulse;
+                let minor_tension = (TAU * 233.08 * t).sin() * 0.08 * (0.5 + 0.5 * (TAU * 0.05 * t).cos());
+                let air = lp.process(rng.next_bipolar()) * 0.10;
+                let l = ((sub + root + fifth + minor_tension) * breathe + air).tanh() * 0.52;
+                let r = ((sub + (TAU * 110.35 * t).sin() * 0.24 + fifth * 0.92 + minor_tension)
+                    * breathe
+                    + air)
+                    .tanh()
+                    * 0.52;
+                out[i * 2] = l;
+                out[i * 2 + 1] = r;
             }
         }
     }

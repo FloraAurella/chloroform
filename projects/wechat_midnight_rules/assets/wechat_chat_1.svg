@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <radialGradient id="phoneGlow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#1E2B24" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#050608" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" fill="#050608"/>
+  <rect width="1280" height="720" fill="url(#phoneGlow)"/>
+
+  <!-- Smartphone Outer Bezel (centered 16:9 composition) -->
+  <rect x="424" y="22" width="432" height="676" rx="34" fill="#17191C" stroke="#34383F" stroke-width="3"/>
+  <rect x="436" y="34" width="408" height="652" rx="26" fill="#111111"/>
+
+  <!-- Status Bar -->
+  <text x="462" y="64" fill="#E5E5E5" font-family="PingFang SC, Heiti SC, sans-serif" font-size="16" font-weight="600">02:16</text>
+  <rect x="782" y="51" width="26" height="13" rx="3" fill="none" stroke="#888" stroke-width="1.5"/>
+  <rect x="784" y="53" width="6" height="9" rx="1" fill="#E04343"/>
+  <text x="742" y="63" fill="#B8B8B8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">14%</text>
+
+  <!-- WeChat Top Navigation Bar -->
+  <rect x="436" y="76" width="408" height="48" fill="#191919"/>
+  <line x1="436" y1="124" x2="844" y2="124" stroke="#262626" stroke-width="1"/>
+  <text x="454" y="107" fill="#D8D8D8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="22">‹</text>
+  <text x="640" y="107" text-anchor="middle" fill="#EDEDED" font-family="PingFang SC, Heiti SC, sans-serif" font-size="19" font-weight="600">青槐苑三栋业主群 (47)</text>
+  <text x="816" y="106" text-anchor="middle" fill="#D8D8D8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="20">···</text>
+
+  <!-- Timestamp Pill -->
+  <text x="640" y="149" text-anchor="middle" fill="#777777" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">02:14</text>
+
+  <!-- Msg 1: 物业-张经理 -->
+  <rect x="452" y="164" width="38" height="38" rx="6" fill="#2A4D7A"/>
+  <text x="471" y="189" text-anchor="middle" fill="#E8F1FF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15" font-weight="700">物业</text>
+  <text x="502" y="176" fill="#8C8C8C" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">物业-张经理</text>
+  <rect x="502" y="184" width="318" height="74" rx="8" fill="#2B2B2B"/>
+  <text x="516" y="207" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">各位3栋业主紧急通知！今晚 02:15 起</text>
+  <text x="516" y="229" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">小区路灯异常检修，请务必遵守以下</text>
+  <text x="516" y="250" fill="#F2C864" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15" font-weight="600">临时安全守则：</text>
+
+  <!-- Msg 2: Rule 1 & 2 -->
+  <rect x="452" y="274" width="38" height="38" rx="6" fill="#2A4D7A"/>
+  <text x="471" y="299" text-anchor="middle" fill="#E8F1FF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15" font-weight="700">物业</text>
+  <rect x="502" y="274" width="318" height="114" rx="8" fill="#2B2B2B"/>
+  <text x="516" y="299" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">1. 如听到楼下有人喊你的名字，</text>
+  <text x="516" y="321" fill="#FF6B6B" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15" font-weight="700">   千万不要拉开窗帘。</text>
+  <text x="516" y="349" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">2. 窗外路灯若变成暗红色，请立刻</text>
+  <text x="516" y="371" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">   关掉屋内所有灯光并假装睡着。</text>
+
+  <!-- Msg 3: 402-小陈 -->
+  <rect x="452" y="408" width="38" height="38" rx="6" fill="#4E6655"/>
+  <text x="471" y="433" text-anchor="middle" fill="#E4F5E8" font-family="PingFang SC, Heiti SC, sans-serif" font-size="14" font-weight="700">402</text>
+  <text x="502" y="420" fill="#8C8C8C" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">402-小陈</text>
+  <rect x="502" y="428" width="318" height="72" rx="8" fill="#2B2B2B"/>
+  <text x="516" y="452" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">张经理，楼下路灯早就红了！而且有</text>
+  <text x="516" y="474" fill="#EFEFEF" font-family="PingFang SC, Heiti SC, sans-serif" font-size="15">个穿红雨衣的人一直抬头看着我们……</text>
+
+  <!-- System Recall Notice -->
+  <rect x="530" y="520" width="220" height="26" rx="13" fill="#1F1F1F"/>
+  <text x="640" y="538" text-anchor="middle" fill="#8A8A8A" font-family="PingFang SC, Heiti SC, sans-serif" font-size="13">"402-小陈" 撤回了一条消息</text>
+
+  <!-- Bottom Input Bar -->
+  <rect x="436" y="628" width="408" height="58" rx="0" fill="#191919"/>
+  <line x1="436" y1="628" x2="844" y2="628" stroke="#262626" stroke-width="1"/>
+  <rect x="486" y="639" width="276" height="36" rx="6" fill="#262626"/>
+  <circle cx="462" cy="657" r="13" fill="none" stroke="#9A9A9A" stroke-width="1.8"/>
+  <circle cx="786" cy="657" r="13" fill="none" stroke="#9A9A9A" stroke-width="1.8"/>
+  <circle cx="820" cy="657" r="13" fill="none" stroke="#9A9A9A" stroke-width="1.8"/>
+  <text x="820" y="663" text-anchor="middle" fill="#9A9A9A" font-family="sans-serif" font-size="20">+</text>
+</svg>

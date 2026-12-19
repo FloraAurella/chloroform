@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520">
+  <rect width="800" height="520" fill="#070c1c"/>
+  <!-- Fine astronomical grid -->
+  <g stroke="#29406b" stroke-width="1" opacity="0.55">
+    <line x1="0" y1="130" x2="800" y2="130"/>
+    <line x1="0" y1="260" x2="800" y2="260"/>
+    <line x1="0" y1="390" x2="800" y2="390"/>
+    <line x1="200" y1="0" x2="200" y2="520"/>
+    <line x1="400" y1="0" x2="400" y2="520"/>
+    <line x1="600" y1="0" x2="600" y2="520"/>
+  </g>
+  <!-- Orbital rings & crosshair -->
+  <circle cx="400" cy="255" r="185" fill="none" stroke="#6c92c8" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <circle cx="400" cy="255" r="138" fill="none" stroke="#9ebde8" stroke-width="1.2"/>
+  <line x1="175" y1="255" x2="625" y2="255" stroke="#85aad8" stroke-width="1.2" opacity="0.7"/>
+  <line x1="400" y1="45" x2="400" y2="465" stroke="#85aad8" stroke-width="1.2" opacity="0.7"/>
+  <!-- Pale monochrome moon with subtle craters -->
+  <circle cx="400" cy="255" r="102" fill="#d9e4f2" stroke="#eef5ff" stroke-width="2"/>
+  <circle cx="368" cy="222" r="24" fill="#b4c4da" opacity="0.75"/>
+  <circle cx="436" cy="278" r="30" fill="#aabbd2" opacity="0.7"/>
+  <circle cx="378" cy="295" r="15" fill="#9fb0c8" opacity="0.65"/>
+  <circle cx="424" cy="212" r="11" fill="#bccbe0" opacity="0.7"/>
+  <circle cx="342" cy="264" r="9" fill="#9eb0c9" opacity="0.6"/>
+  <!-- Telemetry ticks -->
+  <g fill="#a4c2eb" font-family="monospace" font-size="15">
+    <text x="26" y="34">AZIMUTH 214.8 DEG</text>
+    <text x="26" y="56">ALTITUDE +41.2 DEG</text>
+    <text x="580" y="34">LUNAR PHASE: FULL</text>
+    <text x="580" y="56">SIGNAL: NOMINAL</text>
+    <text x="26" y="492">CH-58 ASTROMETRY FEED // 02:14 UTC</text>
+  </g>
+</svg>
