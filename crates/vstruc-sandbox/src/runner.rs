@@ -229,7 +229,10 @@ fn valid_video(path: &Path, spec: &Scene3dSpec, frames: u32) -> Result<bool> {
     let v = &json["streams"][0];
     Ok(v["width"] == spec.width
         && v["height"] == spec.height
-        && v["nb_read_frames"] == frames.to_string()
+        && v["nb_read_frames"]
+            .as_str()
+            .and_then(|s| s.parse::<u32>().ok())
+            == Some(frames)
         && v["duration"]
             .as_str()
             .and_then(|s| s.parse::<f64>().ok())
