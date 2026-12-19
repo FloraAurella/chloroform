@@ -5,14 +5,18 @@ use anyhow::{bail, Result};
 use crossbeam_channel::bounded;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 use vstruc_core::{EffectConfig, ResolvedTimeline};
 
-thread_local! {
-    static WORKER_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+// One RGBA scratch per active job, plus the producer/encoder batch pool.
+fn buffer_plan(bytes:usize,frames:usize,threads:usize,requested:Option<usize>,budget:usize)->(usize,usize){
+ let slots=(budget/bytes.max(1)).max(2);
+ let limit=requested.unwrap_or(threads*2).clamp(1,32).min(frames.max(1));
+ let depth=if frames>=2 && slots>=3 {2}else{1};
+ let batch=limit.min(frames.max(1)/depth).min(slots/(depth+1));
+ (batch,depth)
 }
 
 #[derive(Debug, Clone)]
@@ -106,12 +110,9 @@ pub fn render_timeline_to_mp4(
     )?;
     let encoder_name = encoder.encoder_name.clone();
 
-    let batch_size = options
-        .batch_size
-        .unwrap_or_else(|| (rayon::current_num_threads() * 2).clamp(8, 32));
-
-    // Bounded channels for zero-allocation steady-state buffer reuse
-    let pool_depth = 3usize;
+    let (batch_size,pool_depth)=buffer_plan(frame_bytes,frame_map.len(),rayon::current_num_threads(),options.batch_size,256<<20);
+    // Keep scratch lifetime scoped to this render, not every Rayon worker ever scheduled.
+    let mut scratch_pool=vec![vec![0u8;frame_bytes];batch_size];
     let (to_encoder_tx, to_encoder_rx) = bounded::<Vec<Vec<u8>>>(pool_depth);
     let (recycle_tx, recycle_rx) = bounded::<Vec<Vec<u8>>>(pool_depth);
 
@@ -154,7 +155,7 @@ pub fn render_timeline_to_mp4(
         batch[..count]
             .par_iter_mut()
             .enumerate()
-            .for_each(|(bi, frame_buf)| {
+            .zip(scratch_pool.par_iter_mut()).for_each(|((bi, frame_buf),scratch)| {
                 let raw_global_frame = (frame_cursor + bi) as u32;
                 let (clip_idx, raw_local_frame) = slice_map[bi];
                 let cc = &bank.clips[clip_idx];
@@ -187,15 +188,10 @@ pub fn render_timeline_to_mp4(
 
                 bank.render_clip_frame(cc, local_frame, global_frame, fps, seed, frame_buf);
 
-                WORKER_SCRATCH.with(|cell| {
-                    let mut scratch = cell.borrow_mut();
-                    if scratch.len() != frame_bytes {
-                        scratch.resize(frame_bytes, 0);
-                    }
                     if !cc.resolved.clip.clip_fx.is_empty() {
                         apply_effects(
                             frame_buf,
-                            &mut scratch,
+                            scratch,
                             width,
                             height,
                             &cc.resolved.clip.clip_fx,
@@ -209,7 +205,7 @@ pub fn render_timeline_to_mp4(
                     if !global_fx.is_empty() {
                         apply_effects(
                             frame_buf,
-                            &mut scratch,
+                            scratch,
                             width,
                             height,
                             global_fx,
@@ -220,7 +216,6 @@ pub fn render_timeline_to_mp4(
                             draft_mode,
                         );
                     }
-                });
             });
 
         // If last partial batch, truncate before sending (pool won't reuse after loop ends)
@@ -257,4 +252,14 @@ pub fn render_timeline_to_mp4(
         effective_fps,
         realtime_multiplier,
     })
+}
+
+#[test]
+fn frame_budget_limits_pool_and_scratch(){
+ for (bytes,frames,threads,budget) in [(1280*720*4,1,12,256<<20),(1920*1080*4,300,32,256<<20),(3840*2160*4,900,64,256<<20),(400,2,4,1)]{
+ let (batch,depth)=buffer_plan(bytes,frames,threads,None,budget);
+ assert!(batch>=1 && depth>=1 && batch*depth<=frames);
+ assert!(bytes*(batch*depth+batch.min(threads))<=budget.max(2*bytes));
+ }
+ assert_eq!(buffer_plan(4,4,2,Some(0),1),(1,1));
 }
