@@ -145,41 +145,20 @@ pub fn render_scene3d_video(
     let key = compute_scene3d_hash(spec, base_dir, &backend_tag)?;
     let cached_mp4 = cache_root.join(format!("{key}.mp4"));
 
-    if cached_mp4.exists() && std::fs::metadata(&cached_mp4).map(|m| m.len() > 1024).unwrap_or(false) {
-        let final_out = if let Some(dst) = explicit_output {
-            if let Some(p) = dst.parent() {
-                if !p.as_os_str().is_empty() {
-                    std::fs::create_dir_all(p)?;
-                }
-            }
-            if dst != cached_mp4 {
-                std::fs::copy(&cached_mp4, dst)?;
-            }
-            dst.to_path_buf()
+    // Keep the lock inode stable: OS releases the lock even after an interrupted render.
+    let lock=std::fs::File::options().create(true).truncate(false).write(true).open(cache_root.join(format!("{key}.lock")))?;
+    fs2::FileExt::lock_exclusive(&lock)?;
+    let cached=valid_video(&cached_mp4,spec,total_frames)?;
+    if !cached {
+        let tmp=tempfile::Builder::new().suffix(".mp4").tempfile_in(&cache_root)?;
+        if let Some(info)=blender_info {
+            run_blender_job(&info.path,spec,base_dir,cache_dir,None,tmp.path())?;
         } else {
-            cached_mp4
-        };
-        let abs_final = std::fs::canonicalize(&final_out).unwrap_or(final_out);
-        return Ok(SandboxRenderReport {
-            output_path: abs_final,
-            backend_used: backend_tag,
-            cached: true,
-            width: spec.width,
-            height: spec.height,
-            fps: spec.fps,
-            frames: total_frames,
-            elapsed_ms: t0.elapsed().as_millis(),
-        });
-    }
-
-    if use_blender {
-        let info = blender_info.expect("blender resolved");
-        run_blender_job(&info.path, spec, base_dir, cache_dir, None, &cached_mp4)?;
-    } else {
-        if spec.script.is_some() {
-            bail!("Custom Python 3D scripts require Blender; install Blender or use a built-in `preset` for software3d fallback.");
+            if spec.script.is_some(){bail!("Custom Python 3D scripts require Blender; install Blender or use a built-in preset.");}
+            render_fallback_mp4(spec,total_frames,tmp.path())?;
         }
-        render_fallback_mp4(spec, total_frames, &cached_mp4)?;
+        if !valid_video(tmp.path(),spec,total_frames)?{bail!("Invalid 3D video from {backend_tag}: {}",tmp.path().display());}
+        tmp.persist(&cached_mp4)?;
     }
 
     let final_out = if let Some(dst) = explicit_output {
@@ -200,13 +179,22 @@ pub fn render_scene3d_video(
     Ok(SandboxRenderReport {
         output_path: abs_final,
         backend_used: backend_tag,
-        cached: false,
+        cached,
         width: spec.width,
         height: spec.height,
         fps: spec.fps,
         frames: total_frames,
         elapsed_ms: t0.elapsed().as_millis(),
     })
+}
+
+fn valid_video(path:&Path,spec:&Scene3dSpec,frames:u32)->Result<bool>{
+ if !path.is_file(){return Ok(false)}
+ let probe=Command::new("ffprobe").args(["-v","error","-select_streams","v:0","-count_frames","-show_entries","stream=width,height,duration,nb_read_frames","-of","json"]).arg(path).output().context("Failed executing ffprobe for 3D cache")?;
+ if !probe.status.success() || !probe.stderr.is_empty(){return Ok(false)}
+ let json:serde_json::Value=serde_json::from_slice(&probe.stdout)?;
+ let v=&json["streams"][0];
+ Ok(v["width"]==spec.width && v["height"]==spec.height && v["nb_read_frames"]==frames.to_string() && v["duration"].as_str().and_then(|s|s.parse::<f64>().ok()).is_some_and(|d|(d*spec.fps as f64-frames as f64).abs()<0.5))
 }
 
 fn resolve_backend(requested: SandboxBackend) -> Result<(bool, Option<BlenderInfo>)> {
@@ -237,11 +225,10 @@ fn run_blender_job(
     preview_frame: Option<u32>,
     output_path: &Path,
 ) -> Result<()> {
-    let work_dir = {
-        let p = cache_dir.join("sandbox").join("work");
-        std::fs::create_dir_all(&p)?;
-        std::fs::canonicalize(&p).unwrap_or(p)
-    };
+    let jobs=cache_dir.join("sandbox/work");
+    std::fs::create_dir_all(&jobs)?;
+    let job=tempfile::tempdir_in(jobs)?;
+    let work_dir=job.path().canonicalize()?;
 
     // Write embedded kitbash library into isolated work dir
     let kitbash_path = work_dir.join("vstruc_3d.py");
@@ -464,4 +451,16 @@ mod tests {
         assert_eq!(report.width, 320);
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
+}
+
+#[test]
+fn corrupt_cache_is_rebuilt_once_under_contention(){
+ let d=tempfile::tempdir().unwrap(); let root=d.path();
+ let spec=Scene3dSpec{preset:Some(Scene3dPreset::RainyCourtyard),backend:SandboxBackend::Software3d,width:160,height:90,fps:8,duration_sec:0.5,..Default::default()};
+ let render=||render_scene3d_video(&spec,root,root,None).unwrap();
+ let initial=render(); assert!(!initial.cached);
+ std::fs::write(&initial.output_path,vec![1;4096]).unwrap();
+ let orphan=initial.output_path.with_extension("interrupted.mp4");std::fs::write(&orphan,b"partial").unwrap();
+ std::thread::scope(|scope|{let other=scope.spawn(render);let current=render();assert_ne!(other.join().unwrap().cached,current.cached);});
+ assert!(render().cached);assert_eq!(std::fs::read(orphan).unwrap(),b"partial");
 }
