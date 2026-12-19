@@ -44,20 +44,15 @@ pub fn ensure_procedural_bliss_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
 #[inline]
 fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
     // 1. Rolling terrain profile heights (normalized screen Y, smaller = higher)
-    let ridge_y = 0.665
-        - 0.045 * ((u - 0.86) * 4.5).cos().max(0.0)
-        - 0.018 * fbm2(u * 6.5 + 1.3, 2.7, 4)
-        + 0.025 * (1.0 - smoothstep(0.65, 1.0, u));
+    let ridge_y =
+        0.665 - 0.045 * ((u - 0.86) * 4.5).cos().max(0.0) - 0.018 * fbm2(u * 6.5 + 1.3, 2.7, 4)
+            + 0.025 * (1.0 - smoothstep(0.65, 1.0, u));
 
-    let back_hill_y = 0.638
-        + 0.048 * (u * 3.1 - 0.4).sin()
-        - 0.020 * ((u - 0.25) * 4.0).cos()
+    let back_hill_y = 0.638 + 0.048 * (u * 3.1 - 0.4).sin() - 0.020 * ((u - 0.25) * 4.0).cos()
         + 0.008 * fbm2(u * 5.0 + 4.1, 1.2, 3);
 
     // Classic iconic sunlit foreground rolling hill sloping from mid-left down toward right valley
-    let front_hill_y = 0.565
-        + 0.125 * smoothstep(0.0, 0.88, u)
-        - 0.032 * (u * 4.2 + 0.5).sin()
+    let front_hill_y = 0.565 + 0.125 * smoothstep(0.0, 0.88, u) - 0.032 * (u * 4.2 + 0.5).sin()
         + 0.005 * fbm2(u * 7.0 + 9.2, 3.4, 3);
 
     let grain = (hash2d(px, py) - 0.5) * 0.010;
@@ -92,7 +87,11 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
 
         // Directional sunlit rim shading (sun high upper-left)
         let d_sun = fbm2((cx - 0.12) * 0.92 + warp_x, (cy - 0.16) * 1.05 + warp_y, 4) * 0.62
-            + fbm2((cx - 0.12) * 2.35 - warp_y * 0.45, (cy - 0.16) * 2.45 + warp_x * 0.45, 3) * 0.26
+            + fbm2(
+                (cx - 0.12) * 2.35 - warp_y * 0.45,
+                (cy - 0.16) * 2.45 + warp_x * 0.45,
+                3,
+            ) * 0.26
             + bank * 0.44
             - 0.64;
         let lit = ((density_raw - d_sun) * 4.2 + 0.64 - v * 0.22).clamp(0.0, 1.0);
@@ -169,7 +168,11 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
 
         // Layered horizontal contour ripples + vertical grass-blade contrast
         gcol = lerp3(gcol, dark_grass, (1.0 - contour_stripes) * 0.22);
-        gcol = lerp3(gcol, bright_grass, (fine_blades - 0.42).clamp(0.0, 1.0) * 0.38);
+        gcol = lerp3(
+            gcol,
+            bright_grass,
+            (fine_blades - 0.42).clamp(0.0, 1.0) * 0.38,
+        );
         gcol = lerp3(
             gcol,
             golden_tip,

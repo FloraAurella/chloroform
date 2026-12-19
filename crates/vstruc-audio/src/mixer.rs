@@ -90,12 +90,15 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
         .audio_events
         .iter()
         .enumerate()
-        .filter(|(_, rev)| matches!(rev.event.source, AudioSource::Tts { .. }) && rev.resolved_wav.is_some())
+        .filter(|(_, rev)| {
+            matches!(rev.event.source, AudioSource::Tts { .. }) && rev.resolved_wav.is_some()
+        })
         .map(|(i, rev)| (i, rev.start_sec.max(0.0)))
         .collect();
     tts_starts.sort_by(|a, b| a.1.total_cmp(&b.1));
 
-    let mut next_tts_start_for: std::collections::HashMap<usize, f32> = std::collections::HashMap::new();
+    let mut next_tts_start_for: std::collections::HashMap<usize, f32> =
+        std::collections::HashMap::new();
     for w in tts_starts.windows(2) {
         next_tts_start_for.insert(w[0].0, w[1].1);
     }
@@ -119,7 +122,8 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
                     *v = v.min(duck_floor);
                 }
                 for k in 0..duck_ramp {
-                    let ratio = duck_floor + (1.0 - duck_floor) * ((k + 1) as f32 / duck_ramp as f32);
+                    let ratio =
+                        duck_floor + (1.0 - duck_floor) * ((k + 1) as f32 / duck_ramp as f32);
                     if let Some(idx) = s.checked_sub(k + 1) {
                         speech_duck[idx] = speech_duck[idx].min(ratio);
                     }
@@ -217,7 +221,8 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
 
         let pcm = apply_audio_fx_chain(raw_pcm, sr, &rev.event.fx);
         let start_frame = (rev.start_sec.max(0.0) * sr as f32).round() as usize;
-        let clip_end_frame = ((rev.clip_end_sec.max(0.0) * sr as f32).round() as usize).min(total_audio_frames);
+        let clip_end_frame =
+            ((rev.clip_end_sec.max(0.0) * sr as f32).round() as usize).min(total_audio_frames);
         let is_tts = matches!(rev.event.source, AudioSource::Tts { .. });
         let is_parent_dead_air = resolved
             .clips
@@ -273,7 +278,8 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
             // Gentle speech ducking (~-4.5 dB) for clip-level background music & ambient SFX
             if should_duck {
                 // Map speech_duck [0.42..1.0] -> [0.58..1.0] so foley/music stays present yet non-competing
-                let duck_g = 0.58 + 0.42 * ((speech_duck[dst] - duck_floor) / (1.0 - duck_floor)).clamp(0.0, 1.0);
+                let duck_g = 0.58
+                    + 0.42 * ((speech_duck[dst] - duck_floor) / (1.0 - duck_floor)).clamp(0.0, 1.0);
                 g *= duck_g;
             }
 
@@ -288,7 +294,11 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
 }
 
 /// Mixes a standalone `AudioScoreDocument` YAML/JSON into a 48kHz stereo WAV file (`vstruc audio compose`).
-pub fn mix_audio_score(doc: &AudioScoreDocument, base_dir: &Path, out_wav: &Path) -> Result<AudioInspectReport> {
+pub fn mix_audio_score(
+    doc: &AudioScoreDocument,
+    base_dir: &Path,
+    out_wav: &Path,
+) -> Result<AudioInspectReport> {
     let sr = doc.sample_rate.max(8_000);
     let mut rendered_events: Vec<(f32, f32, Vec<f32>)> = Vec::with_capacity(doc.events.len());
     let mut auto_duration = 0.0f32;
@@ -374,7 +384,11 @@ pub fn write_wav_stereo_i16(stereo_pcm: &[f32], sample_rate: u32, out_wav: &Path
     let mut writer = WavWriter::create(out_wav, spec)
         .with_context(|| format!("Failed creating WAV {}", out_wav.display()))?;
     for &s in stereo_pcm {
-        let v = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+        let v = if s.is_finite() {
+            s.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
         let q = (v * i16::MAX as f32).round() as i16;
         writer.write_sample(q)?;
     }
@@ -384,8 +398,8 @@ pub fn write_wav_stereo_i16(stereo_pcm: &[f32], sample_rate: u32, out_wav: &Path
 
 /// Inspects a WAV file and reports duration, loudness (RMS/Peak dBFS), and clipping diagnostics.
 pub fn inspect_wav_file(path: &Path) -> Result<AudioInspectReport> {
-    let reader = WavReader::open(path)
-        .with_context(|| format!("Failed opening WAV {}", path.display()))?;
+    let reader =
+        WavReader::open(path).with_context(|| format!("Failed opening WAV {}", path.display()))?;
     let spec = reader.spec();
     let samples = read_wav_stereo_f32(path)?;
     let frames = samples.len() / 2;
@@ -625,58 +639,82 @@ mod tests {
 
 #[test]
 fn relative_track_resamples_and_reports_missing_file() {
- use vstruc_core::*;
- let dir=std::env::temp_dir().join(format!("track-{}",std::process::id()));
- std::fs::create_dir_all(&dir).unwrap();
-        let mut timeline = Timeline {
-            spec: VideoSpec {
-                fps: 30,
-                ..Default::default()
+    use vstruc_core::*;
+    let dir = std::env::temp_dir().join(format!("track-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut timeline = Timeline {
+        spec: VideoSpec {
+            fps: 30,
+            ..Default::default()
+        },
+        clips: vec![
+            Clip {
+                id: "normal".into(),
+                duration: DurationSpec::Fixed { seconds: 0.5 },
+                layers: vec![],
+                clip_fx: vec![],
+                audio_events: vec![],
+                mute_beds: false,
+                transition_in: None,
+                camera: None,
             },
-            clips: vec![
-                Clip {
-                    id: "normal".into(),
-                    duration: DurationSpec::Fixed { seconds: 0.5 },
-                    layers: vec![],
-                    clip_fx: vec![],
-                    audio_events: vec![],
-                    mute_beds: false,
-                    transition_in: None,
-                    camera: None,
-                },
-                Clip {
-                    id: "dead".into(),
-                    duration: DurationSpec::Fixed { seconds: 0.5 },
-                    layers: vec![],
-                    clip_fx: vec![],
-                    audio_events: vec![],
-                    mute_beds: true,
-                    transition_in: None,
-                    camera: None,
-                },
-            ],
-            global_fx: vec![],
-            audio_beds: vec![AudioBed {
-                kind: BedKind::AnalogDrone,
-                gain: 0.5,
-            }],
-            audio_tracks: vec![],
-            audio_master: AudioMasterConfig::default(),
-        };
- timeline.audio_tracks.push(TimelineAudioTrack{id:None,start_sec:0.,gain:1.,duck_under_speech:false,mute_on_dead_air:false,fx:Default::default(),source:AudioSource::File{path:"tone.wav".into(),trim_start_sec:0.,max_duration_sec:None,optional_stream:false}});
- let tone=dir.join("tone.wav");
- let pcm: Vec<_>=(0..44100).flat_map(|i| [0.5*(i as f32*440.*std::f32::consts::TAU/44100.).sin();2]).collect();
- write_wav_stereo_i16(&pcm,44100,&tone).unwrap();
- let (probes,_)=crate::prepare_timeline_audio(&mut timeline,&dir,&dir).unwrap();
- timeline.audio_beds.clear();
- let resolved=resolve_timeline(timeline.clone(),&probes);
- let out=dir.join("mix.wav"); mix_timeline_audio(&resolved,&out).unwrap();
- let pcm=read_wav_stereo_f32(&out).unwrap();
- assert_eq!(pcm.len(),96000);
- let crossings=pcm.windows(3).step_by(2).filter(|w|w[0]<=0. && w[2]>0.).count();
- assert!(crossings.abs_diff(440)<=1,"{crossings}");
- if let AudioSource::File{path,..}=&mut timeline.audio_tracks[0].source{*path="missing.wav".into();}
- let e=crate::prepare_timeline_audio(&mut timeline,&dir,&dir).unwrap_err();
- assert!(e.to_string().contains(&dir.join("missing.wav").display().to_string()));
- std::fs::remove_dir_all(dir).unwrap();
+            Clip {
+                id: "dead".into(),
+                duration: DurationSpec::Fixed { seconds: 0.5 },
+                layers: vec![],
+                clip_fx: vec![],
+                audio_events: vec![],
+                mute_beds: true,
+                transition_in: None,
+                camera: None,
+            },
+        ],
+        global_fx: vec![],
+        audio_beds: vec![AudioBed {
+            kind: BedKind::AnalogDrone,
+            gain: 0.5,
+        }],
+        audio_tracks: vec![],
+        audio_master: AudioMasterConfig::default(),
+    };
+    timeline.audio_tracks.push(TimelineAudioTrack {
+        id: None,
+        start_sec: 0.,
+        gain: 1.,
+        duck_under_speech: false,
+        mute_on_dead_air: false,
+        fx: Default::default(),
+        source: AudioSource::File {
+            path: "tone.wav".into(),
+            trim_start_sec: 0.,
+            max_duration_sec: None,
+            optional_stream: false,
+        },
+    });
+    let tone = dir.join("tone.wav");
+    let pcm: Vec<_> = (0..44100)
+        .flat_map(|i| [0.5 * (i as f32 * 440. * std::f32::consts::TAU / 44100.).sin(); 2])
+        .collect();
+    write_wav_stereo_i16(&pcm, 44100, &tone).unwrap();
+    let (probes, _) = crate::prepare_timeline_audio(&mut timeline, &dir, &dir).unwrap();
+    timeline.audio_beds.clear();
+    let resolved = resolve_timeline(timeline.clone(), &probes);
+    let out = dir.join("mix.wav");
+    mix_timeline_audio(&resolved, &out).unwrap();
+    let pcm = read_wav_stereo_f32(&out).unwrap();
+    assert_eq!(pcm.len(), 96000);
+    let crossings = pcm
+        .windows(3)
+        .step_by(2)
+        .filter(|w| w[0] <= 0. && w[2] > 0.)
+        .count();
+    assert!(crossings.abs_diff(440) <= 1, "{crossings}");
+    if let AudioSource::File { path, .. } = &mut timeline.audio_tracks[0].source {
+        *path = "missing.wav".into();
+    }
+    let e = crate::prepare_timeline_audio(&mut timeline, &dir, &dir).unwrap_err();
+    assert!(e
+        .to_string()
+        .contains(&dir.join("missing.wav").display().to_string()));
+    std::fs::remove_dir_all(dir).unwrap();
 }

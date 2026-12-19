@@ -22,10 +22,21 @@ fn project(p: Vec3, cam: Vec3, pitch: f32, yaw: f32, w: usize, h: usize) -> (f32
     let z2 = y1 * sp + z1 * cp;
     let f = (w as f32 * 0.5) / (62.0f32.to_radians() * 0.5).tan();
     let zs = z2.max(0.05);
-    (w as f32 * 0.5 + (x2 / zs) * f, h as f32 * 0.5 - (y2 / zs) * f, z2)
+    (
+        w as f32 * 0.5 + (x2 / zs) * f,
+        h as f32 * 0.5 - (y2 / zs) * f,
+        z2,
+    )
 }
 
-fn project_quad(pts: [Vec3; 4], cam: Vec3, pitch: f32, yaw: f32, w: usize, h: usize) -> Option<[(f32, f32); 4]> {
+fn project_quad(
+    pts: [Vec3; 4],
+    cam: Vec3,
+    pitch: f32,
+    yaw: f32,
+    w: usize,
+    h: usize,
+) -> Option<[(f32, f32); 4]> {
     let mut out = [(0.0, 0.0); 4];
     for i in 0..4 {
         let (u, v, z) = project(pts[i], cam, pitch, yaw, w, h);
@@ -104,7 +115,13 @@ fn hash_u32(mut x: u32) -> f32 {
     (x & 0x00FF_FFFF) as f32 / 16_777_216.0
 }
 
-fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: &mut [f32], rgb: &mut [u8]) {
+fn render_frame_rgb(
+    spec: &Scene3dSpec,
+    frame_idx: u32,
+    total_frames: u32,
+    img: &mut [f32],
+    rgb: &mut [u8],
+) {
     let w = spec.width as usize;
     let h = spec.height as usize;
     let fps = spec.fps.max(1) as f32;
@@ -117,18 +134,62 @@ fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: 
             let cam = Vec3(0.0, 2.55, 0.0);
             let pitch = 0.14;
             let yaw = 0.02 * (t * 0.8).sin();
-            let flick = if (0.9 < t && t < 1.02) || (2.4 < t && t < 2.55) { 0.35 } else { 1.0 };
+            let flick = if (0.9 < t && t < 1.02) || (2.4 < t && t < 2.55) {
+                0.35
+            } else {
+                1.0
+            };
             for px in img.chunks_exact_mut(3) {
                 px[0] = 10.0;
                 px[1] = 13.0;
                 px[2] = 12.0;
             }
             let surfaces: &[([Vec3; 4], [f32; 3])] = &[
-                ([Vec3(-2.6, 0.0, 1.8), Vec3(2.6, 0.0, 1.8), Vec3(2.6, 0.0, 18.0), Vec3(-2.6, 0.0, 18.0)], [96.0 * flick, 108.0 * flick, 100.0 * flick]),
-                ([Vec3(-2.6, 3.2, 1.8), Vec3(2.6, 3.2, 1.8), Vec3(2.6, 3.2, 18.0), Vec3(-2.6, 3.2, 18.0)], [74.0 * flick, 84.0 * flick, 78.0 * flick]),
-                ([Vec3(-2.6, 0.0, 1.8), Vec3(-2.6, 3.2, 1.8), Vec3(-2.6, 3.2, 18.0), Vec3(-2.6, 0.0, 18.0)], [122.0 * flick, 134.0 * flick, 126.0 * flick]),
-                ([Vec3(2.6, 0.0, 1.8), Vec3(2.6, 3.2, 1.8), Vec3(2.6, 3.2, 18.0), Vec3(2.6, 0.0, 18.0)], [112.0 * flick, 124.0 * flick, 118.0 * flick]),
-                ([Vec3(-1.4, 0.0, 17.8), Vec3(1.4, 0.0, 17.8), Vec3(1.4, 2.6, 17.8), Vec3(-1.4, 2.6, 17.8)], [170.0 * flick, 58.0 * flick, 58.0 * flick]),
+                (
+                    [
+                        Vec3(-2.6, 0.0, 1.8),
+                        Vec3(2.6, 0.0, 1.8),
+                        Vec3(2.6, 0.0, 18.0),
+                        Vec3(-2.6, 0.0, 18.0),
+                    ],
+                    [96.0 * flick, 108.0 * flick, 100.0 * flick],
+                ),
+                (
+                    [
+                        Vec3(-2.6, 3.2, 1.8),
+                        Vec3(2.6, 3.2, 1.8),
+                        Vec3(2.6, 3.2, 18.0),
+                        Vec3(-2.6, 3.2, 18.0),
+                    ],
+                    [74.0 * flick, 84.0 * flick, 78.0 * flick],
+                ),
+                (
+                    [
+                        Vec3(-2.6, 0.0, 1.8),
+                        Vec3(-2.6, 3.2, 1.8),
+                        Vec3(-2.6, 3.2, 18.0),
+                        Vec3(-2.6, 0.0, 18.0),
+                    ],
+                    [122.0 * flick, 134.0 * flick, 126.0 * flick],
+                ),
+                (
+                    [
+                        Vec3(2.6, 0.0, 1.8),
+                        Vec3(2.6, 3.2, 1.8),
+                        Vec3(2.6, 3.2, 18.0),
+                        Vec3(2.6, 0.0, 18.0),
+                    ],
+                    [112.0 * flick, 124.0 * flick, 118.0 * flick],
+                ),
+                (
+                    [
+                        Vec3(-1.4, 0.0, 17.8),
+                        Vec3(1.4, 0.0, 17.8),
+                        Vec3(1.4, 2.6, 17.8),
+                        Vec3(-1.4, 2.6, 17.8),
+                    ],
+                    [170.0 * flick, 58.0 * flick, 58.0 * flick],
+                ),
             ];
             for &(pts, col) in surfaces {
                 if let Some(q) = project_quad(pts, cam, pitch, yaw, w, h) {
@@ -137,17 +198,71 @@ fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: 
             }
             for z_i in (3..18).step_by(2) {
                 let z = z_i as f32;
-                if let Some(q) = project_quad([Vec3(-2.55, 0.01, z), Vec3(2.55, 0.01, z), Vec3(2.55, 0.01, z + 0.14), Vec3(-2.55, 0.01, z + 0.14)], cam, pitch, yaw, w, h) {
-                    fill_quad(img, w, h, q, [52.0 * flick, 58.0 * flick, 54.0 * flick], 0.8);
+                if let Some(q) = project_quad(
+                    [
+                        Vec3(-2.55, 0.01, z),
+                        Vec3(2.55, 0.01, z),
+                        Vec3(2.55, 0.01, z + 0.14),
+                        Vec3(-2.55, 0.01, z + 0.14),
+                    ],
+                    cam,
+                    pitch,
+                    yaw,
+                    w,
+                    h,
+                ) {
+                    fill_quad(
+                        img,
+                        w,
+                        h,
+                        q,
+                        [52.0 * flick, 58.0 * flick, 54.0 * flick],
+                        0.8,
+                    );
                 }
             }
             for &zl in &[6.5f32, 13.0] {
-                if let Some(q) = project_quad([Vec3(-0.75, 3.16, zl - 0.12), Vec3(0.75, 3.16, zl - 0.12), Vec3(0.75, 3.16, zl + 0.12), Vec3(-0.75, 3.16, zl + 0.12)], cam, pitch, yaw, w, h) {
-                    fill_quad(img, w, h, q, [210.0 * flick, 236.0 * flick, 220.0 * flick], 0.95);
+                if let Some(q) = project_quad(
+                    [
+                        Vec3(-0.75, 3.16, zl - 0.12),
+                        Vec3(0.75, 3.16, zl - 0.12),
+                        Vec3(0.75, 3.16, zl + 0.12),
+                        Vec3(-0.75, 3.16, zl + 0.12),
+                    ],
+                    cam,
+                    pitch,
+                    yaw,
+                    w,
+                    h,
+                ) {
+                    fill_quad(
+                        img,
+                        w,
+                        h,
+                        q,
+                        [210.0 * flick, 236.0 * flick, 220.0 * flick],
+                        0.95,
+                    );
                 }
             }
-            let fz = if spec.figure_animate { 16.5 - 11.2 * u.powf(1.15) } else { 12.0 };
-            if let Some(bq) = project_quad([Vec3(-0.42, 0.0, fz), Vec3(0.42, 0.0, fz), Vec3(0.30, 1.66, fz), Vec3(-0.30, 1.66, fz)], cam, pitch, yaw, w, h) {
+            let fz = if spec.figure_animate {
+                16.5 - 11.2 * u.powf(1.15)
+            } else {
+                12.0
+            };
+            if let Some(bq) = project_quad(
+                [
+                    Vec3(-0.42, 0.0, fz),
+                    Vec3(0.42, 0.0, fz),
+                    Vec3(0.30, 1.66, fz),
+                    Vec3(-0.30, 1.66, fz),
+                ],
+                cam,
+                pitch,
+                yaw,
+                w,
+                h,
+            ) {
                 fill_quad(img, w, h, bq, [12.0, 8.0, 9.0], 0.96);
             }
             for (o, &v) in rgb.iter_mut().zip(img.iter()) {
@@ -173,7 +288,19 @@ fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: 
                     img[idx + 2] = b;
                 }
             }
-            if let Some(gq) = project_quad([Vec3(-35.0, 0.0, 4.0), Vec3(35.0, 0.0, 4.0), Vec3(35.0, 0.0, 55.0), Vec3(-35.0, 0.0, 55.0)], cam, pitch, yaw, w, h) {
+            if let Some(gq) = project_quad(
+                [
+                    Vec3(-35.0, 0.0, 4.0),
+                    Vec3(35.0, 0.0, 4.0),
+                    Vec3(35.0, 0.0, 55.0),
+                    Vec3(-35.0, 0.0, 55.0),
+                ],
+                cam,
+                pitch,
+                yaw,
+                w,
+                h,
+            ) {
                 fill_quad(img, w, h, gq, [28.0, 32.0, 40.0], 1.0);
             }
             let blocks: &[(f32, f32, f32, f32, u32)] = &[
@@ -182,16 +309,53 @@ fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: 
                 (10.0, 24.0, 22.0, 24.0, 33),
             ];
             for &(bx0, bx1, by1, bz0, bseed) in blocks {
-                if let Some(fq) = project_quad([Vec3(bx0, 0.0, bz0), Vec3(bx1, 0.0, bz0), Vec3(bx1, by1, bz0), Vec3(bx0, by1, bz0)], cam, pitch, yaw, w, h) {
+                if let Some(fq) = project_quad(
+                    [
+                        Vec3(bx0, 0.0, bz0),
+                        Vec3(bx1, 0.0, bz0),
+                        Vec3(bx1, by1, bz0),
+                        Vec3(bx0, by1, bz0),
+                    ],
+                    cam,
+                    pitch,
+                    yaw,
+                    w,
+                    h,
+                ) {
                     let shade = (78.0 - bz0 * 0.9).max(34.0);
-                    fill_quad(img, w, h, fq, [shade * 0.85, shade * 0.94, shade * 1.12], 1.0);
+                    fill_quad(
+                        img,
+                        w,
+                        h,
+                        fq,
+                        [shade * 0.85, shade * 0.94, shade * 1.12],
+                        1.0,
+                    );
                     for r in 0..6 {
                         for c in 0..4 {
                             let roll = hash_u32(bseed * 1000 + r * 37 + c);
                             let wx0 = bx0 + 0.8 + c as f32 * ((bx1 - bx0 - 1.6) / 4.0);
                             let wy0 = 2.2 + r as f32 * 3.1;
-                            if let Some(wq) = project_quad([Vec3(wx0, wy0, bz0 - 0.05), Vec3(wx0 + 1.15, wy0, bz0 - 0.05), Vec3(wx0 + 1.15, wy0 + 1.55, bz0 - 0.05), Vec3(wx0, wy0 + 1.55, bz0 - 0.05)], cam, pitch, yaw, w, h) {
-                                let wcol = if roll < 0.06 { [235.0, 42.0, 38.0] } else if roll < 0.22 { [205.0, 178.0, 112.0] } else { [16.0, 20.0, 26.0] };
+                            if let Some(wq) = project_quad(
+                                [
+                                    Vec3(wx0, wy0, bz0 - 0.05),
+                                    Vec3(wx0 + 1.15, wy0, bz0 - 0.05),
+                                    Vec3(wx0 + 1.15, wy0 + 1.55, bz0 - 0.05),
+                                    Vec3(wx0, wy0 + 1.55, bz0 - 0.05),
+                                ],
+                                cam,
+                                pitch,
+                                yaw,
+                                w,
+                                h,
+                            ) {
+                                let wcol = if roll < 0.06 {
+                                    [235.0, 42.0, 38.0]
+                                } else if roll < 0.22 {
+                                    [205.0, 178.0, 112.0]
+                                } else {
+                                    [16.0, 20.0, 26.0]
+                                };
                                 fill_quad(img, w, h, wq, wcol, 0.92);
                             }
                         }
@@ -200,9 +364,15 @@ fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: 
             }
 
             let red_shift = ((u - 0.12) / 0.42).clamp(0.0, 1.0);
-            let lr = 255.0 * (spec.lamp_color_start[0] * (1.0 - red_shift) + spec.lamp_color_end[0] * red_shift);
-            let lg = 255.0 * (spec.lamp_color_start[1] * (1.0 - red_shift) + spec.lamp_color_end[1] * red_shift);
-            let lb = 255.0 * (spec.lamp_color_start[2] * (1.0 - red_shift) + spec.lamp_color_end[2] * red_shift);
+            let lr = 255.0
+                * (spec.lamp_color_start[0] * (1.0 - red_shift)
+                    + spec.lamp_color_end[0] * red_shift);
+            let lg = 255.0
+                * (spec.lamp_color_start[1] * (1.0 - red_shift)
+                    + spec.lamp_color_end[1] * red_shift);
+            let lb = 255.0
+                * (spec.lamp_color_start[2] * (1.0 - red_shift)
+                    + spec.lamp_color_end[2] * red_shift);
             let (hu, hv, hz) = project(Vec3(0.8, 6.8, 16.5), cam, pitch, yaw, w, h);
             let (bu, bv, bz) = project(Vec3(0.8, 0.0, 16.5), cam, pitch, yaw, w, h);
             if bz > 1.0 && hz > 1.0 {
@@ -228,10 +398,26 @@ fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: 
                     }
                 }
             }
-            if let Some(cq) = project_quad([Vec3(-0.75, 0.12, 16.0), Vec3(0.10, 0.12, 16.0), Vec3(-0.02, 1.56, 16.0), Vec3(-0.63, 1.56, 16.0)], cam, pitch, yaw, w, h) {
+            if let Some(cq) = project_quad(
+                [
+                    Vec3(-0.75, 0.12, 16.0),
+                    Vec3(0.10, 0.12, 16.0),
+                    Vec3(-0.02, 1.56, 16.0),
+                    Vec3(-0.63, 1.56, 16.0),
+                ],
+                cam,
+                pitch,
+                yaw,
+                w,
+                h,
+            ) {
                 fill_quad(img, w, h, cq, [96.0, 14.0, 16.0], 0.98);
             }
-            let open = if spec.curtain_open { (t / 1.75).clamp(0.0, 1.0).powf(1.25) } else { 1.0 };
+            let open = if spec.curtain_open {
+                (t / 1.75).clamp(0.0, 1.0).powf(1.25)
+            } else {
+                1.0
+            };
             let cw = (w as f32 * (0.48 - 0.37 * open)) as usize;
             for y in 0..h {
                 let row = y * w * 3;
@@ -252,12 +438,23 @@ fn render_frame_rgb(spec: &Scene3dSpec, frame_idx: u32, total_frames: u32, img: 
 }
 
 /// Pure-Rust zero-dependency fallback 3D single-frame PNG preview renderer.
-pub fn render_fallback_preview_png(spec: &Scene3dSpec, frame: u32, total_frames: u32, out_png: &Path) -> Result<()> {
+pub fn render_fallback_preview_png(
+    spec: &Scene3dSpec,
+    frame: u32,
+    total_frames: u32,
+    out_png: &Path,
+) -> Result<()> {
     let w = spec.width as usize;
     let h = spec.height as usize;
     let mut img = vec![0.0f32; w * h * 3];
     let mut rgb = vec![0u8; w * h * 3];
-    render_frame_rgb(spec, frame.min(total_frames.saturating_sub(1)), total_frames, &mut img, &mut rgb);
+    render_frame_rgb(
+        spec,
+        frame.min(total_frames.saturating_sub(1)),
+        total_frames,
+        &mut img,
+        &mut rgb,
+    );
 
     if let Some(parent) = out_png.parent() {
         if !parent.as_os_str().is_empty() {
@@ -268,7 +465,11 @@ pub fn render_fallback_preview_png(spec: &Scene3dSpec, frame: u32, total_frames:
     for y in 0..h {
         for x in 0..w {
             let idx = (y * w + x) * 3;
-            out_img.put_pixel(x as u32, y as u32, Rgb([rgb[idx], rgb[idx + 1], rgb[idx + 2]]));
+            out_img.put_pixel(
+                x as u32,
+                y as u32,
+                Rgb([rgb[idx], rgb[idx + 1], rgb[idx + 2]]),
+            );
         }
     }
     out_img
@@ -320,7 +521,10 @@ pub fn render_fallback_mp4(spec: &Scene3dSpec, total_frames: u32, out_mp4: &Path
         .spawn()
         .context("Failed spawning ffmpeg for software3d fallback encoder")?;
 
-    let mut stdin = child.stdin.take().context("Failed capturing ffmpeg stdin")?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .context("Failed capturing ffmpeg stdin")?;
     let mut img = vec![0.0f32; w * h * 3];
     let mut rgb = vec![0u8; w * h * 3];
 

@@ -612,7 +612,11 @@ pub fn build_waveform_svg(markers: &[WaveformMarker], has_span: bool, dark_mode:
         }
         let x = 14.0 + frac * (w - 28.0);
         let fill = if in_marker {
-            if dark_mode { "#F56556" } else { "#C94B38" }
+            if dark_mode {
+                "#F56556"
+            } else {
+                "#C94B38"
+            }
         } else if dark_mode {
             "#5C6475"
         } else {

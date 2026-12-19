@@ -85,7 +85,10 @@ pub fn compile_analog_script_with_context(
     let mut clips = Vec::with_capacity(script.scenes.len());
     for scene in &script.scenes {
         let mut clip = compile_scene(scene, script, &tmpl, &spec, ctx)?;
-        if !matches!(scene, AnalogScene::VideoCard { .. } | AnalogScene::Scene3d { .. }) {
+        if !matches!(
+            scene,
+            AnalogScene::VideoCard { .. } | AnalogScene::Scene3d { .. }
+        ) {
             let max_sec = match clip.duration {
                 DurationSpec::Fixed { seconds } => Some(seconds),
                 _ => None,
@@ -97,7 +100,8 @@ pub fn compile_analog_script_with_context(
                 max_sec,
             );
         }
-        clip.audio_events.extend(scene.extra_audio().iter().cloned());
+        clip.audio_events
+            .extend(scene.extra_audio().iter().cloned());
         let suppress_overlay = matches!(
             scene,
             AnalogScene::ColorBars { .. }
@@ -280,7 +284,7 @@ fn append_video_overlays(
                         broadcast_filter: ov.audio_broadcast_filter,
                         ..Default::default()
                     },
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -304,7 +308,7 @@ fn append_persistent_tv_overlays(layers: &mut Vec<Layer>, overlays: &EffectiveTv
                 zoom_end: 1.0,
                 visible_start: 0.0,
                 visible_end: 1.0,
-                    clip_rect: None,
+                clip_rect: None,
             });
         }
         if !bug.text.trim().is_empty() {
@@ -594,15 +598,13 @@ fn build_style_fx(style: AnalogStylePreset) -> Vec<EffectConfig> {
                 flicker: 0.035,
             },
         ],
-        AnalogStylePreset::Film16mmClinical => vec![
-            EffectConfig::Film16mm {
-                gate_weave: 2.0,
-                scratches: 0.46,
-                dust: 0.36,
-                sepia_age: 0.52,
-                vignette: 0.48,
-            },
-        ],
+        AnalogStylePreset::Film16mmClinical => vec![EffectConfig::Film16mm {
+            gate_weave: 2.0,
+            scratches: 0.46,
+            dust: 0.36,
+            sepia_age: 0.52,
+            vignette: 0.48,
+        }],
         AnalogStylePreset::PeepholeIr => vec![
             EffectConfig::NightVision {
                 tint: NightVisionTint::InfraredWhite,
@@ -836,9 +838,9 @@ fn compile_scene(
             let mut layers = vec![Layer::ColorBars {
                 rect: NormRect::FULL,
             }];
-            let label = station_id
-                .clone()
-                .unwrap_or_else(|| format!("{}  //  {}", script.meta.organization, script.meta.tape_id));
+            let label = station_id.clone().unwrap_or_else(|| {
+                format!("{}  //  {}", script.meta.organization, script.meta.tape_id)
+            });
             layers.push(Layer::SolidRect {
                 rect: NormRect::new(0.14, 0.41, 0.72, 0.16),
                 color: Rgba::new(8, 8, 12, 225),
@@ -866,7 +868,7 @@ fn compile_scene(
                         duration_sec: *duration_sec,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 }),
                 BarsTone::Eas => audio_events.push(AudioEvent {
@@ -877,7 +879,7 @@ fn compile_scene(
                         duration_sec: *duration_sec,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 }),
                 BarsTone::None => {}
@@ -1004,7 +1006,7 @@ fn compile_scene(
                         zoom_end: 1.07,
                         visible_start: *corrupt_at,
                         visible_end: 1.0,
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                 }
             }
@@ -1049,14 +1051,20 @@ fn compile_scene(
                         zoom_end: 1.09,
                         visible_start: *corrupt_at,
                         visible_end: 1.0,
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                 }
             }
 
             // Classic Local TV Lower-Third Broadcast Banner (news / commercial style)
             if badge.is_some() || headline.is_some() || subline.is_some() {
-                let bar_y = if tmpl.bottom_ticker.is_some() || script.tv_overlay.as_ref().and_then(|o| o.ticker.as_ref()).is_some() {
+                let bar_y = if tmpl.bottom_ticker.is_some()
+                    || script
+                        .tv_overlay
+                        .as_ref()
+                        .and_then(|o| o.ticker.as_ref())
+                        .is_some()
+                {
                     0.72
                 } else {
                     0.76
@@ -1165,7 +1173,7 @@ fn compile_scene(
                     duration_sec: 0.22,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
 
@@ -1178,7 +1186,7 @@ fn compile_scene(
                         duration_sec: 1.2,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -1218,7 +1226,7 @@ fn compile_scene(
                             broadcast_filter: script.voice.broadcast_filter,
                             ..Default::default()
                         },
-                                            allow_tail_bleed: false,
+                        allow_tail_bleed: false,
                         duck_under_speech: None,
                     });
                 }
@@ -1413,7 +1421,7 @@ fn compile_scene(
                     duration_sec: 0.15,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
             if corrupt_row_index.is_some() {
@@ -1431,7 +1439,7 @@ fn compile_scene(
                         duration_sec: 1.1,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -1518,7 +1526,7 @@ fn compile_scene(
                         zoom_end: 1.0,
                         visible_start: 0.0,
                         visible_end: 1.0,
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                 }
                 let hy = if logo.is_some() { 0.43 } else { 0.37 };
@@ -1716,7 +1724,7 @@ fn compile_scene(
                         zoom_end: 1.0,
                         visible_start: 0.0,
                         visible_end: 1.0,
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                 }
 
@@ -1814,7 +1822,7 @@ fn compile_scene(
                         duration_sec: 0.9,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             } else if active_theme != SlideTheme::NoirMinimal {
@@ -1826,7 +1834,7 @@ fn compile_scene(
                         duration_sec: 0.18,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -1903,7 +1911,7 @@ fn compile_scene(
                         zoom_end: ill.zoom_end,
                         visible_start: 0.0,
                         visible_end: swap_at.unwrap_or(1.0),
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                     if let (Some(at), Some(rep)) = (
                         swap_at,
@@ -1921,7 +1929,7 @@ fn compile_scene(
                             zoom_end: 1.12,
                             visible_start: at,
                             visible_end: 1.0,
-                    clip_rect: None,
+                            clip_rect: None,
                         });
                     }
                 }
@@ -1953,7 +1961,11 @@ fn compile_scene(
                 }
                 // Shift top box down slightly if TV station bug is present
                 let header_y = if tmpl.station_bug.is_some()
-                    || script.tv_overlay.as_ref().and_then(|o| o.station_name.as_ref()).is_some()
+                    || script
+                        .tv_overlay
+                        .as_ref()
+                        .and_then(|o| o.station_name.as_ref())
+                        .is_some()
                 {
                     0.125
                 } else {
@@ -1988,7 +2000,11 @@ fn compile_scene(
             }
 
             let top_content_y = if tmpl.station_bug.is_some()
-                || script.tv_overlay.as_ref().and_then(|o| o.station_name.as_ref()).is_some()
+                || script
+                    .tv_overlay
+                    .as_ref()
+                    .and_then(|o| o.station_name.as_ref())
+                    .is_some()
             {
                 0.285
             } else {
@@ -2006,7 +2022,11 @@ fn compile_scene(
                     31.0,
                     Some(NormRect::new(0.09, top_content_y - 0.015, 0.31, 0.52)),
                 ),
-                _ => (NormRect::new(0.10, top_content_y + 0.01, 0.80, 0.48), 35.0, None),
+                _ => (
+                    NormRect::new(0.10, top_content_y + 0.01, 0.80, 0.48),
+                    35.0,
+                    None,
+                ),
             };
 
             if let (Some(ill), Some(ill_rect)) = (illustration, side_ill_rect) {
@@ -2056,7 +2076,7 @@ fn compile_scene(
                         zoom_end: 1.10,
                         visible_start: at,
                         visible_end: 1.0,
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                 }
             }
@@ -2103,9 +2123,9 @@ fn compile_scene(
             });
 
             if active_theme != SlideTheme::RetroWin95 && tmpl.bottom_ticker.is_none() {
-                let footer = footer_note
-                    .clone()
-                    .unwrap_or_else(|| format!("{}  ·  {}", script.meta.tape_id, script.meta.date_label));
+                let footer = footer_note.clone().unwrap_or_else(|| {
+                    format!("{}  ·  {}", script.meta.tape_id, script.meta.date_label)
+                });
                 layers.push(text_box_basic(
                     footer,
                     NormRect::new(0.06, 0.855, 0.88, 0.06),
@@ -2130,7 +2150,7 @@ fn compile_scene(
                         duration_sec: 0.16,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -2143,7 +2163,7 @@ fn compile_scene(
                         duration_sec: 1.2,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -2176,7 +2196,7 @@ fn compile_scene(
                         duration_sec: 0.22,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -2265,7 +2285,7 @@ fn compile_scene(
                 zoom_end: *zoom_end,
                 visible_start: 0.0,
                 visible_end: swap_at.unwrap_or(1.0),
-                    clip_rect: None,
+                clip_rect: None,
             });
             if let Some(c_img) = corrupt_image {
                 layers.push(Layer::Image {
@@ -2335,7 +2355,7 @@ fn compile_scene(
                     reverb: 0.22,
                     ..Default::default()
                 },
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
             if *sub_bass_hit || corrupt_image.is_some() {
@@ -2347,7 +2367,7 @@ fn compile_scene(
                         duration_sec: 1.1,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -2484,7 +2504,7 @@ fn compile_scene(
                         duration_sec: 1.2,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -2606,7 +2626,7 @@ fn compile_scene(
                     duration_sec: 1.0,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
 
@@ -2671,7 +2691,7 @@ fn compile_scene(
                     duration_sec: 0.35,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
 
@@ -2771,7 +2791,7 @@ fn compile_scene(
                         reverb: 0.48,
                         ..Default::default()
                     },
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -2884,7 +2904,7 @@ fn compile_scene(
                     duration_sec: 0.45,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
 
@@ -2929,7 +2949,7 @@ fn compile_scene(
                         duration_sec: 1.0,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
                 audio_events.push(AudioEvent {
@@ -2943,7 +2963,7 @@ fn compile_scene(
                         broadcast_filter: true,
                         ..Default::default()
                     },
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -3021,7 +3041,7 @@ fn compile_scene(
                 zoom_end: *zoom_end,
                 visible_start: 0.0,
                 visible_end: swap_at.unwrap_or(1.0),
-                    clip_rect: None,
+                clip_rect: None,
             });
 
             if let Some(corrupt_path) = corrupt_image {
@@ -3095,7 +3115,7 @@ fn compile_scene(
                     duration_sec: 0.16,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
 
@@ -3108,7 +3128,7 @@ fn compile_scene(
                         duration_sec: 1.2,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -3185,12 +3205,18 @@ fn compile_scene(
                 || script
                     .tv_overlay
                     .as_ref()
-                    .map(|o| !o.hide_overlays && (o.station_name.is_some() || o.disclaimer.is_some()))
+                    .map(|o| {
+                        !o.hide_overlays && (o.station_name.is_some() || o.disclaimer.is_some())
+                    })
                     .unwrap_or(false);
             let head_y = if has_top_overlay { 0.108 } else { 0.055 };
             let vid_rect = rect.unwrap_or_else(|| {
                 if heading.is_some() || caption.is_some() {
-                    let top: f32 = if heading.is_some() { head_y + 0.082 } else { 0.12 };
+                    let top: f32 = if heading.is_some() {
+                        head_y + 0.082
+                    } else {
+                        0.12
+                    };
                     let h = (0.79f32 - top).max(0.40);
                     NormRect::new(0.06, top, 0.88, h)
                 } else {
@@ -3249,7 +3275,12 @@ fn compile_scene(
 
             let mut clip_fx = Vec::new();
             let mut audio_events = Vec::new();
-            append_video_overlays(&mut layers, &mut audio_events, video_overlays, *duration_sec);
+            append_video_overlays(
+                &mut layers,
+                &mut audio_events,
+                video_overlays,
+                *duration_sec,
+            );
 
             if let Some(h) = heading {
                 layers.push(Layer::SolidRect {
@@ -3305,7 +3336,7 @@ fn compile_scene(
                             broadcast_filter: script.voice.broadcast_filter,
                             ..Default::default()
                         },
-                                            allow_tail_bleed: false,
+                        allow_tail_bleed: false,
                         duck_under_speech: None,
                     });
                 }
@@ -3320,7 +3351,7 @@ fn compile_scene(
                         duration_sec: 1.2,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -3393,7 +3424,11 @@ fn compile_scene(
                     ctx.base_dir.join(sp)
                 };
                 if !abs.exists() {
-                    bail!("3D sandbox script not found for scene '{}': {}", id, abs.display());
+                    bail!(
+                        "3D sandbox script not found for scene '{}': {}",
+                        id,
+                        abs.display()
+                    );
                 }
                 let src = std::fs::read_to_string(&abs)?;
                 validate_sandbox_script(&src)?;
@@ -3405,7 +3440,11 @@ fn compile_scene(
                     ctx.base_dir.join(gp)
                 };
                 if !abs.exists() {
-                    bail!("3D GLB/GLTF model not found for scene '{}': {}", id, abs.display());
+                    bail!(
+                        "3D GLB/GLTF model not found for scene '{}': {}",
+                        id,
+                        abs.display()
+                    );
                 }
             }
 
@@ -3424,7 +3463,11 @@ fn compile_scene(
                 .unwrap_or(0.0);
             let render_dur = duration_sec
                 .unwrap_or(5.5)
-                .max(if est_speech > 0.0 { est_speech + 1.0 } else { 0.0 })
+                .max(if est_speech > 0.0 {
+                    est_speech + 1.0
+                } else {
+                    0.0
+                })
                 .clamp(1.5, 22.0);
 
             let has_top_overlay = tmpl.station_bug.is_some()
@@ -3432,7 +3475,9 @@ fn compile_scene(
                 || script
                     .tv_overlay
                     .as_ref()
-                    .map(|o| !o.hide_overlays && (o.station_name.is_some() || o.disclaimer.is_some()))
+                    .map(|o| {
+                        !o.hide_overlays && (o.station_name.is_some() || o.disclaimer.is_some())
+                    })
                     .unwrap_or(false);
             let head_y = if has_top_overlay { 0.108 } else { 0.055 };
             let is_framed = heading.is_some() && camera_label.is_none();
@@ -3461,7 +3506,12 @@ fn compile_scene(
                     height: if ctx.draft_3d {
                         (video_spec.height / 2).max(270)
                     } else {
-                        ((video_spec.height as f32 * (video_spec.width.min(960) as f32 / video_spec.width.max(1) as f32)).round() as u32 / 2 * 2).max(270)
+                        ((video_spec.height as f32
+                            * (video_spec.width.min(960) as f32 / video_spec.width.max(1) as f32))
+                            .round() as u32
+                            / 2
+                            * 2)
+                        .max(270)
                     },
                     // 15 fps matches authentic VHS/CCTV cadence & cuts Blender 3D render time in half!
                     fps: if ctx.draft_3d { 12 } else { 15 },
@@ -3506,7 +3556,12 @@ fn compile_scene(
 
             let mut audio_events = Vec::new();
             let mut clip_fx = Vec::new();
-            append_video_overlays(&mut layers, &mut audio_events, video_overlays, Some(render_dur));
+            append_video_overlays(
+                &mut layers,
+                &mut audio_events,
+                video_overlays,
+                Some(render_dur),
+            );
 
             if let Some(cam_lbl) = camera_label {
                 layers.push(Layer::TimecodeHud {
@@ -3681,7 +3736,7 @@ fn compile_scene(
                                 broadcast_filter: true,
                                 ..Default::default()
                             },
-                                                    allow_tail_bleed: false,
+                            allow_tail_bleed: false,
                             duck_under_speech: None,
                         });
                     }
@@ -3715,7 +3770,7 @@ fn compile_scene(
                         zoom_end: 1.12,
                         visible_start: *corrupt_at,
                         visible_end: 1.0,
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                 }
             } else {
@@ -3785,7 +3840,7 @@ fn compile_scene(
                     duration_sec: 0.18,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
             if entity_appear_at.is_some() || corrupt_image.is_some() || corrupt_video.is_some() {
@@ -3797,7 +3852,7 @@ fn compile_scene(
                         duration_sec: 1.5,
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -3915,7 +3970,7 @@ fn compile_scene(
                         duration_sec: (*frames as f32 / script.video.fps.max(1) as f32).max(0.08),
                     },
                     fx: AudioClipFx::default(),
-                                    allow_tail_bleed: false,
+                    allow_tail_bleed: false,
                     duck_under_speech: None,
                 });
             }
@@ -4042,7 +4097,7 @@ fn compile_scene(
                     duration_sec: 0.45,
                 },
                 fx: AudioClipFx::default(),
-                            allow_tail_bleed: false,
+                allow_tail_bleed: false,
                 duck_under_speech: None,
             }];
 
@@ -4754,7 +4809,7 @@ fn compile_scene(
                         zoom_end: 1.07,
                         visible_start: *corrupt_at,
                         visible_end: 1.0,
-                    clip_rect: None,
+                        clip_rect: None,
                     });
                     clip_fx.push(EffectConfig::GlitchBurst {
                         start: (*corrupt_at - 0.03).max(0.0),
@@ -5153,7 +5208,10 @@ mod tests {
             let tl = compile_analog_script(&script).unwrap();
             assert_eq!(tl.clips.len(), 3);
             assert!(!tl.global_fx.is_empty(), "channel {ch} must have global_fx");
-            assert!(!tl.audio_beds.is_empty(), "channel {ch} must have audio_beds");
+            assert!(
+                !tl.audio_beds.is_empty(),
+                "channel {ch} must have audio_beds"
+            );
         }
     }
 }

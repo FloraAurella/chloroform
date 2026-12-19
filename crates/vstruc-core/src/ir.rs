@@ -1195,8 +1195,13 @@ impl MusicScoreSpec {
             if matches!(
                 ev,
                 NoteEvent::Shorthand(s) if !s.contains('@')
-            ) || matches!(ev, NoteEvent::Detailed { start_beat: None, .. })
-            {
+            ) || matches!(
+                ev,
+                NoteEvent::Detailed {
+                    start_beat: None,
+                    ..
+                }
+            ) {
                 cursor = end;
             }
         }

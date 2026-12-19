@@ -171,12 +171,14 @@ pub fn resolve_timeline(
         for (idx, ev) in clip.audio_events.iter().enumerate() {
             let key = (clip.id.clone(), idx);
             let probed = probed_audio.get(&key);
-            let dur = probed.map(|p| p.duration_sec).unwrap_or_else(|| match &ev.source {
-                AudioSource::Synth { duration_sec, .. } => *duration_sec,
-                AudioSource::Tone(spec) => spec.duration_sec,
-                AudioSource::Music(score) => score.total_duration_sec(),
-                _ => 0.0,
-            });
+            let dur = probed
+                .map(|p| p.duration_sec)
+                .unwrap_or_else(|| match &ev.source {
+                    AudioSource::Synth { duration_sec, .. } => *duration_sec,
+                    AudioSource::Tone(spec) => spec.duration_sec,
+                    AudioSource::Music(score) => score.total_duration_sec(),
+                    _ => 0.0,
+                });
             let ev_offset = match &ev.source {
                 AudioSource::Tts { .. } => ev.offset_sec + pad_before_offset,
                 _ => ev.offset_sec,

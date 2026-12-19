@@ -161,7 +161,11 @@ impl TextCompiler {
         let metrics = Metrics::new(font_size, line_h);
         let mut buffer = Buffer::new(&mut self.font_system, metrics);
         buffer.set_wrap(&mut self.font_system, Wrap::WordOrGlyph);
-        buffer.set_size(&mut self.font_system, Some(box_w.max(16.0)), Some(box_h.max(16.0)));
+        buffer.set_size(
+            &mut self.font_system,
+            Some(box_w.max(16.0)),
+            Some(box_h.max(16.0)),
+        );
 
         let resolved_family = resolve_family(
             font_family,
@@ -236,7 +240,8 @@ impl TextCompiler {
 
             for glyph in run.glyphs.iter() {
                 let char_in_line = byte_to_char_idx(line_str, glyph.start);
-                let global_char_idx = (line_char_base + char_in_line).min(total_chars.saturating_sub(1));
+                let global_char_idx =
+                    (line_char_base + char_in_line).min(total_chars.saturating_sub(1));
 
                 let gx_abs = run_origin_x + glyph.x;
                 let cursor_x = (gx_abs + glyph.w).round() as i32;
@@ -913,9 +918,12 @@ fn resolve_family(
 ) -> Option<String> {
     match requested {
         Some("serif") | Some("cjk-serif") => Some(default_cjk_serif.unwrap_or("serif").to_string()),
-        Some("sans") | Some("sans-serif") | Some("cjk-sans") => {
-            Some(default_cjk_sans.or(default_cjk_serif).unwrap_or("sans-serif").to_string())
-        }
+        Some("sans") | Some("sans-serif") | Some("cjk-sans") => Some(
+            default_cjk_sans
+                .or(default_cjk_serif)
+                .unwrap_or("sans-serif")
+                .to_string(),
+        ),
         Some(other) => Some(other.to_string()),
         None => default_cjk_serif.map(|s| s.to_string()),
     }

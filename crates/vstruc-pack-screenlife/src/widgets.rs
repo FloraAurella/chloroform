@@ -455,7 +455,11 @@ fn emit_xp_taskbar(state: &DesktopState, layers: &mut Vec<Layer>) {
 fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
     let Some(toast) = &state.toast else { return };
     let r = DesktopState::toast_rect();
-    let (sy0, sy1) = if toast.animate_in { (0.065, 0.0) } else { (0.0, 0.0) };
+    let (sy0, sy1) = if toast.animate_in {
+        (0.065, 0.0)
+    } else {
+        (0.0, 0.0)
+    };
     let (hdr_c1, hdr_c2, badge_svg, title_ink) = match toast.app {
         ToastApp::Qq => (
             Rgba::rgb(236, 245, 255),
@@ -1315,7 +1319,12 @@ fn emit_gemini_capsule_composer(
         ));
         layers.push(simple_text(
             &format!("{} ⌄", state.config.ai_model),
-            NormRect::new(comp_rect.x + comp_rect.w - 0.148, row_y + 0.004, 0.108, 0.024),
+            NormRect::new(
+                comp_rect.x + comp_rect.w - 0.148,
+                row_y + 0.004,
+                0.108,
+                0.024,
+            ),
             11.2,
             Rgba::rgb(154, 160, 174),
             TextAlign::Right,
@@ -1325,7 +1334,12 @@ fn emit_gemini_capsule_composer(
         ));
         layers.push(Layer::SvgInline {
             svg: SVG_GEMINI_SEND_BLUE.to_string(),
-            rect: NormRect::new(comp_rect.x + comp_rect.w - 0.032, row_y - 0.003, 0.023, 0.035),
+            rect: NormRect::new(
+                comp_rect.x + comp_rect.w - 0.032,
+                row_y - 0.003,
+                0.023,
+                0.035,
+            ),
             opacity: 1.0,
             clip_rect: None,
             scroll_y_start: 0.0,
@@ -1348,7 +1362,12 @@ fn emit_gemini_capsule_composer(
         ));
         layers.push(simple_text(
             &format!("问问 {}", state.config.ai_name),
-            NormRect::new(comp_rect.x + 0.038, mid_y + 0.003, comp_rect.w * 0.45, 0.028),
+            NormRect::new(
+                comp_rect.x + 0.038,
+                mid_y + 0.003,
+                comp_rect.w * 0.45,
+                0.028,
+            ),
             13.8,
             Rgba::rgb(126, 130, 142),
             TextAlign::Left,
@@ -1358,7 +1377,12 @@ fn emit_gemini_capsule_composer(
         ));
         layers.push(simple_text(
             &format!("{} ⌄", state.config.ai_model),
-            NormRect::new(comp_rect.x + comp_rect.w - 0.146, mid_y + 0.005, 0.106, 0.024),
+            NormRect::new(
+                comp_rect.x + comp_rect.w - 0.146,
+                mid_y + 0.005,
+                0.106,
+                0.024,
+            ),
             11.2,
             Rgba::rgb(158, 162, 174),
             TextAlign::Right,
@@ -1368,7 +1392,12 @@ fn emit_gemini_capsule_composer(
         ));
         layers.push(Layer::SvgInline {
             svg: SVG_GEMINI_MIC.to_string(),
-            rect: NormRect::new(comp_rect.x + comp_rect.w - 0.031, mid_y + 0.001, 0.019, 0.030),
+            rect: NormRect::new(
+                comp_rect.x + comp_rect.w - 0.031,
+                mid_y + 0.001,
+                0.019,
+                0.030,
+            ),
             opacity: 0.90,
             clip_rect: None,
             scroll_y_start: 0.0,
@@ -1513,7 +1542,11 @@ fn emit_gemini_entry(
             let mut ty = y + 0.032;
             for (ti, tool) in tools.iter().enumerate() {
                 let th = if tool.detail.is_some() { 0.060 } else { 0.044 };
-                let vis_s = if *active { (ti as f32 * 0.22).min(0.6) } else { 0.0 };
+                let vis_s = if *active {
+                    (ti as f32 * 0.22).min(0.6)
+                } else {
+                    0.0
+                };
                 let is_alert = tool.status == ToolStatus::Alert;
                 layers.push(Layer::RoundedRect {
                     rect: NormRect::new(x, ty, card_w, th),
@@ -1605,7 +1638,11 @@ fn emit_gemini_entry(
                     ToolStatus::Alert => SVG_ALERT_RED,
                     ToolStatus::Done | ToolStatus::Running => SVG_CHECK_GREEN,
                 };
-                let badge_vis = if *active { (vis_s + 0.35).min(0.88) } else { 0.0 };
+                let badge_vis = if *active {
+                    (vis_s + 0.35).min(0.88)
+                } else {
+                    0.0
+                };
                 layers.push(Layer::SvgInline {
                     svg: badge_svg.to_string(),
                     rect: NormRect::new(x + card_w - 0.024, ty + (th - 0.022) * 0.5, 0.014, 0.022),
@@ -1781,7 +1818,12 @@ fn emit_chatgpt_light_window(
     if state.ai.entries.is_empty() {
         layers.push(Layer::SvgInline {
             svg: SVG_CHATGPT_MARK.to_string(),
-            rect: NormRect::new(content_x + content_w * 0.44, body_top + body_rect.h * 0.28, 0.036, 0.060),
+            rect: NormRect::new(
+                content_x + content_w * 0.44,
+                body_top + body_rect.h * 0.28,
+                0.036,
+                0.060,
+            ),
             opacity: 1.0,
             clip_rect: None,
             scroll_y_start: 0.0,
@@ -1865,11 +1907,14 @@ fn emit_chatgpt_light_window(
                 AiEntry::AssistantReply { segments, card, .. } => {
                     let mut ry = cur_y;
                     if let Some(ev) = card {
-                        let ch = emit_evidence_card(ev, content_x, ry, content_w, false, tc, clip, layers);
+                        let ch = emit_evidence_card(
+                            ev, content_x, ry, content_w, false, tc, clip, layers,
+                        );
                         ry += ch + 0.012;
                     }
                     let joined = segments.join("\n\n");
-                    let (_, th) = measure_norm_bounds(tc, &joined, content_w - 0.012, 14.5, 1.46, false);
+                    let (_, th) =
+                        measure_norm_bounds(tc, &joined, content_w - 0.012, 14.5, 1.46, false);
                     layers.push(scrolled_text(
                         &joined,
                         NormRect::new(content_x, ry, content_w - 0.012, th + 0.012),
@@ -1908,7 +1953,12 @@ fn emit_chatgpt_light_window(
     if let Some(active_ime) = ai_ime {
         layers.push(Layer::TextBox {
             text: active_ime.typed_text.clone(),
-            rect: NormRect::new(comp_rect.x + 0.014, comp_rect.y + 0.014, comp_rect.w - 0.028, 0.068),
+            rect: NormRect::new(
+                comp_rect.x + 0.014,
+                comp_rect.y + 0.014,
+                comp_rect.w - 0.028,
+                0.068,
+            ),
             font_size: 14.5,
             line_height: 1.4,
             color: ink,
@@ -1916,7 +1966,11 @@ fn emit_chatgpt_light_window(
             bold: false,
             align: TextAlign::Left,
             typewriter: if active_ime.animate_typewriter {
-                Some(TypewriterSpec { start: 0.06, end: 0.82, show_cursor: true })
+                Some(TypewriterSpec {
+                    start: 0.06,
+                    end: 0.82,
+                    show_cursor: true,
+                })
             } else {
                 None
             },
@@ -1936,7 +1990,12 @@ fn emit_chatgpt_light_window(
     } else {
         layers.push(simple_text(
             "询问任何问题",
-            NormRect::new(comp_rect.x + 0.014, comp_rect.y + 0.016, comp_rect.w - 0.028, 0.032),
+            NormRect::new(
+                comp_rect.x + 0.014,
+                comp_rect.y + 0.016,
+                comp_rect.w - 0.028,
+                0.032,
+            ),
             14.0,
             Rgba::rgb(156, 160, 168),
             TextAlign::Left,
@@ -1947,7 +2006,12 @@ fn emit_chatgpt_light_window(
     }
     layers.push(Layer::SvgInline {
         svg: SVG_SEND_ARROW_DARK.to_string(),
-        rect: NormRect::new(comp_rect.x + comp_rect.w - 0.032, comp_rect.y + comp_rect.h - 0.042, 0.023, 0.035),
+        rect: NormRect::new(
+            comp_rect.x + comp_rect.w - 0.032,
+            comp_rect.y + comp_rect.h - 0.042,
+            0.023,
+            0.035,
+        ),
         opacity: if ai_ime.is_some() { 1.0 } else { 0.45 },
         clip_rect: None,
         scroll_y_start: 0.0,
@@ -2065,8 +2129,7 @@ fn emit_evidence_card(
                 0.0,
             ));
             for m in markers {
-                let lx = (x + 0.012 + m.at * (w - 0.024) - 0.055)
-                    .clamp(x + 0.008, x + w - 0.118);
+                let lx = (x + 0.012 + m.at * (w - 0.024) - 0.055).clamp(x + 0.008, x + w - 0.118);
                 layers.push(scrolled_text(
                     &m.label,
                     NormRect::new(lx, y + 0.042, 0.110, 0.026),
@@ -2761,7 +2824,12 @@ fn emit_qq_window(
         visible_end: 1.0,
     });
     emit_classic_scrollbar(
-        NormRect::new(log_rect.x + log_rect.w - 0.013, log_rect.y + 0.001, 0.012, log_rect.h - 0.002),
+        NormRect::new(
+            log_rect.x + log_rect.w - 0.013,
+            log_rect.y + 0.001,
+            0.012,
+            log_rect.h - 0.002,
+        ),
         0.58,
         layers,
     );
@@ -2780,7 +2848,11 @@ fn emit_qq_window(
                 0.029 + bh + nh + 0.014
             }
             QqEntry::FileTransfer { status_text, .. } => {
-                if status_text.is_some() { 0.148 } else { 0.122 }
+                if status_text.is_some() {
+                    0.148
+                } else {
+                    0.122
+                }
             }
         };
         heights.push(h);
@@ -2915,7 +2987,12 @@ fn emit_qq_window(
                         0.0,
                     ));
                     layers.push(Layer::ProgressBar {
-                        rect: NormRect::new(log_rect.x + 0.070, card_y + 0.048, text_w - 0.110, 0.016),
+                        rect: NormRect::new(
+                            log_rect.x + 0.070,
+                            card_y + 0.048,
+                            text_w - 0.110,
+                            0.016,
+                        ),
                         track_color: Rgba::rgb(226, 232, 240),
                         fill_color: if *status_error {
                             Rgba::rgb(164, 172, 182)
@@ -2924,7 +3001,11 @@ fn emit_qq_window(
                         },
                         border_color: Some(Rgba::rgb(144, 162, 184)),
                         radius_px: 3.0,
-                        progress_start: if *animate { *progress_start } else { *progress_end },
+                        progress_start: if *animate {
+                            *progress_start
+                        } else {
+                            *progress_end
+                        },
                         progress_end: *progress_end,
                         clip_rect: clip,
                         scroll_y_start: 0.0,
@@ -2935,7 +3016,12 @@ fn emit_qq_window(
                     if let Some(st) = status_text {
                         layers.push(Layer::TextBox {
                             text: st.clone(),
-                            rect: NormRect::new(log_rect.x + 0.070, card_y + 0.072, text_w - 0.098, 0.026),
+                            rect: NormRect::new(
+                                log_rect.x + 0.070,
+                                card_y + 0.072,
+                                text_w - 0.098,
+                                0.026,
+                            ),
                             font_size: 12.8,
                             line_height: 1.3,
                             color: if *status_error {
@@ -2979,14 +3065,9 @@ fn emit_qq_window(
         None,
         Some("serif"),
     ));
-    for (idx, svg) in [
-        SVG_QQ_SMILEY,
-        SVG_QQ_SCISSORS,
-        SVG_QQ_IMAGE,
-        SVG_QQ_NUDGE,
-    ]
-    .iter()
-    .enumerate()
+    for (idx, svg) in [SVG_QQ_SMILEY, SVG_QQ_SCISSORS, SVG_QQ_IMAGE, SVG_QQ_NUDGE]
+        .iter()
+        .enumerate()
     {
         let ix = r.x + 0.038 + idx as f32 * 0.025;
         layers.push(Layer::SvgInline {
@@ -3033,7 +3114,12 @@ fn emit_qq_window(
     if let Some(active_ime) = ime.filter(|i| i.target == "qq") {
         layers.push(Layer::TextBox {
             text: active_ime.typed_text.clone(),
-            rect: NormRect::new(in_rect.x + 0.012, in_rect.y + 0.012, in_rect.w - 0.024, in_rect.h - 0.020),
+            rect: NormRect::new(
+                in_rect.x + 0.012,
+                in_rect.y + 0.012,
+                in_rect.w - 0.024,
+                in_rect.h - 0.020,
+            ),
             font_size: 14.8,
             line_height: 1.4,
             color: Rgba::rgb(20, 22, 26),
@@ -3041,7 +3127,11 @@ fn emit_qq_window(
             bold: false,
             align: TextAlign::Left,
             typewriter: if active_ime.animate_typewriter {
-                Some(TypewriterSpec { start: 0.06, end: 0.82, show_cursor: true })
+                Some(TypewriterSpec {
+                    start: 0.06,
+                    end: 0.82,
+                    show_cursor: true,
+                })
             } else {
                 None
             },
@@ -3112,7 +3202,13 @@ fn emit_qq_window(
 
 fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     let r = state.explorer.rect;
-    emit_xp_chrome(r, &state.explorer.title, SVG_ICON_FOLDER, Rgba::rgb(238, 236, 228), layers);
+    emit_xp_chrome(
+        r,
+        &state.explorer.title,
+        SVG_ICON_FOLDER,
+        Rgba::rgb(238, 236, 228),
+        layers,
+    );
 
     // Classic menu bar
     layers.push(simple_text(
@@ -3230,7 +3326,12 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
         visible_end: 1.0,
     });
     emit_classic_scrollbar(
-        NormRect::new(pane.x + pane.w - 0.013, pane.y + 0.001, 0.012, pane.h - 0.002),
+        NormRect::new(
+            pane.x + pane.w - 0.013,
+            pane.y + 0.001,
+            0.012,
+            pane.h - 0.002,
+        ),
         0.30,
         layers,
     );
@@ -3238,7 +3339,12 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     if let Some(vid) = &state.explorer.preview_video {
         layers.push(Layer::Video {
             path: vid.clone(),
-            rect: NormRect::new(pane.x + 0.014, pane.y + 0.014, pane.w - 0.038, pane.h - 0.028),
+            rect: NormRect::new(
+                pane.x + 0.014,
+                pane.y + 0.014,
+                pane.w - 0.038,
+                pane.h - 0.028,
+            ),
             fit: ImageFit::Contain,
             opacity: 1.0,
             opacity_end: None,
@@ -3257,7 +3363,12 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     } else if let Some(img) = &state.explorer.preview_image {
         layers.push(Layer::Image {
             path: img.clone(),
-            rect: NormRect::new(pane.x + 0.014, pane.y + 0.014, pane.w - 0.038, pane.h - 0.028),
+            rect: NormRect::new(
+                pane.x + 0.014,
+                pane.y + 0.014,
+                pane.w - 0.038,
+                pane.h - 0.028,
+            ),
             fit: ImageFit::Contain,
             opacity: 1.0,
             opacity_end: None,
@@ -3322,7 +3433,12 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
                 });
             } else {
                 layers.push(Layer::SvgInline {
-                    svg: if item.is_video { SVG_FILE_DOC } else { SVG_ICON_FOLDER }.to_string(),
+                    svg: if item.is_video {
+                        SVG_FILE_DOC
+                    } else {
+                        SVG_ICON_FOLDER
+                    }
+                    .to_string(),
                     rect: NormRect::new(ix + cell_w * 0.28, iy + 0.025, cell_w * 0.44, 0.095),
                     opacity: 1.0,
                     clip_rect: None,
@@ -3394,7 +3510,13 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
 
 fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut Vec<Layer>) {
     let r = state.browser.rect;
-    emit_xp_chrome(r, &state.browser.page_title, SVG_ICON_IE, Rgba::rgb(238, 236, 228), layers);
+    emit_xp_chrome(
+        r,
+        &state.browser.page_title,
+        SVG_ICON_IE,
+        Rgba::rgb(238, 236, 228),
+        layers,
+    );
 
     // IE6 menu bar
     layers.push(simple_text(
@@ -3540,7 +3662,12 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
         visible_end: 1.0,
     });
     emit_classic_scrollbar(
-        NormRect::new(page.x + page.w - 0.013, page.y + 0.001, 0.012, page.h - 0.002),
+        NormRect::new(
+            page.x + page.w - 0.013,
+            page.y + 0.001,
+            0.012,
+            page.h - 0.002,
+        ),
         0.22,
         layers,
     );
@@ -3721,7 +3848,13 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
 
 fn emit_terminal_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut Vec<Layer>) {
     let r = state.terminal.rect;
-    emit_xp_chrome(r, &state.terminal.title, SVG_ICON_TERMINAL, Rgba::rgb(14, 16, 20), layers);
+    emit_xp_chrome(
+        r,
+        &state.terminal.title,
+        SVG_ICON_TERMINAL,
+        Rgba::rgb(14, 16, 20),
+        layers,
+    );
 
     let body = NormRect::new(r.x + 0.006, r.y + 0.048, r.w - 0.012, r.h - 0.054);
     layers.push(Layer::SolidRect {
@@ -3851,7 +3984,12 @@ fn emit_terminal_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mu
     if let Some(det) = &state.terminal.alert_detail {
         layers.push(scrolled_text(
             det,
-            NormRect::new(body.x + 0.018, body.y + body.h - 0.042, body.w - 0.036, 0.028),
+            NormRect::new(
+                body.x + 0.018,
+                body.y + body.h - 0.042,
+                body.w - 0.036,
+                0.028,
+            ),
             12.5,
             Rgba::rgb(240, 190, 92),
             TextAlign::Left,
@@ -4026,7 +4164,8 @@ fn emit_classic_scrollbar(rect: NormRect, thumb_pos: f32, layers: &mut Vec<Layer
         border_width: 0.8,
     });
     let thumb_h = (rect.h * 0.28).clamp(0.036, 0.14);
-    let thumb_y = rect.y + 0.016 + ((rect.h - 0.032 - thumb_h).max(0.0) * thumb_pos.clamp(0.0, 1.0));
+    let thumb_y =
+        rect.y + 0.016 + ((rect.h - 0.032 - thumb_h).max(0.0) * thumb_pos.clamp(0.0, 1.0));
     layers.push(Layer::RoundedRect {
         rect: NormRect::new(rect.x + 0.001, thumb_y, rect.w - 0.002, thumb_h),
         radius_px: 2.5,

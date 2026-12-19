@@ -110,7 +110,14 @@ pub fn apply_effects(
                     let r2 = xorshift64(r1);
                     let dx = (((r1 & 0xFFFF) as f32 / 65535.0) * 2.0 - 1.0) * amplitude;
                     let dy = (((r2 & 0xFFFF) as f32 / 65535.0) * 2.0 - 1.0) * amplitude;
-                    shift_frame(frame, scratch, width, height, dx.round() as i32, dy.round() as i32);
+                    shift_frame(
+                        frame,
+                        scratch,
+                        width,
+                        height,
+                        dx.round() as i32,
+                        dy.round() as i32,
+                    );
                 }
             }
             EffectConfig::GlitchBurst {
@@ -152,7 +159,11 @@ pub fn apply_effects(
                     width,
                     height,
                     if draft_mode { 0 } else { *chroma_bleed },
-                    if draft_mode { (*rgb_shift).min(1) } else { *rgb_shift },
+                    if draft_mode {
+                        (*rgb_shift).min(1)
+                    } else {
+                        *rgb_shift
+                    },
                     *grain,
                     *tracking_noise,
                     *dropouts,
@@ -251,7 +262,11 @@ pub fn apply_effects(
                     scratch,
                     width,
                     height,
-                    if draft_mode { (*fisheye) * 0.5 } else { *fisheye },
+                    if draft_mode {
+                        (*fisheye) * 0.5
+                    } else {
+                        *fisheye
+                    },
                     *circular_mask,
                 );
             }

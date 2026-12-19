@@ -167,20 +167,11 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&catalog)?);
             } else {
-                println!(
-                    "Procedural SFX presets ({}):",
-                    catalog.sfx_presets.len()
-                );
+                println!("Procedural SFX presets ({}):", catalog.sfx_presets.len());
                 println!("  {}", catalog.sfx_presets.join(", "));
-                println!(
-                    "\nContinuous generative beds ({}):",
-                    catalog.beds.len()
-                );
+                println!("\nContinuous generative beds ({}):", catalog.beds.len());
                 println!("  {}", catalog.beds.join(", "));
-                println!(
-                    "\nSequencer instruments ({}):",
-                    catalog.instruments.len()
-                );
+                println!("\nSequencer instruments ({}):", catalog.instruments.len());
                 println!("  {}", catalog.instruments.join(", "));
                 println!(
                     "\nParametric tone waveforms ({}):",

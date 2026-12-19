@@ -64,7 +64,10 @@ impl ViewTransform {
 
     #[inline]
     fn point(&self, x: f32, y: f32) -> (f32, f32) {
-        ((x - self.offset_x) * self.zoom, (y - self.offset_y) * self.zoom)
+        (
+            (x - self.offset_x) * self.zoom,
+            (y - self.offset_y) * self.zoom,
+        )
     }
 }
 
@@ -555,7 +558,10 @@ impl CompiledSceneBank {
                                 compiled,
                                 typewriter_start: typewriter.as_ref().map(|t| t.start),
                                 typewriter_end: typewriter.as_ref().map(|t| t.end).unwrap_or(1.0),
-                                show_cursor: typewriter.as_ref().map(|t| t.show_cursor).unwrap_or(false),
+                                show_cursor: typewriter
+                                    .as_ref()
+                                    .map(|t| t.show_cursor)
+                                    .unwrap_or(false),
                                 corrupt_at: corrupt.as_ref().map(|c| c.at),
                                 corrupt_text: corrupt_compiled,
                                 strike_original: corrupt
@@ -1038,19 +1044,8 @@ impl CompiledSceneBank {
                     let zoom = zoom_start + (zoom_end - zoom_start) * local_p;
                     let opacity = opacity_start + (opacity_end - opacity_start) * local_p;
                     blit_rgba_slice_clipped(
-                        out_rgba,
-                        cw,
-                        ch,
-                        &img.rgba,
-                        img.width,
-                        img.height,
-                        *rect,
-                        *fit,
-                        opacity,
-                        *grayscale,
-                        *contrast,
-                        zoom,
-                        *clip_rect,
+                        out_rgba, cw, ch, &img.rgba, img.width, img.height, *rect, *fit, opacity,
+                        *grayscale, *contrast, zoom, *clip_rect,
                     );
                 }
                 CompiledLayer::DynamicVideo {
@@ -1173,7 +1168,8 @@ impl CompiledSceneBank {
                             }
                         }
                         if let Some(ct) = corrupt_text {
-                            let jitter_x = ((xorshift64(seed ^ global_frame as u64) % 5) as i32) - 2;
+                            let jitter_x =
+                                ((xorshift64(seed ^ global_frame as u64) % 5) as i32) - 2;
                             let jitter_y =
                                 ((xorshift64(seed ^ (global_frame as u64 + 77)) % 3) as i32) - 1;
                             blit_compiled_text_clipped(
@@ -1242,7 +1238,8 @@ impl CompiledSceneBank {
                     let local_p = ((progress - *visible_start)
                         / (*visible_end - *visible_start).max(0.001))
                     .clamp(0.0, 1.0);
-                    let sy = scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
+                    let sy =
+                        scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
                     let shifted = NormRect::new(rect.x, rect.y + sy, rect.w, rect.h);
                     draw_rounded_rect_into_rgba(
                         out_rgba,
@@ -1276,7 +1273,8 @@ impl CompiledSceneBank {
                     let local_p = ((progress - *visible_start)
                         / (*visible_end - *visible_start).max(0.001))
                     .clamp(0.0, 1.0);
-                    let sy = scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
+                    let sy =
+                        scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
                     let shifted = NormRect::new(rect.x, rect.y + sy, rect.w, rect.h);
                     blit_rgba_slice_clipped(
                         out_rgba,
@@ -1314,7 +1312,8 @@ impl CompiledSceneBank {
                     let local_p = ((progress - *visible_start)
                         / (*visible_end - *visible_start).max(0.001))
                     .clamp(0.0, 1.0);
-                    let sy = scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
+                    let sy =
+                        scroll_y_start + (scroll_y_end - scroll_y_start) * ease_out_cubic(local_p);
                     let val = progress_start + (progress_end - progress_start) * local_p;
                     let shifted = NormRect::new(rect.x, rect.y + sy, rect.w, rect.h);
                     draw_progress_bar_into_rgba(
@@ -1381,7 +1380,8 @@ impl CompiledSceneBank {
                     speed_px_per_sec,
                 } => {
                     let t_sec = local_frame as f32 / fps.max(1) as f32;
-                    let shift = ((t_sec * speed_px_per_sec) as i32).rem_euclid((*cycle_width).max(1));
+                    let shift =
+                        ((t_sec * speed_px_per_sec) as i32).rem_euclid((*cycle_width).max(1));
                     let x0 = -shift;
                     blit_compiled_text(out_rgba, cw, ch, compiled, None, None, x0, 0);
                     blit_compiled_text(
@@ -1790,12 +1790,9 @@ fn draw_procedural_cctv_room(
             let head_r = dw * 0.19;
 
             // Tall dark torso
-            if let Some(body) = Rect::from_xywh(
-                cx - dw * 0.24,
-                head_y + head_r * 0.8,
-                dw * 0.48,
-                dh * 0.65,
-            ) {
+            if let Some(body) =
+                Rect::from_xywh(cx - dw * 0.24, head_y + head_r * 0.8, dw * 0.48, dh * 0.65)
+            {
                 paint.set_color(Color::from_rgba8(1, 2, 2, a));
                 pm.fill_rect(body, &paint, tx, None);
             }
@@ -1895,7 +1892,12 @@ fn draw_glowing_waveform(
         };
 
         // 1. Wide soft outer bloom
-        paint.set_color(Color::from_rgba8(glow_color.r, glow_color.g, glow_color.b, 38));
+        paint.set_color(Color::from_rgba8(
+            glow_color.r,
+            glow_color.g,
+            glow_color.b,
+            38,
+        ));
         let st_outer = Stroke {
             width: 14.0 * scale,
             line_cap: tiny_skia::LineCap::Round,
@@ -1905,7 +1907,12 @@ fn draw_glowing_waveform(
         pm.stroke_path(&path, &paint, &st_outer, Transform::identity(), None);
 
         // 2. Medium halo
-        paint.set_color(Color::from_rgba8(glow_color.r, glow_color.g, glow_color.b, 105));
+        paint.set_color(Color::from_rgba8(
+            glow_color.r,
+            glow_color.g,
+            glow_color.b,
+            105,
+        ));
         let st_mid = Stroke {
             width: 6.0 * scale,
             line_cap: tiny_skia::LineCap::Round,
@@ -2015,8 +2022,8 @@ fn load_image_or_svg_rgba(
         return load_svg_rgba(path, target_w, target_h);
     }
 
-    let dyn_img = image::open(path)
-        .with_context(|| format!("Failed opening image {}", path.display()))?;
+    let dyn_img =
+        image::open(path).with_context(|| format!("Failed opening image {}", path.display()))?;
     // Pre-downscale oversized photos once so per-frame zoom blitting stays ultra fast
     let max_w = canvas_w * 2;
     let max_h = canvas_h * 2;
@@ -2048,7 +2055,9 @@ fn load_svg_rgba(path: &Path, target_w: u32, target_h: u32) -> Result<LoadedImag
     // Rasterize at 1.5x target bounding box (capped at 2048px) so Ken Burns zoom stays razor sharp
     let desired_w = ((target_w as f32 * 1.5).round() as u32).clamp(64, 2048);
     let desired_h = ((target_h as f32 * 1.5).round() as u32).clamp(64, 2048);
-    let scale = (desired_w as f32 / src_w).min(desired_h as f32 / src_h).max(0.1);
+    let scale = (desired_w as f32 / src_w)
+        .min(desired_h as f32 / src_h)
+        .max(0.1);
     let out_w = ((src_w * scale).round() as u32).max(1);
     let out_h = ((src_h * scale).round() as u32).max(1);
 
@@ -2210,12 +2219,18 @@ fn rasterize_svg_bytes(bytes: &[u8], target_w: u32, target_h: u32) -> Result<Loa
     let src_h = svg_size.height().max(1.0);
     let desired_w = ((target_w as f32 * 1.25).round() as u32).clamp(24, 2400);
     let desired_h = ((target_h as f32 * 1.25).round() as u32).clamp(24, 2400);
-    let scale = (desired_w as f32 / src_w).min(desired_h as f32 / src_h).max(0.05);
+    let scale = (desired_w as f32 / src_w)
+        .min(desired_h as f32 / src_h)
+        .max(0.05);
     let out_w = ((src_w * scale).round() as u32).max(1);
     let out_h = ((src_h * scale).round() as u32).max(1);
 
     let mut pixmap = Pixmap::new(out_w, out_h).context("Failed allocating inline SVG pixmap")?;
-    resvg::render(&tree, Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
 
     let mut raw = pixmap.take();
     for px in raw.chunks_exact_mut(4) {
@@ -2312,8 +2327,10 @@ fn blend_pixmap_into_rgba(
                 // src is premultiplied: out = src_premul + dst * (1 - sa)
                 let inv = 255 - sa;
                 dst[di] = (src[si] as u32 + ((dst[di] as u32 * inv) / 255)).min(255) as u8;
-                dst[di + 1] = (src[si + 1] as u32 + ((dst[di + 1] as u32 * inv) / 255)).min(255) as u8;
-                dst[di + 2] = (src[si + 2] as u32 + ((dst[di + 2] as u32 * inv) / 255)).min(255) as u8;
+                dst[di + 1] =
+                    (src[si + 1] as u32 + ((dst[di + 1] as u32 * inv) / 255)).min(255) as u8;
+                dst[di + 2] =
+                    (src[si + 2] as u32 + ((dst[di + 2] as u32 * inv) / 255)).min(255) as u8;
                 dst[di + 3] = 255;
             }
         }
@@ -2402,8 +2419,14 @@ fn draw_rounded_rect_into_rgba(
                     Point::from_xy(lx, ly),
                     Point::from_xy(lx, ly + rh),
                     vec![
-                        GradientStop::new(0.0, Color::from_rgba8(color.r, color.g, color.b, color.a)),
-                        GradientStop::new(1.0, Color::from_rgba8(end_c.r, end_c.g, end_c.b, end_c.a)),
+                        GradientStop::new(
+                            0.0,
+                            Color::from_rgba8(color.r, color.g, color.b, color.a),
+                        ),
+                        GradientStop::new(
+                            1.0,
+                            Color::from_rgba8(end_c.r, end_c.g, end_c.b, end_c.a),
+                        ),
                     ],
                     SpreadMode::Pad,
                     Transform::identity(),
@@ -2415,7 +2438,13 @@ fn draw_rounded_rect_into_rgba(
             } else {
                 paint.set_color_rgba8(color.r, color.g, color.b, color.a);
             }
-            pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+            pm.fill_path(
+                &path,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
     }
 
@@ -2477,19 +2506,7 @@ fn draw_progress_bar_into_rgba(
     if p > 0.005 {
         let fill_rect = NormRect::new(rect.x, rect.y, rect.w * p, rect.h);
         draw_rounded_rect_into_rgba(
-            dst,
-            cw,
-            ch,
-            fill_rect,
-            radius_px,
-            fill_color,
-            None,
-            None,
-            0.0,
-            None,
-            0.0,
-            0.0,
-            clip,
+            dst, cw, ch, fill_rect, radius_px, fill_color, None, None, 0.0, None, 0.0, 0.0, clip,
         );
     }
 }

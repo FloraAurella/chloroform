@@ -170,7 +170,9 @@ pub fn compile_screenlife_script_with_context(
                 );
                 clips.push(make_clip(
                     format!("{step_tag}_close_{window}"),
-                    DurationSpec::Fixed { seconds: duration.max(0.4) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(0.4),
+                    },
                     layers,
                     vec![sfx_event(0.04, 0.30, SynthPreset::MouseClick, 0.14)],
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -202,7 +204,9 @@ pub fn compile_screenlife_script_with_context(
                 );
                 clips.push(make_clip(
                     format!("{step_tag}_focus_{window}"),
-                    DurationSpec::Fixed { seconds: duration.max(0.4) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(0.4),
+                    },
                     layers,
                     vec![sfx_event(0.04, 0.28, SynthPreset::MouseClick, 0.14)],
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -263,11 +267,18 @@ pub fn compile_screenlife_script_with_context(
                 };
                 let mut audio = vec![sfx_event(0.08, 0.56, ping_preset, 0.36)];
                 if *cursor_click {
-                    audio.push(sfx_event((duration * 0.76).max(0.2), 0.42, SynthPreset::MouseClick, 0.14));
+                    audio.push(sfx_event(
+                        (duration * 0.76).max(0.2),
+                        0.42,
+                        SynthPreset::MouseClick,
+                        0.14,
+                    ));
                 }
                 clips.push(make_clip(
                     format!("{step_tag}_toast"),
-                    DurationSpec::Fixed { seconds: duration.max(1.2) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.2),
+                    },
                     layers,
                     audio,
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -330,7 +341,9 @@ pub fn compile_screenlife_script_with_context(
                 };
                 clips.push(make_clip(
                     format!("{step_tag}_qq_msg"),
-                    DurationSpec::Fixed { seconds: duration.max(1.2) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.2),
+                    },
                     layers,
                     vec![sfx],
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -389,11 +402,18 @@ pub fn compile_screenlife_script_with_context(
                 );
                 let mut audio = vec![sfx_event(0.08, 0.45, SynthPreset::ImMessagePing, 0.36)];
                 if *status_error {
-                    audio.push(sfx_event((duration * 0.66).max(0.4), 0.42, SynthPreset::XpError, 0.40));
+                    audio.push(sfx_event(
+                        (duration * 0.66).max(0.4),
+                        0.42,
+                        SynthPreset::XpError,
+                        0.40,
+                    ));
                 }
                 clips.push(make_clip(
                     format!("{step_tag}_qq_file"),
-                    DurationSpec::Fixed { seconds: duration.max(1.5) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.5),
+                    },
                     layers,
                     audio,
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -451,7 +471,12 @@ pub fn compile_screenlife_script_with_context(
                             format!("{step_tag}_hesitate_type"),
                             DurationSpec::Fixed { seconds: d_type },
                             layers_draft,
-                            vec![sfx_event(0.08, 0.48, SynthPreset::KeyboardTyping, (d_type * 0.78).max(0.5))],
+                            vec![sfx_event(
+                                0.08,
+                                0.48,
+                                SynthPreset::KeyboardTyping,
+                                (d_type * 0.78).max(0.5),
+                            )],
                             Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
                         ));
 
@@ -462,7 +487,10 @@ pub fn compile_screenlife_script_with_context(
                             &FrameOverlay {
                                 ime: Some(ImeOverlayState {
                                     target: target.clone(),
-                                    typed_text: draft.chars().take(draft.chars().count() / 2).collect(),
+                                    typed_text: draft
+                                        .chars()
+                                        .take(draft.chars().count() / 2)
+                                        .collect(),
                                     animate_typewriter: false,
                                     pinyin: None,
                                     choices: vec![],
@@ -486,9 +514,8 @@ pub fn compile_screenlife_script_with_context(
                 }
 
                 // Main typing clip (with optional Pinyin IME candidate box!)
-                let main_dur = duration.unwrap_or_else(|| {
-                    (text.chars().count() as f32 * 0.11 + 0.85).clamp(1.6, 3.6)
-                });
+                let main_dur = duration
+                    .unwrap_or_else(|| (text.chars().count() as f32 * 0.11 + 0.85).clamp(1.6, 3.6));
                 let layers_type = build_desktop_layers(
                     &state,
                     &mut tc,
@@ -533,7 +560,8 @@ pub fn compile_screenlife_script_with_context(
                 // Commit sent message into the chat stream
                 if *send {
                     if target == "ai" {
-                        let show_ts = state.last_ai_stamp_clock.as_deref() != Some(state.clock.as_str());
+                        let show_ts =
+                            state.last_ai_stamp_clock.as_deref() != Some(state.clock.as_str());
                         let timestamp = if show_ts {
                             state.last_ai_stamp_clock = Some(state.clock.clone());
                             Some(format!("今天 {}", state.clock))
@@ -689,15 +717,15 @@ pub fn compile_screenlife_script_with_context(
                 );
                 let default_dur = duration.unwrap_or_else(|| {
                     let base = (char_count as f32 * 0.085 + 1.4).clamp(2.4, 5.4);
-                    if card.is_some() { base + 1.0 } else { base }
+                    if card.is_some() {
+                        base + 1.0
+                    } else {
+                        base
+                    }
                 });
                 let mut audio = vec![sfx_event(0.05, 0.28, SynthPreset::AiThinkPulse, 0.32)];
-                let dur_spec = attach_voiceover(
-                    voiceover.as_deref(),
-                    &script.voice,
-                    default_dur,
-                    &mut audio,
-                );
+                let dur_spec =
+                    attach_voiceover(voiceover.as_deref(), &script.voice, default_dur, &mut audio);
                 clips.push(make_clip(
                     format!("{step_tag}_ai_reply"),
                     dur_spec,
@@ -754,7 +782,9 @@ pub fn compile_screenlife_script_with_context(
                 );
                 clips.push(make_clip(
                     format!("{step_tag}_explorer"),
-                    DurationSpec::Fixed { seconds: duration.max(1.2) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.2),
+                    },
                     layers,
                     vec![sfx_event(0.05, 0.36, SynthPreset::MouseClick, 0.14)],
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -814,7 +844,9 @@ pub fn compile_screenlife_script_with_context(
                 );
                 clips.push(make_clip(
                     format!("{step_tag}_browser"),
-                    DurationSpec::Fixed { seconds: duration.max(1.5) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.5),
+                    },
                     layers,
                     vec![sfx_event(0.05, 0.34, SynthPreset::MouseClick, 0.14)],
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -868,7 +900,9 @@ pub fn compile_screenlife_script_with_context(
                 }
                 clips.push(make_clip(
                     format!("{step_tag}_terminal"),
-                    DurationSpec::Fixed { seconds: duration.max(1.6) },
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.6),
+                    },
                     layers,
                     audio,
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
@@ -973,12 +1007,8 @@ pub fn compile_screenlife_script_with_context(
                     });
                 }
                 let mut audio = vec![sfx_event(0.02, 0.36, SynthPreset::SubBassHit, 0.70)];
-                let dur = attach_voiceover(
-                    voiceover.as_deref(),
-                    &script.voice,
-                    *duration,
-                    &mut audio,
-                );
+                let dur =
+                    attach_voiceover(voiceover.as_deref(), &script.voice, *duration, &mut audio);
                 let clip_fx = if *vhs_look {
                     vec![
                         EffectConfig::Vhs {
@@ -1423,8 +1453,9 @@ mod tests {
             ],
         };
 
-        let tl = compile_screenlife_script_with_context(&script, &ScreenlifeCompileContext::default())
-            .expect("screenlife compile");
+        let tl =
+            compile_screenlife_script_with_context(&script, &ScreenlifeCompileContext::default())
+                .expect("screenlife compile");
         let report = validate_timeline(&tl, None);
         assert!(report.ok, "Validation failed: {:?}", report.errors);
         let resolved = resolve_timeline(tl, &HashMap::new());

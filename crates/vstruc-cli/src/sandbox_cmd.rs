@@ -23,30 +23,32 @@ impl From<CliSandboxBackend> for SandboxBackend {
     }
 }
 
-#[derive(clap::Args,Debug)]
+#[derive(clap::Args, Debug)]
 pub struct PreviewOverrides {
-        #[arg(long)]
-        width: Option<u32>,
-        #[arg(long)]
-        height: Option<u32>,
-        #[arg(long)]
-        fps: Option<u32>,
-        #[arg(long)]
-        duration: Option<f32>,
-        #[arg(long)]
-        samples: Option<u32>,
-        #[arg(long, value_enum)]
-        backend: Option<CliSandboxBackend>,
+    #[arg(long)]
+    width: Option<u32>,
+    #[arg(long)]
+    height: Option<u32>,
+    #[arg(long)]
+    fps: Option<u32>,
+    #[arg(long)]
+    duration: Option<f32>,
+    #[arg(long)]
+    samples: Option<u32>,
+    #[arg(long, value_enum)]
+    backend: Option<CliSandboxBackend>,
 }
 impl PreviewOverrides {
- fn apply(self,spec:&mut Scene3dSpec){
- spec.width=self.width.unwrap_or(spec.width);
- spec.height=self.height.unwrap_or(spec.height);
- spec.fps=self.fps.unwrap_or(spec.fps);
- spec.duration_sec=self.duration.unwrap_or(spec.duration_sec);
- spec.samples=self.samples.unwrap_or(spec.samples);
- if let Some(backend)=self.backend{spec.backend=backend.into();}
- }
+    fn apply(self, spec: &mut Scene3dSpec) {
+        spec.width = self.width.unwrap_or(spec.width);
+        spec.height = self.height.unwrap_or(spec.height);
+        spec.fps = self.fps.unwrap_or(spec.fps);
+        spec.duration_sec = self.duration.unwrap_or(spec.duration_sec);
+        spec.samples = self.samples.unwrap_or(spec.samples);
+        if let Some(backend) = self.backend {
+            spec.backend = backend.into();
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -126,7 +128,9 @@ pub fn handle_sandbox_command(action: SandboxAction) -> Result<()> {
                 if let Some(b) = &st.blender {
                     println!("  Blender binary  : {} ({})", b.path.display(), b.version);
                 } else {
-                    println!("  Blender binary  : not installed (auto-fallback to software3d active)");
+                    println!(
+                        "  Blender binary  : not installed (auto-fallback to software3d active)"
+                    );
                 }
                 println!("  Built-in presets: {}", st.presets.join(", "));
             }
@@ -157,7 +161,11 @@ pub fn handle_sandbox_command(action: SandboxAction) -> Result<()> {
             } else {
                 println!("Built-in 3D PBR Scene Presets:");
                 for p in payload["presets"].as_array().unwrap() {
-                    println!("  - {:<16} {}", p["id"].as_str().unwrap(), p["desc"].as_str().unwrap());
+                    println!(
+                        "  - {:<16} {}",
+                        p["id"].as_str().unwrap(),
+                        p["desc"].as_str().unwrap()
+                    );
                 }
                 println!("\nSandboxed `vstruc_3d` Python Modeling API:");
                 for fn_sig in payload["vstruc_3d_python_api"].as_array().unwrap() {
@@ -304,17 +312,56 @@ fn load_scene3d_spec(input: Option<&Path>, preset: Option<&str>) -> Result<(Scen
 }
 
 #[test]
-fn preview_overrides_preserve_scene_settings(){
- use clap::Parser;
- #[derive(Parser)] struct Args{#[command(subcommand)]action:SandboxAction}
- let parse=|extra:&[&str],mut scene:Scene3dSpec|{
- let args=Args::parse_from(["sandbox","preview","-o","preview.png"].into_iter().chain(extra.iter().copied()));
- let SandboxAction::Preview{overrides,..}=args.action else{unreachable!()};
- overrides.apply(&mut scene);scene
- };
- let scene=Scene3dSpec{width:360,height:640,fps:24,duration_sec:10.,samples:4,backend:SandboxBackend::Software3d,..Default::default()};
- assert_eq!(serde_json::to_value(parse(&[],scene.clone())).unwrap(),serde_json::to_value(&scene).unwrap());
- let wide=parse(&["--width","480"],scene.clone());
- assert_eq!(serde_json::to_value(wide).unwrap(),serde_json::to_value(Scene3dSpec{width:480,..scene}).unwrap());
- let defaults=parse(&[],Scene3dSpec::default());assert_eq!((defaults.width,defaults.height,defaults.fps,defaults.duration_sec,defaults.samples),(1280,720,30,5.,16));
+fn preview_overrides_preserve_scene_settings() {
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Args {
+        #[command(subcommand)]
+        action: SandboxAction,
+    }
+    let parse = |extra: &[&str], mut scene: Scene3dSpec| {
+        let args = Args::parse_from(
+            ["sandbox", "preview", "-o", "preview.png"]
+                .into_iter()
+                .chain(extra.iter().copied()),
+        );
+        let SandboxAction::Preview { overrides, .. } = args.action else {
+            unreachable!()
+        };
+        overrides.apply(&mut scene);
+        scene
+    };
+    let scene = Scene3dSpec {
+        width: 360,
+        height: 640,
+        fps: 24,
+        duration_sec: 10.,
+        samples: 4,
+        backend: SandboxBackend::Software3d,
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_value(parse(&[], scene.clone())).unwrap(),
+        serde_json::to_value(&scene).unwrap()
+    );
+    let wide = parse(&["--width", "480"], scene.clone());
+    assert_eq!(
+        serde_json::to_value(wide).unwrap(),
+        serde_json::to_value(Scene3dSpec {
+            width: 480,
+            ..scene
+        })
+        .unwrap()
+    );
+    let defaults = parse(&[], Scene3dSpec::default());
+    assert_eq!(
+        (
+            defaults.width,
+            defaults.height,
+            defaults.fps,
+            defaults.duration_sec,
+            defaults.samples
+        ),
+        (1280, 720, 30, 5., 16)
+    );
 }

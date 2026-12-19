@@ -51,14 +51,14 @@ fn probe_video_dimensions(path: &Path) -> Result<(u32, u32)> {
         bail!("ffprobe failed on {}: {}", path.display(), err.trim());
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let line = text
-        .lines()
-        .find(|l| l.contains('x'))
-        .unwrap_or("")
-        .trim();
-    let (w_str, h_str) = line
-        .split_once('x')
-        .with_context(|| format!("Unexpected ffprobe output '{}' for {}", line, path.display()))?;
+    let line = text.lines().find(|l| l.contains('x')).unwrap_or("").trim();
+    let (w_str, h_str) = line.split_once('x').with_context(|| {
+        format!(
+            "Unexpected ffprobe output '{}' for {}",
+            line,
+            path.display()
+        )
+    })?;
     let w: u32 = w_str.trim().parse().unwrap_or(640).max(16);
     let h: u32 = h_str.trim().parse().unwrap_or(480).max(16);
     Ok((w, h))
@@ -128,7 +128,9 @@ pub fn load_video_frames(
         .arg(format!("{:.3}", needed_sec))
         .arg("-vf")
         .arg(&vf)
-        .args(["-an", "-sn", "-dn", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"])
+        .args([
+            "-an", "-sn", "-dn", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 

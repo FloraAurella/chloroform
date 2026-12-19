@@ -1,7 +1,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use vstruc_core::{AudioBed, AudioEvent, ImageFit, NormRect, Rgba, TimecodeMode, TimelineAudioTrack};
+use vstruc_core::{
+    AudioBed, AudioEvent, ImageFit, NormRect, Rgba, TimecodeMode, TimelineAudioTrack,
+};
 use vstruc_sandbox::{SandboxBackend, Scene3dPreset};
 
 /// Per-video optional overrides for persistent retro TV station overlays.

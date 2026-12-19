@@ -11,12 +11,21 @@ use std::time::Instant;
 use vstruc_core::{EffectConfig, ResolvedTimeline};
 
 // One RGBA scratch per active job, plus the producer/encoder batch pool.
-fn buffer_plan(bytes:usize,frames:usize,threads:usize,requested:Option<usize>,budget:usize)->(usize,usize){
- let slots=(budget/bytes.max(1)).max(2);
- let limit=requested.unwrap_or(threads*2).clamp(1,32).min(frames.max(1));
- let depth=if frames>=2 && slots>=3 {2}else{1};
- let batch=limit.min(frames.max(1)/depth).min(slots/(depth+1));
- (batch,depth)
+fn buffer_plan(
+    bytes: usize,
+    frames: usize,
+    threads: usize,
+    requested: Option<usize>,
+    budget: usize,
+) -> (usize, usize) {
+    let slots = (budget / bytes.max(1)).max(2);
+    let limit = requested
+        .unwrap_or(threads * 2)
+        .clamp(1, 32)
+        .min(frames.max(1));
+    let depth = if frames >= 2 && slots >= 3 { 2 } else { 1 };
+    let batch = limit.min(frames.max(1) / depth).min(slots / (depth + 1));
+    (batch, depth)
 }
 
 #[derive(Debug, Clone)]
@@ -100,19 +109,19 @@ pub fn render_timeline_to_mp4(
     let compile_ms = t_compile.elapsed().as_millis();
     let t_render = Instant::now();
 
-    let mut encoder = FfmpegPipeEncoder::spawn(
-        width,
-        height,
-        fps,
-        audio_wav,
-        output_mp4,
-        options.hwaccel,
-    )?;
+    let mut encoder =
+        FfmpegPipeEncoder::spawn(width, height, fps, audio_wav, output_mp4, options.hwaccel)?;
     let encoder_name = encoder.encoder_name.clone();
 
-    let (batch_size,pool_depth)=buffer_plan(frame_bytes,frame_map.len(),rayon::current_num_threads(),options.batch_size,256<<20);
+    let (batch_size, pool_depth) = buffer_plan(
+        frame_bytes,
+        frame_map.len(),
+        rayon::current_num_threads(),
+        options.batch_size,
+        256 << 20,
+    );
     // Keep scratch lifetime scoped to this render, not every Rayon worker ever scheduled.
-    let mut scratch_pool=vec![vec![0u8;frame_bytes];batch_size];
+    let mut scratch_pool = vec![vec![0u8; frame_bytes]; batch_size];
     let (to_encoder_tx, to_encoder_rx) = bounded::<Vec<Vec<u8>>>(pool_depth);
     let (recycle_tx, recycle_rx) = bounded::<Vec<Vec<u8>>>(pool_depth);
 
@@ -137,7 +146,9 @@ pub fn render_timeline_to_mp4(
     let global_fx = &resolved.timeline.global_fx;
     let draft_mode = options.draft_mode;
     let global_posterize_fps = global_fx.iter().find_map(|fx| match fx {
-        EffectConfig::PeepholeLens { posterize_fps, .. } if *posterize_fps > 0 && *posterize_fps < fps => {
+        EffectConfig::PeepholeLens { posterize_fps, .. }
+            if *posterize_fps > 0 && *posterize_fps < fps =>
+        {
             Some(*posterize_fps)
         }
         _ => None,
@@ -155,7 +166,8 @@ pub fn render_timeline_to_mp4(
         batch[..count]
             .par_iter_mut()
             .enumerate()
-            .zip(scratch_pool.par_iter_mut()).for_each(|((bi, frame_buf),scratch)| {
+            .zip(scratch_pool.par_iter_mut())
+            .for_each(|((bi, frame_buf), scratch)| {
                 let raw_global_frame = (frame_cursor + bi) as u32;
                 let (clip_idx, raw_local_frame) = slice_map[bi];
                 let cc = &bank.clips[clip_idx];
@@ -175,43 +187,45 @@ pub fn render_timeline_to_mp4(
                     .or(global_posterize_fps);
 
                 let (local_frame, global_frame) = if let Some(pfps) = eff_posterize {
-                    (posterized_frame(raw_local_frame,fps,pfps),posterized_frame(raw_global_frame,fps,pfps))
+                    (
+                        posterized_frame(raw_local_frame, fps, pfps),
+                        posterized_frame(raw_global_frame, fps, pfps),
+                    )
                 } else {
                     (raw_local_frame, raw_global_frame)
                 };
-                let clip_progress =
-                    (local_frame as f32) / (cc.resolved.frame_count.max(1) as f32);
+                let clip_progress = (local_frame as f32) / (cc.resolved.frame_count.max(1) as f32);
 
                 bank.render_clip_frame(cc, local_frame, global_frame, fps, seed, frame_buf);
 
-                    if !cc.resolved.clip.clip_fx.is_empty() {
-                        apply_effects(
-                            frame_buf,
-                            scratch,
-                            width,
-                            height,
-                            &cc.resolved.clip.clip_fx,
-                            crt_lut.as_deref(),
-                            clip_progress,
-                            global_frame,
-                            seed ^ 0x1111_2222,
-                            draft_mode,
-                        );
-                    }
-                    if !global_fx.is_empty() {
-                        apply_effects(
-                            frame_buf,
-                            scratch,
-                            width,
-                            height,
-                            global_fx,
-                            crt_lut.as_deref(),
-                            clip_progress,
-                            global_frame,
-                            seed,
-                            draft_mode,
-                        );
-                    }
+                if !cc.resolved.clip.clip_fx.is_empty() {
+                    apply_effects(
+                        frame_buf,
+                        scratch,
+                        width,
+                        height,
+                        &cc.resolved.clip.clip_fx,
+                        crt_lut.as_deref(),
+                        clip_progress,
+                        global_frame,
+                        seed ^ 0x1111_2222,
+                        draft_mode,
+                    );
+                }
+                if !global_fx.is_empty() {
+                    apply_effects(
+                        frame_buf,
+                        scratch,
+                        width,
+                        height,
+                        global_fx,
+                        crt_lut.as_deref(),
+                        clip_progress,
+                        global_frame,
+                        seed,
+                        draft_mode,
+                    );
+                }
             });
 
         // If last partial batch, truncate before sending (pool won't reuse after loop ends)
@@ -251,27 +265,41 @@ pub fn render_timeline_to_mp4(
 }
 
 #[test]
-fn frame_budget_limits_pool_and_scratch(){
- for (bytes,frames,threads,budget) in [(1280*720*4,1,12,256<<20),(1920*1080*4,300,32,256<<20),(3840*2160*4,900,64,256<<20),(400,2,4,1)]{
- let (batch,depth)=buffer_plan(bytes,frames,threads,None,budget);
- assert!(batch>=1 && depth>=1 && batch*depth<=frames);
- assert!(bytes*(batch*depth+batch.min(threads))<=budget.max(2*bytes));
- }
- assert_eq!(buffer_plan(4,4,2,Some(0),1),(1,1));
+fn frame_budget_limits_pool_and_scratch() {
+    for (bytes, frames, threads, budget) in [
+        (1280 * 720 * 4, 1, 12, 256 << 20),
+        (1920 * 1080 * 4, 300, 32, 256 << 20),
+        (3840 * 2160 * 4, 900, 64, 256 << 20),
+        (400, 2, 4, 1),
+    ] {
+        let (batch, depth) = buffer_plan(bytes, frames, threads, None, budget);
+        assert!(batch >= 1 && depth >= 1 && batch * depth <= frames);
+        assert!(bytes * (batch * depth + batch.min(threads)) <= budget.max(2 * bytes));
+    }
+    assert_eq!(buffer_plan(4, 4, 2, Some(0), 1), (1, 1));
 }
 
 #[test]
-fn fractional_cadence_holds_across_batches(){
- for (fps,target) in [(30,8),(30,20),(24,8)]{
- let frames:Vec<_>=(0..fps*60).collect();
- let sampled:Vec<_>=frames.chunks(7).flat_map(|batch|batch.iter().map(|&i|posterized_frame(i,fps,target))).collect();
- assert_eq!(sampled.len(),frames.len());
- for (second,chunk) in sampled.chunks(fps as usize).enumerate(){assert_eq!(chunk[0],second as u32*fps);assert_eq!(chunk.windows(2).filter(|pair|pair[0]!=pair[1]).count()+1,target as usize);}
- }
+fn fractional_cadence_holds_across_batches() {
+    for (fps, target) in [(30, 8), (30, 20), (24, 8)] {
+        let frames: Vec<_> = (0..fps * 60).collect();
+        let sampled: Vec<_> = frames
+            .chunks(7)
+            .flat_map(|batch| batch.iter().map(|&i| posterized_frame(i, fps, target)))
+            .collect();
+        assert_eq!(sampled.len(), frames.len());
+        for (second, chunk) in sampled.chunks(fps as usize).enumerate() {
+            assert_eq!(chunk[0], second as u32 * fps);
+            assert_eq!(
+                chunk.windows(2).filter(|pair| pair[0] != pair[1]).count() + 1,
+                target as usize
+            );
+        }
+    }
 }
 
 // Select the first source frame in each target-time bucket, without cumulative rounding.
-fn posterized_frame(frame:u32,fps:u32,target:u32)->u32{
- let bucket=frame as u64*target as u64/fps as u64;
- (bucket*fps as u64).div_ceil(target as u64) as u32
+fn posterized_frame(frame: u32, fps: u32, target: u32) -> u32 {
+    let bucket = frame as u64 * target as u64 / fps as u64;
+    (bucket * fps as u64).div_ceil(target as u64) as u32
 }

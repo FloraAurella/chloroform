@@ -275,19 +275,15 @@ pub fn apply_bitcrush(
 }
 
 /// Stereo haunted delay / slapback echo with slight high-frequency damping.
-pub fn apply_echo(
-    stereo_pcm: &[f32],
-    sample_rate: u32,
-    delay_sec: f32,
-    feedback: f32,
-) -> Vec<f32> {
+pub fn apply_echo(stereo_pcm: &[f32], sample_rate: u32, delay_sec: f32, feedback: f32) -> Vec<f32> {
     let fb = feedback.clamp(0.0, 0.85);
     let delay_frames = ((delay_sec.clamp(0.02, 2.0)) * sample_rate as f32).round() as usize;
     if delay_frames == 0 || stereo_pcm.len() < 4 {
         return stereo_pcm.to_vec();
     }
     let in_frames = stereo_pcm.len() / 2;
-    let tail_frames = ((delay_frames as f32) * (1.0 + fb * 4.0)).min(sample_rate as f32 * 2.5) as usize;
+    let tail_frames =
+        ((delay_frames as f32) * (1.0 + fb * 4.0)).min(sample_rate as f32 * 2.5) as usize;
     let total_frames = in_frames + tail_frames;
     let mut out = vec![0.0f32; total_frames * 2];
     let delay_r = (delay_frames as f32 * 1.04) as usize; // subtle stereo spread
@@ -295,8 +291,16 @@ pub fn apply_echo(
     let mut damp_l = 0.0f32;
     let mut damp_r = 0.0f32;
     for i in 0..total_frames {
-        let dry_l = if i < in_frames { stereo_pcm[i * 2] } else { 0.0 };
-        let dry_r = if i < in_frames { stereo_pcm[i * 2 + 1] } else { 0.0 };
+        let dry_l = if i < in_frames {
+            stereo_pcm[i * 2]
+        } else {
+            0.0
+        };
+        let dry_r = if i < in_frames {
+            stereo_pcm[i * 2 + 1]
+        } else {
+            0.0
+        };
         let tap_l = if i >= delay_frames {
             out[(i - delay_frames) * 2]
         } else {
@@ -351,7 +355,10 @@ pub fn apply_reverb(stereo_pcm: &[f32], sample_rate: u32, wet: f32) -> Vec<f32> 
         .iter()
         .map(|&n| Comb::new(n.max(16), feedback, damp))
         .collect();
-    let mut aps_l: Vec<Allpass> = ap_lens.iter().map(|&n| Allpass::new(n.max(8), 0.5)).collect();
+    let mut aps_l: Vec<Allpass> = ap_lens
+        .iter()
+        .map(|&n| Allpass::new(n.max(8), 0.5))
+        .collect();
     let mut aps_r: Vec<Allpass> = ap_lens
         .iter()
         .map(|&n| Allpass::new((n + 19).max(8), 0.5))
@@ -362,8 +369,16 @@ pub fn apply_reverb(stereo_pcm: &[f32], sample_rate: u32, wet: f32) -> Vec<f32> 
     let wet_gain = w * 0.58;
 
     for i in 0..total_frames {
-        let in_l = if i < in_frames { stereo_pcm[i * 2] } else { 0.0 };
-        let in_r = if i < in_frames { stereo_pcm[i * 2 + 1] } else { 0.0 };
+        let in_l = if i < in_frames {
+            stereo_pcm[i * 2]
+        } else {
+            0.0
+        };
+        let in_r = if i < in_frames {
+            stereo_pcm[i * 2 + 1]
+        } else {
+            0.0
+        };
         let mono_in = (in_l + in_r) * 0.5;
 
         let mut wl = 0.0f32;
@@ -546,7 +561,10 @@ mod tests {
             .iter()
             .map(|v| v.abs())
             .fold(0.0f32, f32::max);
-        assert!(tail_energy > 0.002, "Expected audible reverb tail, got {tail_energy}");
+        assert!(
+            tail_energy > 0.002,
+            "Expected audible reverb tail, got {tail_energy}"
+        );
 
         let wobbled = apply_wow_flutter(&rev, sr as u32, 0.5);
         assert_eq!(wobbled.len(), rev.len());

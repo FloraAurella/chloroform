@@ -4,8 +4,8 @@ mod sandbox_cmd;
 
 use anyhow::{bail, Context, Result};
 use audio_cmd::{handle_audio_command, AudioAction};
-use sandbox_cmd::{handle_sandbox_command, SandboxAction};
 use clap::{Parser, Subcommand, ValueEnum};
+use sandbox_cmd::{handle_sandbox_command, SandboxAction};
 use schemars::schema_for;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -309,9 +309,16 @@ fn cmd_channels(json: bool) -> Result<()> {
     if json {
         println!("{}", serde_json::to_string_pretty(&channels)?);
     } else {
-        println!("Available vstruc channels & templates ({}):", channels.len());
+        println!(
+            "Available vstruc channels & templates ({}):",
+            channels.len()
+        );
         for ch in channels {
-            let tag = if ch.is_custom { "[custom]" } else { "[built-in]" };
+            let tag = if ch.is_custom {
+                "[custom]"
+            } else {
+                "[built-in]"
+            };
             println!(
                 "  - {:<14} {:<10} [{} {} | {}] {}",
                 ch.id, tag, ch.aspect_ratio, ch.default_resolution, ch.visual_style, ch.name
@@ -326,7 +333,10 @@ fn cmd_template(action: TemplateAction) -> Result<()> {
     match action {
         TemplateAction::List { json } => cmd_channels(json),
         TemplateAction::Schema => {
-            println!("{}", serde_json::to_string_pretty(&schema_for!(ChannelTemplate))?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&schema_for!(ChannelTemplate))?
+            );
             Ok(())
         }
         TemplateAction::Show { id, json } => {
@@ -632,7 +642,10 @@ steps:
         );
         let out = dir.join("script.yaml");
         std::fs::write(&out, starter)?;
-        println!("Initialized Screenlife ('{channel}') starter project at {}", out.display());
+        println!(
+            "Initialized Screenlife ('{channel}') starter project at {}",
+            out.display()
+        );
         return Ok(());
     }
 
@@ -851,7 +864,11 @@ scenes:
 
     let out = dir.join("tape.yaml");
     std::fs::write(&out, starter)?;
-    println!("Initialized '{}' starter project at {}", tmpl.id, out.display());
+    println!(
+        "Initialized '{}' starter project at {}",
+        tmpl.id,
+        out.display()
+    );
     Ok(())
 }
 
@@ -935,7 +952,10 @@ fn cmd_assets(script: &Path, cache_dir: Option<&Path>, json: bool) -> Result<()>
             );
         }
         for issue in &audit.issues {
-            println!("  [AUDIT] {} ({}): {}", issue.kind, issue.clip_id, issue.detail);
+            println!(
+                "  [AUDIT] {} ({}): {}",
+                issue.kind, issue.clip_id, issue.detail
+            );
         }
     }
     Ok(())
@@ -986,7 +1006,10 @@ fn cmd_render(
         for e in &report.errors {
             eprintln!("[ERROR] {} ({:?}): {}", e.code, e.clip_id, e.message);
         }
-        bail!("Aborting render due to {} validation error(s)", report.errors.len());
+        bail!(
+            "Aborting render due to {} validation error(s)",
+            report.errors.len()
+        );
     }
 
     let cache = resolve_cache_dir(cache_dir, &base_dir);
@@ -1080,7 +1103,8 @@ fn load_timeline(
     let val: serde_json::Value = if is_json {
         serde_json::from_str(&raw).context("Invalid JSON script")?
     } else {
-        let yaml_val: serde_yaml::Value = serde_yaml::from_str(&raw).context("Invalid YAML script")?;
+        let yaml_val: serde_yaml::Value =
+            serde_yaml::from_str(&raw).context("Invalid YAML script")?;
         serde_json::to_value(yaml_val)?
     };
 

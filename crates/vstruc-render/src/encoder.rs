@@ -85,14 +85,7 @@ impl FfmpegPipeEncoder {
             ]);
         } else {
             cmd.args([
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "18",
-                "-pix_fmt",
-                "yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
             ]);
         }
 
@@ -108,7 +101,10 @@ impl FfmpegPipeEncoder {
         let mut child = cmd
             .spawn()
             .context("Failed spawning ffmpeg encoder process (is ffmpeg on PATH?)")?;
-        let stdin = child.stdin.take().context("Failed opening ffmpeg stdin pipe")?;
+        let stdin = child
+            .stdin
+            .take()
+            .context("Failed opening ffmpeg stdin pipe")?;
 
         Ok(Self {
             child,
@@ -136,7 +132,11 @@ impl FfmpegPipeEncoder {
             .context("Failed waiting for ffmpeg encoder")?;
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr);
-            bail!("ffmpeg encoding failed ({}): {}", self.encoder_name, err.trim());
+            bail!(
+                "ffmpeg encoding failed ({}): {}",
+                self.encoder_name,
+                err.trim()
+            );
         }
         Ok(())
     }

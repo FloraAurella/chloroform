@@ -59,7 +59,10 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
             severity: DiagnosticSeverity::Error,
             code: "INVALID_FPS".into(),
             clip_id: None,
-            message: format!("FPS {} is out of supported range [1..120]", timeline.spec.fps),
+            message: format!(
+                "FPS {} is out of supported range [1..120]",
+                timeline.spec.fps
+            ),
             hint: Some("Use 30 fps for VHS/broadcast style or 15 fps for draft.".into()),
         });
     }
@@ -232,7 +235,9 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                                         "Unrecognized video extension '.{other}' on {}",
                                         resolved.display()
                                     ),
-                                    hint: Some("Use .mp4, .mov, .webm, .mkv, .avi, or .gif.".into()),
+                                    hint: Some(
+                                        "Use .mp4, .mov, .webm, .mkv, .avi, or .gif.".into(),
+                                    ),
                                 });
                             }
                         }
@@ -243,7 +248,9 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                             code: "INVALID_VIDEO_SPEED".into(),
                             clip_id: Some(clip.id.clone()),
                             message: format!("Video speed {} must be > 0", speed),
-                            hint: Some("Use 1.0 for normal speed, 0.5 for eerie slow-motion.".into()),
+                            hint: Some(
+                                "Use 1.0 for normal speed, 0.5 for eerie slow-motion.".into(),
+                            ),
                         });
                     }
                     if *trim_start_sec < 0.0 || !trim_start_sec.is_finite() {
@@ -251,7 +258,10 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                             severity: DiagnosticSeverity::Error,
                             code: "INVALID_VIDEO_TRIM".into(),
                             clip_id: Some(clip.id.clone()),
-                            message: format!("Video trim_start_sec {} must be >= 0", trim_start_sec),
+                            message: format!(
+                                "Video trim_start_sec {} must be >= 0",
+                                trim_start_sec
+                            ),
                             hint: None,
                         });
                     }
@@ -377,7 +387,9 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                         code: "EMPTY_MUSIC_SCORE".into(),
                         clip_id: Some(clip.id.clone()),
                         message: "Music score has zero notes".into(),
-                        hint: Some("Add shorthand notes such as [\"C4:1\", \"E4:1\", \"G4:2\"].".into()),
+                        hint: Some(
+                            "Add shorthand notes such as [\"C4:1\", \"E4:1\", \"G4:2\"].".into(),
+                        ),
                     });
                 }
                 _ => {}

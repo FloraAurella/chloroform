@@ -1,7 +1,9 @@
 use crate::dsp::{apply_reverb, Biquad};
 use crate::music::synth_music_score;
 use std::f32::consts::TAU;
-use vstruc_core::{BedKind, MusicInstrument, MusicScoreSpec, NoteEvent, OscWaveform, SynthPreset, ToneSpec};
+use vstruc_core::{
+    BedKind, MusicInstrument, MusicScoreSpec, NoteEvent, OscWaveform, SynthPreset, ToneSpec,
+};
 
 pub struct FastRng {
     state: u64,
@@ -113,7 +115,8 @@ pub fn synth_preset(
                 hp_prev = n;
                 let s = (click * 0.75 + hp * snow_env * 0.48).clamp(-0.95, 0.95);
                 out[i * 2] = s;
-                out[i * 2 + 1] = (click * 0.72 + rng.next_bipolar() * snow_env * 0.42).clamp(-0.95, 0.95);
+                out[i * 2 + 1] =
+                    (click * 0.72 + rng.next_bipolar() * snow_env * 0.42).clamp(-0.95, 0.95);
             }
         }
         SynthPreset::DialTone => {
@@ -320,7 +323,9 @@ pub fn synth_preset(
                 let beat_idx = (t * 1.0).floor() as u32;
                 let lt = t - beat_idx as f32;
                 let raw = (-lt * 210.0).exp() * rng.next_bipolar()
-                    + (-lt * 130.0).exp() * (TAU * if beat_idx % 2 == 0 { 1650.0 } else { 1280.0 } * lt).sin() * 0.4;
+                    + (-lt * 130.0).exp()
+                        * (TAU * if beat_idx % 2 == 0 { 1650.0 } else { 1280.0 } * lt).sin()
+                        * 0.4;
                 let s = if beat_idx % 2 == 0 {
                     bp_tick.process(raw) * 1.4
                 } else {
@@ -342,7 +347,8 @@ pub fn synth_preset(
                     if t >= kt {
                         let lt = t - kt;
                         let amp = if k == 2 { 1.0 } else { 0.82 };
-                        let wood_body = (TAU * (155.0 + k as f32 * 8.0) * lt).sin() * (-lt * 32.0).exp()
+                        let wood_body = (TAU * (155.0 + k as f32 * 8.0) * lt).sin()
+                            * (-lt * 32.0).exp()
                             + (TAU * 315.0 * lt).sin() * (-lt * 48.0).exp() * 0.55;
                         let impact = rng.next_bipolar() * (-lt * 120.0).exp() * 0.9;
                         sum += (wood_body + impact) * amp;
@@ -406,9 +412,8 @@ pub fn synth_preset(
                 let sweep = 0.5 - 0.5 * (TAU * 0.32 * t).cos();
                 let freq = 290.0 + 360.0 * sweep;
                 phase += TAU * freq / sr;
-                let raw = phase.sin() * 0.65
-                    + (phase * 2.0).sin() * 0.25
-                    + (phase * 3.0).sin() * 0.12;
+                let raw =
+                    phase.sin() * 0.65 + (phase * 2.0).sin() * 0.25 + (phase * 3.0).sin() * 0.12;
                 let s = lp.process(raw) * 0.46 * env;
                 out[i * 2] = s;
                 out[i * 2 + 1] = s * 0.95;
@@ -443,7 +448,7 @@ pub fn synth_preset(
                 let chord = (TAU * 311.13 * t).sin() * 0.45 // Eb4
                     + (TAU * 392.0 * t).sin() * 0.40        // G4
                     + (TAU * 587.33 * t).sin() * 0.32       // D5
-                    + (TAU * 622.25 * t).sin() * 0.25;      // Eb5
+                    + (TAU * 622.25 * t).sin() * 0.25; // Eb5
                 let s = (chord * 1.3).tanh() * 0.55 * env;
                 out[i * 2] = s;
                 out[i * 2 + 1] = s;
@@ -506,7 +511,8 @@ pub fn synth_preset(
                 let fifth = (TAU * f0 * 1.50 * t).sin() * (-t * 1.8).exp() * 0.22;
                 let metallic = (TAU * f0 * 2.756 * t).sin() * (-t * 3.8).exp() * 0.24;
                 let clapper = rng.next_bipolar() * (-t * 95.0).exp() * 0.22;
-                let s = ((hum + prime + minor3 + fifth + metallic + clapper) * atk * 1.1).tanh() * 0.64;
+                let s =
+                    ((hum + prime + minor3 + fifth + metallic + clapper) * atk * 1.1).tanh() * 0.64;
                 out[i * 2] = s;
                 out[i * 2 + 1] = s;
             }
@@ -544,8 +550,8 @@ pub fn synth_preset(
                 let p = (t / dur).clamp(0.0, 1.0);
                 let env = edge_envelope(i, frames, fade);
                 // Pitch collapses from normal speed down to 0.24x with warped tape flutter
-                let speed = (1.0 - 0.76 * p.powf(1.35))
-                    * (1.0 + 0.045 * (TAU * (4.5 - 2.6 * p) * t).sin());
+                let speed =
+                    (1.0 - 0.76 * p.powf(1.35)) * (1.0 + 0.045 * (TAU * (4.5 - 2.6 * p) * t).sin());
                 let f1 = 293.66 * speed;
                 let f2 = 349.23 * speed * 0.992;
                 ph1 += TAU * f1 / sr;
@@ -593,9 +599,8 @@ pub fn synth_preset(
                 let t = i as f32 / sr;
                 let env = edge_envelope(i, frames, fade);
                 let buzz_gate = 0.55 + 0.45 * (TAU * 14.5 * t).sin();
-                let frame_buzz = ((TAU * 59.94 * t).sin() * 0.42
-                    + (TAU * 179.82 * t).sin() * 0.25)
-                    * buzz_gate;
+                let frame_buzz =
+                    ((TAU * 59.94 * t).sin() * 0.42 + (TAU * 179.82 * t).sin() * 0.25) * buzz_gate;
                 let crackle = if rng.next_unit() < 0.035 {
                     rng.next_bipolar() * 1.25
                 } else {
@@ -662,7 +667,11 @@ pub fn synth_preset(
                 let pan = -0.18 + rng.next_unit() * 0.36;
                 let gl = (1.0 - pan).clamp(0.5, 1.0);
                 let gr = (1.0 + pan).clamp(0.5, 1.0);
-                let amp = if is_space { 0.88 } else { 0.56 + rng.next_unit() * 0.24 };
+                let amp = if is_space {
+                    0.88
+                } else {
+                    0.56 + rng.next_unit() * 0.24
+                };
                 let body_hz = if is_space { 145.0 } else { 220.0 * pitch };
                 for k in 0..len {
                     let idx = start + k;
@@ -1286,7 +1295,8 @@ pub fn synth_bed(kind: BedKind, total_frames: usize, sample_rate: u32, seed: u64
                 let sub = (TAU * 55.0 * t).sin() * 0.30;
                 let root = (TAU * 110.0 * t).sin() * 0.24;
                 let fifth = (TAU * 164.81 * t).sin() * 0.16 * pulse;
-                let minor_tension = (TAU * 233.08 * t).sin() * 0.08 * (0.5 + 0.5 * (TAU * 0.05 * t).cos());
+                let minor_tension =
+                    (TAU * 233.08 * t).sin() * 0.08 * (0.5 + 0.5 * (TAU * 0.05 * t).cos());
                 let air = lp.process(rng.next_bipolar()) * 0.10;
                 let l = ((sub + root + fifth + minor_tension) * breathe + air).tanh() * 0.52;
                 let r = ((sub + (TAU * 110.35 * t).sin() * 0.24 + fifth * 0.92 + minor_tension)
@@ -1347,7 +1357,11 @@ mod tests {
             assert_eq!(pcm.len(), 96_000);
             let peak = pcm.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
             assert!(pcm.iter().all(|v| v.is_finite()), "Non-finite in {:?}", bed);
-            assert!(peak > 0.02, "Bed {:?} unexpectedly silent (peak={peak})", bed);
+            assert!(
+                peak > 0.02,
+                "Bed {:?} unexpectedly silent (peak={peak})",
+                bed
+            );
         }
     }
 
