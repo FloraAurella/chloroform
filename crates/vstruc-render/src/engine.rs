@@ -175,11 +175,7 @@ pub fn render_timeline_to_mp4(
                     .or(global_posterize_fps);
 
                 let (local_frame, global_frame) = if let Some(pfps) = eff_posterize {
-                    let step = (fps / pfps.max(1)).max(1);
-                    (
-                        (raw_local_frame / step) * step,
-                        (raw_global_frame / step) * step,
-                    )
+                    (posterized_frame(raw_local_frame,fps,pfps),posterized_frame(raw_global_frame,fps,pfps))
                 } else {
                     (raw_local_frame, raw_global_frame)
                 };
@@ -262,4 +258,20 @@ fn frame_budget_limits_pool_and_scratch(){
  assert!(bytes*(batch*depth+batch.min(threads))<=budget.max(2*bytes));
  }
  assert_eq!(buffer_plan(4,4,2,Some(0),1),(1,1));
+}
+
+#[test]
+fn fractional_cadence_holds_across_batches(){
+ for (fps,target) in [(30,8),(30,20),(24,8)]{
+ let frames:Vec<_>=(0..fps*60).collect();
+ let sampled:Vec<_>=frames.chunks(7).flat_map(|batch|batch.iter().map(|&i|posterized_frame(i,fps,target))).collect();
+ assert_eq!(sampled.len(),frames.len());
+ for (second,chunk) in sampled.chunks(fps as usize).enumerate(){assert_eq!(chunk[0],second as u32*fps);assert_eq!(chunk.windows(2).filter(|pair|pair[0]!=pair[1]).count()+1,target as usize);}
+ }
+}
+
+// Select the first source frame in each target-time bucket, without cumulative rounding.
+fn posterized_frame(frame:u32,fps:u32,target:u32)->u32{
+ let bucket=frame as u64*target as u64/fps as u64;
+ (bucket*fps as u64).div_ceil(target as u64) as u32
 }
