@@ -169,14 +169,20 @@ In `tape.yaml`, embed 3D scenes directly with `type: scene3d` (optional `camera_
 ```yaml
 - id: outdoor_3d_reveal
   type: scene3d
-  preset: rainy_courtyard     # or `script: assets/my_3d.py` + optional `glb_model: assets/prop.glb`
-  fog_density: 0.024
-  rain_intensity: 0.85
-  curtain_open: true
-  figure_animate: true
-  heading: "02:17 // 602 室卧室窗台"
-  caption: "你轻轻拉开了窗帘一角，望向雨夜中的小区中庭……"
-  narration: "暴雨倾盆，中庭那盏老路灯正在诡异地转为血红色。"
+  preset: rainy_courtyard
+  duration_sec: 6.0
+  # 省略 narration！让观众沉浸在推开窗帘、暴雨和红灯逼近的压迫感中
+  caption: "02:17 · 窗外"
+  sub_bass_hit: true
+  audio:
+    - offset_sec: 0.1
+      gain: 0.42
+      source: { kind: synth, preset: whistle_wind, duration_sec: 5.6 }
+      fx: { reverb: 0.35 }
+    - offset_sec: 2.0
+      gain: 0.32
+      source: { kind: synth, preset: distant_siren, duration_sec: 3.4 }
+      fx: { pan: -0.45, reverb: 0.50 }
 ```
 
 > **Audio Anti-Overlap Guarantee**: `duration_sec` alongside `narration` acts as a minimum floor (`min_sec`) so TTS never truncates or overlaps across cuts; all clip SFX/reverb tails fade smoothly within clip boundaries by default (`allow_tail_bleed: false`), and `vstruc assets --json` reports exact `audio_audit` metrics (`tts_overlaps`, `clamped_clip_events`).

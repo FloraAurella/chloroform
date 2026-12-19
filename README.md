@@ -76,7 +76,9 @@ flowchart LR
 | [`crates/vstruc-audio`](crates/vstruc-audio) | 纯 Rust 48kHz 立体声程序化音效、11 种环境底噪、10 种乐器音序器、参数化合成器、13 种 DSP、TTS 缓存与自动闪避混音器 |
 | [`crates/vstruc-render`](crates/vstruc-render) | `cosmic-text` 排版引擎、`resvg` SVG 光栅化、外部视频预解码器、静态底座缓存 + 动态合成器、无除法融合 VHS/CRT 后期特效、FFmpeg 管道编码器 |
 | [`crates/vstruc-pack-analog`](crates/vstruc-pack-analog) | 8 套内置频道模板、自定义模板持久化加载器、17 种高层场景原语编译（含 `tv_broadcast` / `cable_schedule` / `sketch_card` / `waveform_card` / `video_card` 等） |
-| [`crates/vstruc-cli`](crates/vstruc-cli) | 统一命令行入口 `vstruc`（`channels` / `template` / `audio` / `init` / `schema` / `validate` / `assets` / `render` / `inspect`） |
+| [`crates/vstruc-pack-screenlife`](crates/vstruc-pack-screenlife) | 桌面场景、窗口与操作时间轴编译 |
+| [`crates/vstruc-sandbox`](crates/vstruc-sandbox) | Blender 与 Software3D 场景预览、视频渲染与缓存 |
+| [`crates/vstruc-cli`](crates/vstruc-cli) | 统一命令行入口 `vstruc`（`sandbox` / `channels` / `template` / `audio` / `init` / `schema` / `validate` / `assets` / `render` / `inspect`） |
 
 ---
 
@@ -96,7 +98,7 @@ flowchart LR
 ## Quick Start（快速开始）
 
 ### 1. 环境依赖
-- **Rust toolchain**（1.80+）
+- **Rust toolchain**（1.88+）
 - **FFmpeg & FFprobe**（`brew install ffmpeg`）
 - 可选：`edge-tts`（未安装时 macOS 自动无缝回退本地离线 `say`，Linux/无 TTS 环境支持 `silent` 估算对轨）
 
@@ -105,8 +107,8 @@ flowchart LR
 git clone https://github.com/FloraAurella/video-struc.git
 cd video-struc
 
-# 运行全部 12 项单元测试
-cargo test --workspace
+# 运行工作区测试
+cargo test --workspace --locked
 
 # 编译发布版二进制（位于 ./target/release/vstruc）
 cargo build --release
