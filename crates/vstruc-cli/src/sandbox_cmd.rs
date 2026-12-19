@@ -23,6 +23,32 @@ impl From<CliSandboxBackend> for SandboxBackend {
     }
 }
 
+#[derive(clap::Args,Debug)]
+pub struct PreviewOverrides {
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        fps: Option<u32>,
+        #[arg(long)]
+        duration: Option<f32>,
+        #[arg(long)]
+        samples: Option<u32>,
+        #[arg(long, value_enum)]
+        backend: Option<CliSandboxBackend>,
+}
+impl PreviewOverrides {
+ fn apply(self,spec:&mut Scene3dSpec){
+ spec.width=self.width.unwrap_or(spec.width);
+ spec.height=self.height.unwrap_or(spec.height);
+ spec.fps=self.fps.unwrap_or(spec.fps);
+ spec.duration_sec=self.duration.unwrap_or(spec.duration_sec);
+ spec.samples=self.samples.unwrap_or(spec.samples);
+ if let Some(backend)=self.backend{spec.backend=backend.into();}
+ }
+}
+
 #[derive(Subcommand, Debug)]
 pub enum SandboxAction {
     /// Check local 3D sandbox backend status (Blender Metal/EEVEE availability & fallback).
@@ -48,18 +74,8 @@ pub enum SandboxAction {
         /// Frame number to preview (1-based).
         #[arg(long, default_value_t = 90)]
         frame: u32,
-        #[arg(long, default_value_t = 1280)]
-        width: u32,
-        #[arg(long, default_value_t = 720)]
-        height: u32,
-        #[arg(long, default_value_t = 30)]
-        fps: u32,
-        #[arg(long, default_value_t = 5.0)]
-        duration: f32,
-        #[arg(long, default_value_t = 16)]
-        samples: u32,
-        #[arg(long, value_enum, default_value_t = CliSandboxBackend::Auto)]
-        backend: CliSandboxBackend,
+        #[command(flatten)]
+        overrides: PreviewOverrides,
         #[arg(long)]
         cache_dir: Option<PathBuf>,
         #[arg(long)]
@@ -155,22 +171,12 @@ pub fn handle_sandbox_command(action: SandboxAction) -> Result<()> {
             preset,
             output,
             frame,
-            width,
-            height,
-            fps,
-            duration,
-            samples,
-            backend,
+            overrides,
             cache_dir,
             json,
         } => {
             let (mut spec, base_dir) = load_scene3d_spec(input.as_deref(), preset.as_deref())?;
-            spec.width = width;
-            spec.height = height;
-            spec.fps = fps;
-            spec.duration_sec = duration;
-            spec.samples = samples;
-            spec.backend = backend.into();
+            overrides.apply(&mut spec);
             let cache = cache_dir.unwrap_or_else(|| base_dir.join(".vstruc-cache"));
             let rep = render_scene3d_preview(&spec, &base_dir, &cache, frame, &output)?;
             if json {
@@ -295,4 +301,20 @@ fn load_scene3d_spec(input: Option<&Path>, preset: Option<&str>) -> Result<(Scen
         }
         Ok((spec, PathBuf::from(".")))
     }
+}
+
+#[test]
+fn preview_overrides_preserve_scene_settings(){
+ use clap::Parser;
+ #[derive(Parser)] struct Args{#[command(subcommand)]action:SandboxAction}
+ let parse=|extra:&[&str],mut scene:Scene3dSpec|{
+ let args=Args::parse_from(["sandbox","preview","-o","preview.png"].into_iter().chain(extra.iter().copied()));
+ let SandboxAction::Preview{overrides,..}=args.action else{unreachable!()};
+ overrides.apply(&mut scene);scene
+ };
+ let scene=Scene3dSpec{width:360,height:640,fps:24,duration_sec:10.,samples:4,backend:SandboxBackend::Software3d,..Default::default()};
+ assert_eq!(serde_json::to_value(parse(&[],scene.clone())).unwrap(),serde_json::to_value(&scene).unwrap());
+ let wide=parse(&["--width","480"],scene.clone());
+ assert_eq!(serde_json::to_value(wide).unwrap(),serde_json::to_value(Scene3dSpec{width:480,..scene}).unwrap());
+ let defaults=parse(&[],Scene3dSpec::default());assert_eq!((defaults.width,defaults.height,defaults.fps,defaults.duration_sec,defaults.samples),(1280,720,30,5.,16));
 }
