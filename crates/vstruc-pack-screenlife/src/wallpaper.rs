@@ -3,7 +3,7 @@ use image::{ImageBuffer, Rgb};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
-const WALLPAPER_FILENAME: &str = "xp_bliss_photo_v3.png";
+const WALLPAPER_FILENAME: &str = "xp_bliss_meadow_v4.png";
 const WP_W: u32 = 1920;
 const WP_H: u32 = 1080;
 
@@ -45,15 +45,15 @@ pub fn ensure_procedural_bliss_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
 fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
     // 1. Rolling terrain profile heights (normalized screen Y, smaller = higher)
     let ridge_y =
-        0.665 - 0.045 * ((u - 0.86) * 4.5).cos().max(0.0) - 0.018 * fbm2(u * 6.5 + 1.3, 2.7, 4)
+        0.665 - 0.045 * ((u - 0.86) * 4.5).cos().max(0.0) - 0.052 * fbm2(u * 11.5 + 1.3, 2.7, 7)
             + 0.025 * (1.0 - smoothstep(0.65, 1.0, u));
 
-    let back_hill_y = 0.638 + 0.048 * (u * 3.1 - 0.4).sin() - 0.020 * ((u - 0.25) * 4.0).cos()
+    let back_hill_y = 0.628 + 0.048 * (u * 3.1 - 0.4).sin() - 0.020 * ((u - 0.25) * 4.0).cos()
         + 0.008 * fbm2(u * 5.0 + 4.1, 1.2, 3);
 
     // Classic iconic sunlit foreground rolling hill sloping from mid-left down toward right valley
-    let front_hill_y = 0.565 + 0.125 * smoothstep(0.0, 0.88, u) - 0.032 * (u * 4.2 + 0.5).sin()
-        + 0.005 * fbm2(u * 7.0 + 9.2, 3.4, 3);
+    let front_hill_y = 0.524 + 0.162 * smoothstep(0.0, 0.88, u) - 0.032 * (u * 4.2 + 0.5).sin()
+        + 0.009 * fbm2(u * 7.0 + 9.2, 3.4, 3);
 
     let grain = (hash2d(px, py) - 0.5) * 0.010;
 
@@ -62,52 +62,44 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
     let mut col = sky_gradient(sky_t);
 
     if v < front_hill_y + 0.02 {
-        // Gentle perspective cloud plane + volumetric cumulus billows (avoid over-squashing into streaks)
-        let elev = (0.94 - v * 0.58).max(0.32);
-        let cx = (u - 0.45) / elev * 1.45 + 2.4;
-        let cy = (v * 1.95) / elev + 1.1;
-
-        let warp_x = fbm2(cx * 0.65 + 2.1, cy * 0.65 + 0.7, 4) * 0.78;
-        let warp_y = fbm2(cx * 0.65 + 8.3, cy * 0.65 + 5.1, 4) * 0.62;
-
-        // Sculpted cumulus cloud banks + natural ragged fBm billow edges
-        let billow = fbm2(cx * 0.92 + warp_x, cy * 1.05 + warp_y, 5);
-        let puffs = fbm2(cx * 2.35 - warp_y * 0.45, cy * 2.45 + warp_x * 0.45, 4);
-        let cirrus_n = fbm2(cx * 0.48 + u * 1.6, cy * 1.55, 4);
-
-        // Iconic sunlit cumulus clusters floating in mid-right & upper sky
-        let c1 = (-(((u - 0.76) / 0.24).powi(2) + ((v - 0.34) / 0.16).powi(2))).exp();
-        let c2 = (-(((u - 0.52) / 0.20).powi(2) + ((v - 0.46) / 0.13).powi(2))).exp();
-        let c3 = (-(((u - 0.88) / 0.22).powi(2) + ((v - 0.14) / 0.14).powi(2))).exp();
-        let c4 = (-(((u - 0.28) / 0.22).powi(2) + ((v - 0.28) / 0.14).powi(2))).exp() * 0.75;
-        let bank = (c1 + c2 * 0.9 + c3 * 0.85 + c4).clamp(0.0, 1.35);
-
-        let density_raw = billow * 0.62 + puffs * 0.26 + bank * 0.44 - 0.64;
-        let cloud_alpha = smoothstep(0.0, 0.28, density_raw);
-
-        // Directional sunlit rim shading (sun high upper-left)
-        let d_sun = fbm2((cx - 0.12) * 0.92 + warp_x, (cy - 0.16) * 1.05 + warp_y, 4) * 0.62
-            + fbm2(
-                (cx - 0.12) * 2.35 - warp_y * 0.45,
-                (cy - 0.16) * 2.45 + warp_x * 0.45,
-                3,
-            ) * 0.26
-            + bank * 0.44
-            - 0.64;
-        let lit = ((density_raw - d_sun) * 4.2 + 0.64 - v * 0.22).clamp(0.0, 1.0);
-
-        // Cool atmospheric blue-gray underside vs pure sunlit white cumulus crown
-        let c_shadow = [0.62, 0.73, 0.86];
-        let c_bright = [1.0, 0.996, 0.99];
-        let cloud_col = lerp3(c_shadow, c_bright, smoothstep(0.10, 0.82, lit));
-
-        // Delicate wispy cirrus trails across high cobalt sky
-        let cirrus_a = smoothstep(0.58, 0.84, cirrus_n) * 0.26 * (1.0 - sky_t * 0.40);
-        col = lerp3(col, [0.92, 0.96, 1.0], cirrus_a);
-
-        // Soft horizon blend
-        let horiz_fade = 1.0 - smoothstep(0.56, 0.72, v) * 0.25;
-        col = lerp3(col, cloud_col, (cloud_alpha * horiz_fade).clamp(0.0, 0.98));
+        // Separate banks and rounded towers, with progressively tighter texture
+        // towards the horizon. The wind bends the high edges towards the east.
+        let scale = (1.0 - v).max(0.28);
+        let x = (u - 0.5) * 10. / scale;
+        let y = v * 5.5 / scale;
+        let turbulence = fbm2(x + 1.5, y, 7) - 0.5;
+        let detail = fbm2(x * 3.6, y * 4.2, 5) - 0.5;
+        let mut density = -1.0_f32;
+        let mut shade = 0.;
+        for (cx, cy, rx, ry) in [
+            (0.09, 0.33, 0.15, 0.065),
+            (0.18, 0.30, 0.073, 0.085),
+            (0.26, 0.345, 0.097, 0.039),
+            (0.43, 0.136, 0.080, 0.028),
+            (0.53, 0.12, 0.064, 0.026),
+            (0.65, 0.35, 0.104, 0.049),
+            (0.75, 0.31, 0.108, 0.093),
+            (0.81, 0.245, 0.078, 0.12),
+            (0.90, 0.29, 0.140, 0.079),
+            (0.99, 0.21, 0.087, 0.105),
+            (0.49, 0.485, 0.185, 0.041),
+            (0.36, 0.46, 0.055, 0.054),
+            (0.90, 0.526, 0.19, 0.04),
+        ] {
+            let dy = (v - cy) / ry;
+            let d = 1. - ((u - cx + (v - cy) * 0.32) / rx).powi(2) - dy * dy;
+            if d > density {
+                density = d;
+                shade = dy;
+            }
+        }
+        let billow = turbulence * 3.8 + detail * 1.45;
+        let alpha = smoothstep(-0.53, 0.51, density + billow);
+        let light = (0.74 - shade * 0.34 - turbulence * 0.58 + detail * 0.38).clamp(0., 1.);
+        let cloud = lerp3([0.52, 0.65, 0.84], [1., 1., 0.995], light);
+        let wisps = fbm2(x * 0.38, y * 3.7 + 2. * turbulence, 5);
+        col = lerp3(col, [0.84, 0.92, 1.], smoothstep(0.51, 0.88, wisps) * 0.39);
+        col = lerp3(col, cloud, alpha * 0.98);
     }
 
     // 3. Distant blue-green foothills ridge (visible right-side beyond meadow)
@@ -148,18 +140,20 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
         let macro_shade = fbm2(u * 4.6 + 1.1, h_depth * 3.8 + 0.5, 4);
         let contour_stripes = fbm2(u * 14.0, h_depth * 42.0 + u * 6.0, 3);
         let fine_blades = fbm2(gx * 4.5, gy * 11.0, 3);
-        let micro_sparkle = value_noise(u * 420.0, v * 580.0);
+        let micro_sparkle = value_noise(u * 1230.0 + v * 155., v * 436.0);
 
         // Sunlit upper-left ridge vs lush deep shadowed lower-right trough
         let sun_slope = (1.0 - h_depth * 0.55) * (0.72 + 0.34 * (1.0 - u * 0.65));
         let cloud_shadow = smoothstep(0.32, 0.74, macro_shade);
 
-        let dark_grass = [0.16, 0.37, 0.055];
-        let mid_grass = [0.34, 0.60, 0.095];
-        let bright_grass = [0.56, 0.78, 0.16];
+        let dark_grass = [0.055, 0.255, 0.046];
+        let mid_grass = [0.28, 0.594, 0.056];
+        let bright_grass = [0.62, 0.83, 0.18];
         let golden_tip = [0.74, 0.87, 0.28];
 
-        let base_tone = (sun_slope * 0.68 + cloud_shadow * 0.38 - 0.12).clamp(0.0, 1.0);
+        let base_tone = (sun_slope * 0.76 + cloud_shadow * 0.51 - 0.19
+            + (contour_stripes - 0.5) * 0.19)
+            .clamp(0.0, 1.0);
         let mut gcol = if base_tone < 0.55 {
             lerp3(dark_grass, mid_grass, base_tone / 0.55)
         } else {
@@ -176,7 +170,7 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
         gcol = lerp3(
             gcol,
             golden_tip,
-            smoothstep(0.70, 0.96, micro_sparkle) * (0.14 + 0.16 * h_depth),
+            smoothstep(0.70, 0.96, micro_sparkle) * (0.19 + 0.43 * h_depth),
         );
 
         // Subtle distant atmospheric warmth right along the hill crest
@@ -196,8 +190,8 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
 
 #[inline]
 fn sky_gradient(t: f32) -> [f32; 3] {
-    let zenith = [0.11, 0.35, 0.83];
-    let mid = [0.27, 0.53, 0.91];
+    let zenith = [0.034, 0.24, 0.685];
+    let mid = [0.20, 0.54, 0.947];
     let horizon = [0.66, 0.82, 0.97];
     if t < 0.52 {
         lerp3(zenith, mid, smoothstep(0.0, 0.52, t))

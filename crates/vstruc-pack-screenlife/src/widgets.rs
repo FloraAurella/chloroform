@@ -1,6 +1,6 @@
 use crate::icons::{
-    build_waveform_svg, desktop_icon_svg, SVG_ALERT_RED, SVG_AVATAR_RETRO, SVG_CHATGPT_MARK,
-    SVG_CHECK_GREEN, SVG_FILE_DOC, SVG_GEMINI_CUSTOMIZE, SVG_GEMINI_GEAR, SVG_GEMINI_LIBRARY,
+    avatar_svg, build_waveform_svg, desktop_icon_svg, file_icon_svg, SVG_ALERT_RED,
+    SVG_CHATGPT_MARK, SVG_CHECK_GREEN, SVG_GEMINI_CUSTOMIZE, SVG_GEMINI_GEAR, SVG_GEMINI_LIBRARY,
     SVG_GEMINI_MIC, SVG_GEMINI_NEW_CHAT, SVG_GEMINI_REPLY_ACTIONS, SVG_GEMINI_SCHEDULE,
     SVG_GEMINI_SEND_BLUE, SVG_GEMINI_SIDEBAR_TOGGLE, SVG_GEMINI_SPARKLE, SVG_GEMINI_SPARKLE_MINI,
     SVG_GEMINI_TOP_SCRIM, SVG_GEMINI_WELCOME_GLOW, SVG_ICON_FETION, SVG_ICON_FOLDER, SVG_ICON_IE,
@@ -70,7 +70,7 @@ pub fn build_desktop_layers(
         emit_toast(state, &mut layers);
     }
 
-    // 6. High-detail Windows XP Luna Taskbar
+    // 6. OS-specific shell, independent of wallpaper selection
     emit_xp_taskbar(state, &mut layers);
 
     // 7. Animated or resting OS Mouse Cursor
@@ -171,12 +171,12 @@ fn emit_wallpaper(state: &DesktopState, layers: &mut Vec<Layer>) {
 
 fn emit_desktop_icons(state: &DesktopState, layers: &mut Vec<Layer>) {
     let start_y = 0.022f32;
-    let step_y = 0.124f32;
+    let step_y = 0.128f32;
     for (idx, label) in state.config.icons.iter().take(7).enumerate() {
         let y = start_y + idx as f32 * step_y;
         layers.push(Layer::SvgInline {
             svg: desktop_icon_svg(label).to_string(),
-            rect: NormRect::new(0.019, y, 0.036, 0.064),
+            rect: NormRect::new(0.022, y, 0.036, 0.064),
             opacity: 1.0,
             clip_rect: None,
             scroll_y_start: 0.0,
@@ -186,7 +186,7 @@ fn emit_desktop_icons(state: &DesktopState, layers: &mut Vec<Layer>) {
         });
         layers.push(simple_text(
             label,
-            NormRect::new(0.004, y + 0.065, 0.068, 0.048),
+            NormRect::new(0.001, y + 0.065, 0.078, 0.060),
             11.2,
             Rgba::rgb(255, 255, 255),
             TextAlign::Center,
@@ -197,257 +197,175 @@ fn emit_desktop_icons(state: &DesktopState, layers: &mut Vec<Layer>) {
     }
 }
 
-fn emit_xp_taskbar(state: &DesktopState, layers: &mut Vec<Layer>) {
-    let bar_y = 0.946;
-    let bar_h = 0.054;
-    // Authentic multi-band glossy XP Luna blue taskbar
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(0.0, bar_y, 1.0, bar_h),
-        radius_px: 0.0,
-        color: Rgba::rgb(36, 98, 214),
-        gradient_end_color: Some(Rgba::rgb(22, 62, 162)),
-        border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Top Luna glass highlight rim
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(0.0, bar_y, 1.0, 0.008),
-        radius_px: 0.0,
-        color: Rgba::rgb(92, 158, 250),
-        gradient_end_color: Some(Rgba::rgb(46, 114, 226)),
-        border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-
-    // Iconic XP embossed green Start button
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(-0.008, bar_y, 0.098, bar_h),
-        radius_px: 14.0,
-        color: Rgba::rgb(96, 192, 74),
-        gradient_end_color: Some(Rgba::rgb(36, 122, 32)),
-        border_color: Some(Rgba::rgb(26, 86, 22)),
-        border_width: 1.4,
-        shadow_color: Some(Rgba::new(0, 0, 0, 65)),
-        shadow_blur_px: 4.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Specular glass highlight on upper half of Start button
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(0.0, bar_y + 0.002, 0.084, 0.015),
-        radius_px: 8.0,
-        color: Rgba::new(210, 255, 196, 95),
-        gradient_end_color: Some(Rgba::new(140, 228, 120, 12)),
-        border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Authentic 4-pane waving Windows flag SVG
-    layers.push(Layer::SvgInline {
-        svg: SVG_XP_FLAG.to_string(),
-        rect: NormRect::new(0.009, bar_y + 0.011, 0.019, 0.032),
+fn ornament(svg: impl Into<String>, rect: NormRect) -> Layer {
+    Layer::SvgInline {
+        svg: svg.into(),
+        rect,
         opacity: 1.0,
         clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
+        scroll_y_start: 0.,
+        scroll_y_end: 0.,
+        visible_start: 0.,
+        visible_end: 1.,
+    }
+}
+
+// All dimensions inside the chrome artwork are in reference pixels. Keep text in
+// TextBox layers so the renderer can still measure it and report reading issues.
+fn bevel(x: f32, y: f32, w: f32, h: f32, pressed: bool) -> String {
+    let (light, shadow, edge, face) = if pressed {
+        ("#46453f", "#fff", "#86847c", "#ecebe5")
+    } else {
+        ("#fff", "#838176", "#393830", "#d4d0c8")
+    };
+    format!(
+        r##"<g transform="translate({x} {y})"><rect width="{w}" height="{h}" fill="{face}"/>
+    <path d="M0 {h}V0H{w}" stroke="{light}" stroke-width="2" fill="none"/>
+    <path d="M0 {h}H{w}V0" stroke="{edge}" stroke-width="2" fill="none"/>
+    <path d="M1 {bottom}H{right}V1" stroke="{shadow}" fill="none"/></g>"##,
+        bottom = h - 1.5,
+        right = w - 1.5
+    )
+}
+
+fn caption(text: &str, units: usize) -> String {
+    let mut used = 0;
+    for (i, c) in text.char_indices() {
+        used += if c.is_ascii() { 1 } else { 2 };
+        if used > units {
+            return format!("{}…", &text[..i]);
+        }
+    }
+    text.to_owned()
+}
+
+fn focused(state: &DesktopState, id: &str) -> bool {
+    state.z_order.last().is_some_and(|win| win == id)
+}
+
+fn emit_xp_taskbar(state: &DesktopState, layers: &mut Vec<Layer>) {
+    let os = state.config.os;
+    let classic = os == DesktopOs::XpClassic;
+    let ink = if classic {
+        Rgba::rgb(16, 16, 16)
+    } else {
+        Rgba::rgb(255, 255, 255)
+    };
+    let shadow = (!classic).then_some(Rgba::new(8, 32, 72, 180));
+    let surface=match os {
+        DesktopOs::XpBliss=>r##"<defs>
+        <linearGradient id="rail" x2="0" y2="1"><stop stop-color="#579af9"/><stop offset=".065" stop-color="#2f74ef"/><stop offset=".18" stop-color="#1555d4"/><stop offset=".78" stop-color="#2462de"/><stop offset="1" stop-color="#103c9f"/></linearGradient>
+        <linearGradient id="start" x2="0" y2="1"><stop stop-color="#b4e77f"/><stop offset=".12" stop-color="#68bb4d"/><stop offset=".42" stop-color="#389436"/><stop offset=".81" stop-color="#46a23a"/><stop offset="1" stop-color="#126516"/></linearGradient>
+        <linearGradient id="tray" x2="0" y2="1"><stop stop-color="#88dfff"/><stop offset=".17" stop-color="#0f97ef"/><stop offset=".77" stop-color="#149cef"/><stop offset="1" stop-color="#0867c9"/></linearGradient></defs>
+        <path fill="url(#rail)" d="M0 0H1280V39H0Z"/><path fill="url(#tray)" stroke="#0657b6" d="M1086 0H1281V39H1086Q1080 19 1086 0"/>
+        <path fill="#123f87" d="M0 0H107Q129 19 107 39H0Z"/><path fill="url(#start)" stroke="#26732a" d="M-2 0H104C118 0 118 39 104 39H-2Z"/>
+        <path fill="none" stroke="#e0ffb3" opacity=".65" d="M0 2H101Q110 2 111 10"/><path d="M104 36Q115 22 109 8" stroke="#236122" fill="none" stroke-width="2"/>
+        <path stroke="#8cddff" d="M1087 4V35M121 6V33"/>"##.into(),
+        DesktopOs::XpClassic=>format!(r##"<rect width="1280" height="39" fill="#d4d0c8"/><path stroke="#fff" d="M0 1H1280M118 5V35"/><path stroke="#777" d="M117 5V35"/>{}{}"##,bevel(4.,4.,105.,31.,false),bevel(1084.,4.,192.,31.,true)),
+        DesktopOs::DarkMonitor=>r##"<rect width="1280" height="39" fill="#171e29"/><path stroke="#536a78" d="M0 1H1280M114 6V33M1086 6V33"/>"##.into(),
+    };
+    let mut bar = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 39">{surface}<rect x="1045" y="8" width="32" height="23" rx="2" fill="#1c51ab" stroke="#82b3ec"/>"##
+    );
+    let tabs = state.open_taskbar_tabs();
+    let step = (913. / tabs.len().max(1) as f32).min(192.);
+    for (i, (id, _)) in tabs.iter().enumerate() {
+        let x = 126. + i as f32 * step;
+        let active = focused(state, id);
+        if classic {
+            bar.push_str(&bevel(x, 5., step - 5., 29., active));
+        } else {
+            let (face, top, bottom) = match (os, active) {
+                (DesktopOs::DarkMonitor, true) => ("#344958", "#66cfd2", "#273844"),
+                (DesktopOs::DarkMonitor, false) => ("#242f3b", "#40505d", "#17212a"),
+                (_, true) => ("#184da9", "#0a347f", "#73a4ef"),
+                (_, false) => ("#397ef2", "#87c2ff", "#0f46ac"),
+            };
+            bar.push_str(&format!(r##"<g transform="translate({x} 5)"><rect width="{}" height="29" rx="4" fill="{face}" stroke="{bottom}"/><path stroke="{top}" stroke-width="2" d="M2 25V4Q2 1 5 1H{}" fill="none"/></g>"##,step-5.,step-10.));
+        }
+    }
+    bar.push_str("</svg>");
+    layers.push(ornament(bar, NormRect::new(0., 0.946, 1., 0.054)));
+    layers.push(ornament(
+        SVG_XP_FLAG,
+        NormRect::new(0.009, 0.952, 0.023, 0.041),
+    ));
     layers.push(simple_text(
         "开始",
-        NormRect::new(0.031, bar_y + 0.010, 0.054, 0.036),
-        16.0,
-        Rgba::rgb(255, 255, 255),
+        NormRect::new(0.035, 0.954, 0.047, 0.040),
+        19.,
+        ink,
         TextAlign::Left,
         true,
-        Some(Rgba::new(12, 54, 10, 210)),
+        shadow,
         None,
     ));
-
-    // Open window taskbar tabs with embedded app icons
-    let top_focused = state.z_order.last().map(|s| s.as_str()).unwrap_or("");
-    let tabs = state.open_taskbar_tabs();
-    for (idx, (id, label)) in tabs.iter().take(4).enumerate() {
-        let tx = 0.098 + idx as f32 * 0.148;
-        let active = id == top_focused;
-        layers.push(Layer::RoundedRect {
-            rect: NormRect::new(tx, bar_y + 0.008, 0.142, 0.039),
-            radius_px: 4.5,
-            color: if active {
-                Rgba::rgb(22, 68, 162)
-            } else {
-                Rgba::rgb(64, 134, 238)
-            },
-            gradient_end_color: Some(if active {
-                Rgba::rgb(16, 50, 128)
-            } else {
-                Rgba::rgb(42, 104, 206)
-            }),
-            border_color: Some(if active {
-                Rgba::rgb(14, 44, 112)
-            } else {
-                Rgba::rgb(116, 172, 248)
-            }),
-            border_width: 1.0,
-            shadow_color: None,
-            shadow_blur_px: 0.0,
-            shadow_offset_y: 0.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        let tab_icon = match id.as_str() {
-            "ai" => {
-                if state.config.ai_skin == AiSkin::Gemini {
-                    SVG_GEMINI_SPARKLE_MINI
-                } else {
-                    SVG_CHATGPT_MARK
-                }
-            }
+    for (i, (id, label)) in tabs.iter().enumerate() {
+        let active = focused(state, id);
+        let tx = (126. + i as f32 * step + if active { 1. } else { 0. }) / REF_W;
+        let icon = match id.as_str() {
+            "ai" if state.config.ai_skin == AiSkin::Gemini => SVG_GEMINI_SPARKLE_MINI,
+            "ai" => SVG_CHATGPT_MARK,
             "qq" => SVG_ICON_QQ,
-            "explorer" => SVG_ICON_FOLDER,
             "browser" => SVG_ICON_IE,
             "terminal" => SVG_ICON_TERMINAL,
             _ => SVG_ICON_FOLDER,
         };
-        layers.push(Layer::SvgInline {
-            svg: tab_icon.to_string(),
-            rect: NormRect::new(tx + 0.007, bar_y + 0.014, 0.015, 0.026),
-            opacity: 1.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
+        layers.push(ornament(
+            icon,
+            NormRect::new(tx + 0.006, 0.960, 0.015, 0.026),
+        ));
         layers.push(simple_text(
-            label,
-            NormRect::new(tx + 0.026, bar_y + 0.014, 0.112, 0.028),
-            12.0,
-            Rgba::rgb(245, 249, 255),
+            &caption(
+                &if id == "qq" {
+                    format!(
+                        "与 {} 聊天",
+                        state
+                            .qq
+                            .contact
+                            .split(['(', '（'])
+                            .next()
+                            .unwrap_or_default()
+                    )
+                } else {
+                    label.clone()
+                },
+                13,
+            ),
+            NormRect::new(tx + 0.025, 0.960, (step - 40.) / REF_W, 0.029),
+            12.,
+            ink,
             TextAlign::Left,
             active,
-            Some(Rgba::new(10, 32, 82, 160)),
+            shadow,
             None,
         ));
     }
-
-    // Language bar "CH" pill just left of tray (classic Chinese XP desktop detail!)
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(0.816, bar_y + 0.011, 0.026, 0.032),
-        radius_px: 3.0,
-        color: Rgba::rgb(26, 84, 186),
-        gradient_end_color: None,
-        border_color: Some(Rgba::rgb(82, 144, 232)),
-        border_width: 0.8,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
     layers.push(simple_text(
         "CH",
-        NormRect::new(0.816, bar_y + 0.014, 0.026, 0.026),
+        NormRect::new(0.816, 0.960, 0.026, 0.026),
         11.5,
-        Rgba::rgb(240, 248, 255),
+        Rgba::rgb(255, 255, 255),
         TextAlign::Center,
         true,
         None,
         None,
     ));
-
-    // Right system tray (bright glossy sky-blue XP strip)
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(0.848, bar_y, 0.152, bar_h),
-        radius_px: 0.0,
-        color: Rgba::rgb(22, 152, 238),
-        gradient_end_color: Some(Rgba::rgb(13, 114, 206)),
-        border_color: Some(Rgba::rgb(11, 82, 158)),
-        border_width: 1.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Tray top gloss highlight
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(0.849, bar_y, 0.151, 0.008),
-        radius_px: 0.0,
-        color: Rgba::new(146, 218, 255, 130),
-        gradient_end_color: Some(Rgba::new(40, 160, 240, 0)),
-        border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Tray icons: QQ penguin + Network dual-screen + Volume speaker
-    for (ix, svg) in [
+    for (x, icon) in [
         (0.858, SVG_ICON_QQ),
         (0.884, SVG_TRAY_NET),
         (0.908, SVG_TRAY_SPEAKER),
     ] {
-        layers.push(Layer::SvgInline {
-            svg: svg.to_string(),
-            rect: NormRect::new(ix, bar_y + 0.012, 0.018, 0.030),
-            opacity: 1.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
+        layers.push(ornament(icon, NormRect::new(x, 0.958, 0.018, 0.030)));
     }
     layers.push(simple_text(
         &state.clock,
-        NormRect::new(0.935, bar_y + 0.013, 0.058, 0.030),
+        NormRect::new(0.935, 0.959, 0.058, 0.030),
         13.5,
-        Rgba::rgb(255, 255, 255),
+        ink,
         TextAlign::Center,
         false,
-        Some(Rgba::new(8, 56, 118, 160)),
+        shadow,
         None,
     ));
 }
@@ -588,7 +506,7 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
         visible_end: 1.0,
     });
     layers.push(Layer::SvgInline {
-        svg: SVG_AVATAR_RETRO.to_string(),
+        svg: avatar_svg(&toast.sender),
         rect: NormRect::new(r.x + 0.013, r.y + 0.052, 0.042, 0.076),
         opacity: 1.0,
         clip_rect: clip,
@@ -2471,7 +2389,7 @@ fn emit_evidence_card(
                 visible_end: 1.0,
             });
             layers.push(Layer::SvgInline {
-                svg: SVG_FILE_DOC.to_string(),
+                svg: file_icon_svg(filename, false).to_string(),
                 rect: NormRect::new(x + 0.012, y + 0.011, 0.024, 0.044),
                 opacity: 1.0,
                 clip_rect: clip,
@@ -2685,34 +2603,17 @@ fn emit_qq_window(
     layers: &mut Vec<Layer>,
 ) {
     let r = state.qq.rect;
-    // Outer XP glossy sky-blue QQ 2008 frame
-    layers.push(Layer::RoundedRect {
-        rect: r,
-        radius_px: 9.0,
-        color: Rgba::rgb(196, 226, 252),
-        gradient_end_color: Some(Rgba::rgb(144, 198, 246)),
-        border_color: Some(Rgba::rgb(26, 102, 208)),
-        border_width: 2.2,
-        shadow_color: Some(Rgba::new(0, 0, 0, 130)),
-        shadow_blur_px: 20.0,
-        shadow_offset_y: 8.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Full XP Luna glossy 3-button titlebar
     let tb_h = 0.044;
-    emit_xp_titlebar_only(
+    emit_xp_chrome(
+        state,
+        "qq",
         r,
-        tb_h,
         &format!("与 {} 聊天中", state.qq.contact),
         SVG_ICON_QQ,
+        Rgba::rgb(179, 215, 248),
         layers,
     );
 
-    // Skeuomorphic QQ 2008 top action toolbar (bespoke SVGs + labels, zero flat text!)
     let tool_y = r.y + tb_h + 0.004;
     let qq_tools = [
         (SVG_QQ_SMS, "短信"),
@@ -2735,7 +2636,7 @@ fn emit_qq_window(
         });
         layers.push(simple_text(
             lbl,
-            NormRect::new(tx + 0.020, tool_y + 0.009, 0.044, 0.024),
+            NormRect::new(tx + 0.020, tool_y + 0.005, 0.044, 0.032),
             11.8,
             Rgba::rgb(18, 56, 114),
             TextAlign::Left,
@@ -2781,7 +2682,7 @@ fn emit_qq_window(
         visible_end: 1.0,
     });
     layers.push(Layer::SvgInline {
-        svg: SVG_AVATAR_RETRO.to_string(),
+        svg: avatar_svg(&state.qq.contact),
         rect: NormRect::new(r.x + 0.015, hdr_y + 0.007, 0.024, 0.042),
         opacity: 1.0,
         clip_rect: None,
@@ -2823,7 +2724,8 @@ fn emit_qq_window(
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    emit_classic_scrollbar(
+    emit_scrollbar(
+        state.config.os,
         NormRect::new(
             log_rect.x + log_rect.w - 0.013,
             log_rect.y + 0.001,
@@ -2966,7 +2868,7 @@ fn emit_qq_window(
                         visible_end: 1.0,
                     });
                     layers.push(Layer::SvgInline {
-                        svg: SVG_FILE_DOC.to_string(),
+                        svg: file_icon_svg(filename, false).to_string(),
                         rect: NormRect::new(log_rect.x + 0.032, card_y + 0.014, 0.030, 0.056),
                         opacity: 1.0,
                         clip_rect: clip,
@@ -3203,6 +3105,8 @@ fn emit_qq_window(
 fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     let r = state.explorer.rect;
     emit_xp_chrome(
+        state,
+        "explorer",
         r,
         &state.explorer.title,
         SVG_ICON_FOLDER,
@@ -3213,7 +3117,7 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     // Classic menu bar
     layers.push(simple_text(
         "文件(F)   编辑(E)   查看(V)   收藏(A)   工具(T)   帮助(H)",
-        NormRect::new(r.x + 0.012, r.y + 0.047, r.w - 0.024, 0.022),
+        NormRect::new(r.x + 0.012, r.y + 0.045, r.w - 0.024, 0.029),
         11.2,
         Rgba::rgb(32, 32, 32),
         TextAlign::Left,
@@ -3247,7 +3151,7 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
         if !lbl.is_empty() {
             layers.push(simple_text(
                 lbl,
-                NormRect::new(ix + 0.018, tb_y + 0.007, 0.042, 0.022),
+                NormRect::new(ix + 0.018, tb_y + 0.007, 0.042, 0.029),
                 11.2,
                 Rgba::rgb(34, 38, 44),
                 TextAlign::Left,
@@ -3262,7 +3166,7 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     let addr_y = tb_y + 0.036;
     layers.push(simple_text(
         "地址(D)",
-        NormRect::new(r.x + 0.012, addr_y + 0.004, 0.046, 0.022),
+        NormRect::new(r.x + 0.012, addr_y + 0.002, 0.046, 0.029),
         11.2,
         Rgba::rgb(68, 68, 68),
         TextAlign::Left,
@@ -3288,7 +3192,7 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     });
     layers.push(Layer::SvgInline {
         svg: SVG_ICON_FOLDER.to_string(),
-        rect: NormRect::new(r.x + 0.060, addr_y + 0.004, 0.012, 0.020),
+        rect: NormRect::new(r.x + 0.060, addr_y + 0.002, 0.012, 0.027),
         opacity: 1.0,
         clip_rect: None,
         scroll_y_start: 0.0,
@@ -3298,7 +3202,7 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     });
     layers.push(simple_text(
         &state.explorer.address,
-        NormRect::new(r.x + 0.076, addr_y + 0.004, r.w - 0.094, 0.022),
+        NormRect::new(r.x + 0.076, addr_y + 0.002, r.w - 0.094, 0.029),
         11.2,
         Rgba::rgb(24, 28, 36),
         TextAlign::Left,
@@ -3325,7 +3229,8 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    emit_classic_scrollbar(
+    emit_scrollbar(
+        state.config.os,
         NormRect::new(
             pane.x + pane.w - 0.013,
             pane.y + 0.001,
@@ -3433,12 +3338,7 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
                 });
             } else {
                 layers.push(Layer::SvgInline {
-                    svg: if item.is_video {
-                        SVG_FILE_DOC
-                    } else {
-                        SVG_ICON_FOLDER
-                    }
-                    .to_string(),
+                    svg: file_icon_svg(&item.name, item.is_video).to_owned(),
                     rect: NormRect::new(ix + cell_w * 0.28, iy + 0.025, cell_w * 0.44, 0.095),
                     opacity: 1.0,
                     clip_rect: None,
@@ -3498,7 +3398,7 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
     };
     layers.push(simple_text(
         &count_str,
-        NormRect::new(r.x + 0.014, sb_y + 0.003, r.w - 0.028, 0.020),
+        NormRect::new(r.x + 0.014, sb_y - 0.001, r.w - 0.028, 0.027),
         10.8,
         Rgba::rgb(52, 54, 60),
         TextAlign::Left,
@@ -3511,6 +3411,8 @@ fn emit_explorer_window(state: &DesktopState, layers: &mut Vec<Layer>) {
 fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut Vec<Layer>) {
     let r = state.browser.rect;
     emit_xp_chrome(
+        state,
+        "browser",
         r,
         &state.browser.page_title,
         SVG_ICON_IE,
@@ -3521,7 +3423,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     // IE6 menu bar
     layers.push(simple_text(
         "文件(F)   编辑(E)   查看(V)   收藏(A)   工具(T)   帮助(H)",
-        NormRect::new(r.x + 0.012, r.y + 0.047, r.w - 0.024, 0.022),
+        NormRect::new(r.x + 0.012, r.y + 0.045, r.w - 0.024, 0.029),
         11.2,
         Rgba::rgb(32, 32, 32),
         TextAlign::Left,
@@ -3556,7 +3458,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
         if !lbl.is_empty() {
             layers.push(simple_text(
                 lbl,
-                NormRect::new(ix + 0.019, tb_y + 0.007, 0.036, 0.022),
+                NormRect::new(ix + 0.019, tb_y + 0.007, 0.036, 0.029),
                 11.2,
                 Rgba::rgb(34, 38, 44),
                 TextAlign::Left,
@@ -3571,7 +3473,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     let addr_y = tb_y + 0.036;
     layers.push(simple_text(
         "地址(D)",
-        NormRect::new(r.x + 0.012, addr_y + 0.004, 0.046, 0.022),
+        NormRect::new(r.x + 0.012, addr_y + 0.002, 0.046, 0.029),
         11.2,
         Rgba::rgb(68, 68, 68),
         TextAlign::Left,
@@ -3597,7 +3499,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     });
     layers.push(Layer::SvgInline {
         svg: SVG_ICON_IE.to_string(),
-        rect: NormRect::new(r.x + 0.060, addr_y + 0.004, 0.012, 0.020),
+        rect: NormRect::new(r.x + 0.060, addr_y + 0.002, 0.012, 0.027),
         opacity: 1.0,
         clip_rect: None,
         scroll_y_start: 0.0,
@@ -3607,7 +3509,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     });
     layers.push(simple_text(
         &state.browser.url,
-        NormRect::new(r.x + 0.076, addr_y + 0.004, r.w - 0.130, 0.022),
+        NormRect::new(r.x + 0.076, addr_y + 0.002, r.w - 0.130, 0.029),
         11.5,
         Rgba::rgb(30, 34, 42),
         TextAlign::Left,
@@ -3634,7 +3536,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     });
     layers.push(simple_text(
         "转到",
-        NormRect::new(r.x + r.w - 0.044, addr_y + 0.004, 0.036, 0.022),
+        NormRect::new(r.x + r.w - 0.044, addr_y + 0.002, 0.036, 0.029),
         11.0,
         Rgba::rgb(255, 255, 255),
         TextAlign::Center,
@@ -3661,7 +3563,8 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    emit_classic_scrollbar(
+    emit_scrollbar(
+        state.config.os,
         NormRect::new(
             page.x + page.w - 0.013,
             page.y + 0.001,
@@ -3701,7 +3604,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     let nav_line = state.browser.nav_tabs.join("      ");
     layers.push(simple_text(
         &nav_line,
-        NormRect::new(page.x + 0.020, nav_y + 0.007, inner_w - 0.040, 0.024),
+        NormRect::new(page.x + 0.020, nav_y + 0.004, inner_w - 0.040, 0.032),
         13.0,
         Rgba::rgb(46, 46, 46),
         TextAlign::Left,
@@ -3826,7 +3729,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     });
     layers.push(simple_text(
         "完毕",
-        NormRect::new(r.x + 0.014, sb_y + 0.003, 0.080, 0.020),
+        NormRect::new(r.x + 0.014, sb_y - 0.001, 0.080, 0.027),
         10.8,
         Rgba::rgb(46, 48, 54),
         TextAlign::Left,
@@ -3836,10 +3739,10 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
     ));
     layers.push(simple_text(
         "Internet",
-        NormRect::new(r.x + r.w - 0.084, sb_y + 0.003, 0.072, 0.020),
+        NormRect::new(r.x + r.w - 0.10, sb_y - 0.001, 0.086, 0.030),
         10.8,
         Rgba::rgb(46, 48, 54),
-        TextAlign::Right,
+        TextAlign::Center,
         false,
         None,
         None,
@@ -3849,6 +3752,8 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
 fn emit_terminal_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut Vec<Layer>) {
     let r = state.terminal.rect;
     emit_xp_chrome(
+        state,
+        "terminal",
         r,
         &state.terminal.title,
         SVG_ICON_TERMINAL,
@@ -4003,188 +3908,124 @@ fn emit_terminal_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mu
 
 /// Complete Windows XP Luna window frame with icon, glass highlight band, and all 3 caption buttons (`_ □ ×`).
 fn emit_xp_chrome(
+    state: &DesktopState,
+    id: &str,
     r: NormRect,
     title: &str,
     icon_svg: &str,
     body_bg: Rgba,
     layers: &mut Vec<Layer>,
 ) {
+    let active = focused(state, id);
+    let os = state.config.os;
+    let classic = os == DesktopOs::XpClassic;
+    let (w, h) = (r.w * REF_W, r.h * REF_H);
+    let fill = if classic && id != "terminal" {
+        Rgba::rgb(212, 208, 200)
+    } else {
+        body_bg
+    };
     layers.push(Layer::RoundedRect {
         rect: r,
-        radius_px: 8.0,
-        color: body_bg,
+        radius_px: if classic { 0. } else { 7. },
+        color: fill,
         gradient_end_color: None,
-        border_color: Some(Rgba::rgb(14, 78, 194)),
-        border_width: 2.8,
-        shadow_color: Some(Rgba::new(0, 0, 0, 135)),
-        shadow_blur_px: 20.0,
-        shadow_offset_y: 8.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    emit_xp_titlebar_only(r, 0.042, title, icon_svg, layers);
-}
-
-fn emit_xp_titlebar_only(
-    r: NormRect,
-    tb_h: f32,
-    title: &str,
-    icon_svg: &str,
-    layers: &mut Vec<Layer>,
-) {
-    // Deep Luna blue titlebar gradient
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(r.x + 0.002, r.y + 0.002, r.w - 0.004, tb_h),
-        radius_px: 6.0,
-        color: Rgba::rgb(46, 128, 242),
-        gradient_end_color: Some(Rgba::rgb(16, 78, 196)),
         border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
+        border_width: 0.,
+        shadow_color: (!classic).then_some(Rgba::new(0, 0, 0, 104)),
+        shadow_blur_px: 12.,
+        shadow_offset_y: 5.,
         clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
+        scroll_y_start: 0.,
+        scroll_y_end: 0.,
+        visible_start: 0.,
+        visible_end: 1.,
     });
-    // Glossy upper specular band (iconic Windows XP Luna look)
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(r.x + 0.004, r.y + 0.003, r.w - 0.008, tb_h * 0.34),
-        radius_px: 4.0,
-        color: Rgba::new(152, 206, 255, 130),
-        gradient_end_color: Some(Rgba::new(60, 138, 245, 0)),
-        border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Left app icon
-    layers.push(Layer::SvgInline {
-        svg: icon_svg.to_string(),
-        rect: NormRect::new(r.x + 0.009, r.y + 0.008, 0.016, 0.027),
-        opacity: 1.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
+    let (edge, base, glow) = match (os, active) {
+        (DesktopOs::XpClassic, true) => ("#444138", "#0a246a", "#6594c5"),
+        (DesktopOs::XpClassic, false) => ("#444138", "#777774", "#b1afa9"),
+        (DesktopOs::DarkMonitor, true) => ("#52878c", "#233845", "#436574"),
+        (DesktopOs::DarkMonitor, false) => ("#34404a", "#222933", "#313d4a"),
+        (_, true) => ("#063bba", "#0754e7", "#65abff"),
+        (_, false) => ("#506fae", "#7798d6", "#b1cdf7"),
+    };
+    let mut svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">"##);
+    if classic {
+        svg.push_str(&format!(r##"<defs><linearGradient id="cap"><stop stop-color="{base}"/><stop offset="1" stop-color="{glow}"/></linearGradient></defs>
+            <path stroke="white" stroke-width="3" d="M0 {h}V0H{w}" fill="none"/><path stroke="{edge}" stroke-width="3" d="M0 {h}H{w}V0" fill="none"/>
+            <path stroke="#89877f" fill="none" d="M2 {}H{}V2"/><rect x="3" y="3" width="{}" height="27" fill="url(#cap)"/>"##,h-2.,w-2.,w-6.));
+    } else {
+        svg.push_str(&format!(r##"<defs><linearGradient id="cap" x2="0" y2="1"><stop stop-color="{edge}"/><stop offset=".1" stop-color="{glow}"/><stop offset=".26" stop-color="{base}"/><stop offset=".78" stop-color="{base}"/><stop offset="1" stop-color="{edge}"/></linearGradient>
+        <linearGradient id="button" x2=".45" y2="1"><stop stop-color="white" stop-opacity=".72"/><stop offset=".52" stop-color="white" stop-opacity=".06"/><stop offset="1" stop-opacity=".25"/></linearGradient></defs>
+        <rect x="1.5" y="1.5" width="{}" height="{}" rx="6" fill="none" stroke="{edge}" stroke-width="3"/>
+        <path d="M0 31V9Q0 0 9 0H{}Q{w} 0 {w} 9V31Z" fill="url(#cap)"/>
+        <path d="M2 26V9Q2 2 10 2H{}" fill="none" stroke="white" opacity=".42"/>"##,w-3.,h-3.,w-9.,w-9.));
+    }
+    for (i, path) in ["M5 15H14", "M5 6H16V15H5ZM5 8H16", "M5 5L16 16M5 16L16 5"]
+        .iter()
+        .enumerate()
+    {
+        let x = w - 76. + i as f32 * 24.;
+        let glyph = if classic { "#111" } else { "#fff" };
+        if classic {
+            svg.push_str(&bevel(x, 6., 21., 20., false));
+        } else {
+            let face = if i == 2 && active {
+                "#ec4523"
+            } else if i == 2 {
+                "#cf897e"
+            } else {
+                base
+            };
+            svg.push_str(&format!(r##"<rect x="{x}" y="5" width="21" height="21" rx="3" fill="{face}" stroke="white"/><rect x="{x}" y="5" width="21" height="21" rx="3" fill="url(#button)"/>"##));
+        }
+        svg.push_str(&format!(r##"<path transform="translate({x} 5)" stroke="{glyph}" stroke-width="2" fill="none" d="{path}"/>"##));
+    }
+    svg.push_str("</svg>");
+    layers.push(ornament(svg, r));
+    layers.push(ornament(
+        icon_svg,
+        NormRect::new(r.x + 0.008, r.y + 0.008, 0.016, 0.027),
+    ));
     layers.push(simple_text(
-        title,
-        NormRect::new(r.x + 0.030, r.y + 0.009, r.w - 0.112, 0.028),
-        13.2,
-        Rgba::rgb(255, 255, 255),
+        &caption(title, ((w - 128.) / 8.) as usize),
+        NormRect::new(r.x + 0.029, r.y + 0.009, r.w - 0.100, 0.029),
+        13.5,
+        if active {
+            Rgba::rgb(255, 255, 255)
+        } else {
+            Rgba::rgb(235, 239, 248)
+        },
         TextAlign::Left,
         true,
-        Some(Rgba::new(8, 34, 88, 200)),
+        (!classic).then_some(Rgba::new(8, 34, 88, 180)),
         None,
     ));
+}
 
-    // Classic XP 3-button caption cluster: Minimize (_) | Maximize (□) | Red Close (×)
-    let btn_y = r.y + 0.008;
-    let btn_w = 0.0185;
-    let btn_h = 0.0265;
-    let close_x = r.x + r.w - 0.0255;
-    let max_x = close_x - 0.021;
-    let min_x = max_x - 0.021;
-
-    for (bx, glyph) in [(min_x, "_"), (max_x, "□")] {
-        layers.push(Layer::RoundedRect {
-            rect: NormRect::new(bx, btn_y, btn_w, btn_h),
-            radius_px: 3.5,
-            color: Rgba::rgb(82, 152, 248),
-            gradient_end_color: Some(Rgba::rgb(30, 96, 206)),
-            border_color: Some(Rgba::rgb(218, 236, 255)),
-            border_width: 1.0,
-            shadow_color: None,
-            shadow_blur_px: 0.0,
-            shadow_offset_y: 0.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        layers.push(simple_text(
-            glyph,
-            NormRect::new(bx, btn_y + 0.001, btn_w, btn_h),
-            12.0,
-            Rgba::rgb(255, 255, 255),
-            TextAlign::Center,
-            true,
-            None,
-            None,
-        ));
+fn emit_scrollbar(os: DesktopOs, rect: NormRect, thumb_pos: f32, layers: &mut Vec<Layer>) {
+    let h = rect.h * REF_H;
+    let t = (h * 0.28).clamp(24., 100.);
+    let y = 16. + (h - 32. - t).max(0.) * thumb_pos.clamp(0., 1.);
+    let (track, face, ink) = match os {
+        DesktopOs::XpClassic => ("#eeeae4", "#d4d0c8", "#111"),
+        DesktopOs::XpBliss => ("#f2f2eb", "#afc9f8", "#375795"),
+        DesktopOs::DarkMonitor => ("#24303c", "#43596d", "#b4dae1"),
+    };
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 {h}"><rect width="16" height="{h}" fill="{track}"/>"##
+    );
+    for (top, height) in [(1., 14.), (y, t), (h - 15., 14.)] {
+        if os == DesktopOs::XpClassic {
+            svg.push_str(&bevel(1., top, 14., height, false));
+        } else {
+            svg.push_str(&format!(r##"<rect x="1" y="{top}" width="14" height="{height}" rx="2" fill="{face}" stroke="{ink}" stroke-width=".65"/><path d="M3 {}v{}" stroke="white" opacity=".7"/>"##,top+1.,height-2.));
+        }
     }
-    // Red Close button
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(close_x, btn_y, btn_w, btn_h),
-        radius_px: 3.5,
-        color: Rgba::rgb(228, 86, 62),
-        gradient_end_color: Some(Rgba::rgb(178, 40, 24)),
-        border_color: Some(Rgba::rgb(255, 214, 204)),
-        border_width: 1.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    layers.push(simple_text(
-        "×",
-        NormRect::new(close_x, btn_y, btn_w, btn_h),
-        14.0,
-        Rgba::rgb(255, 255, 255),
-        TextAlign::Center,
-        true,
-        None,
-        None,
-    ));
+    svg.push_str(&format!(r##"<path fill="{ink}" d="M4 10L8 5L12 10Z M4 {}l4 5 4-5Z"/><path stroke="{ink}" d="M5 {}h6m-6 3h6m-6 3h6"/></svg>"##,h-10.,y+t/2.-3.));
+    layers.push(ornament(svg, rect));
 }
 
-fn emit_classic_scrollbar(rect: NormRect, thumb_pos: f32, layers: &mut Vec<Layer>) {
-    layers.push(Layer::SolidRect {
-        rect,
-        color: Rgba::rgb(242, 244, 248),
-        border_color: Some(Rgba::rgb(206, 214, 224)),
-        border_width: 0.8,
-    });
-    let thumb_h = (rect.h * 0.28).clamp(0.036, 0.14);
-    let thumb_y =
-        rect.y + 0.016 + ((rect.h - 0.032 - thumb_h).max(0.0) * thumb_pos.clamp(0.0, 1.0));
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(rect.x + 0.001, thumb_y, rect.w - 0.002, thumb_h),
-        radius_px: 2.5,
-        color: Rgba::rgb(198, 216, 242),
-        gradient_end_color: Some(Rgba::rgb(168, 194, 232)),
-        border_color: Some(Rgba::rgb(126, 156, 198)),
-        border_width: 0.8,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-}
-
-/// Emits a clean bottom cinema subtitle pinned to the currently visible camera viewport!
 fn emit_viewport_subtitle(text: &str, active_cam: (f32, f32, f32), layers: &mut Vec<Layer>) {
     let (cx, cy, zoom) = active_cam;
     let z = zoom.max(1.0);
@@ -4339,5 +4180,68 @@ fn scrolled_text(
         scroll_y_start,
         scroll_y_end,
         highlight_bg: None,
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::*;
+    #[test]
+    fn foreground_switches_without_reordering_task_buttons() {
+        for os in [
+            DesktopOs::XpBliss,
+            DesktopOs::XpClassic,
+            DesktopOs::DarkMonitor,
+        ] {
+            let mut state = DesktopState::new(
+                crate::schema::DesktopConfig {
+                    os,
+                    wallpaper: Some("custom.png".into()),
+                    ..Default::default()
+                },
+                "19:28".into(),
+            );
+            state.resolved_wallpaper = Some("generated.png".into());
+            let mut layers = vec![];
+            emit_wallpaper(&state, &mut layers);
+            assert!(
+                matches!(&layers[0],Layer::Image{path,..} if path==std::path::Path::new("custom.png"))
+            );
+            state.qq.open = true;
+            state.explorer.open = true;
+            state.focus("qq");
+            state.focus("explorer");
+            let before = state.open_taskbar_tabs();
+            let shell = |state: &DesktopState| {
+                let mut layers = vec![];
+                emit_xp_taskbar(state, &mut layers);
+                emit_xp_chrome(
+                    state,
+                    "qq",
+                    state.qq.rect,
+                    "QQ",
+                    SVG_ICON_QQ,
+                    Rgba::rgb(255, 255, 255),
+                    &mut layers,
+                );
+                layers
+                    .into_iter()
+                    .filter_map(|l| {
+                        if let Layer::SvgInline { svg, rect, .. } = l {
+                            (rect.w > 0.4).then_some(svg)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let old = shell(&state);
+            state.focus("qq");
+            let new = shell(&state);
+            assert_eq!(before, state.open_taskbar_tabs());
+            assert_eq!(new.len(), 2);
+            assert_ne!(old[0], new[0]);
+            assert_ne!(old[1], new[1]);
+        }
     }
 }
