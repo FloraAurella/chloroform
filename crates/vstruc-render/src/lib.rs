@@ -1,6 +1,7 @@
 pub mod compositor;
 pub mod encoder;
 pub mod engine;
+mod frame_cache;
 pub mod fx;
 pub mod text;
 pub mod video;

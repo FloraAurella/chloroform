@@ -59,67 +59,102 @@ pub const SVG_GEMINI_SPARKLE_MINI: &str = r##"<svg xmlns="http://www.w3.org/2000
   <path d="M16,2 C17.4,10.5 21.5,14.6 30,16 C21.5,17.4 17.4,21.5 16,30 C14.6,21.5 10.5,17.4 2,16 C10.5,14.6 14.6,10.5 16,2 Z" fill="url(#gm)"/>
 </svg>"##;
 
-/// Subtle midnight-sapphire ambient radial glow behind Gemini welcome screen (Screenshot 1).
-pub const SVG_GEMINI_WELCOME_GLOW: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+/// Offset, feathered pools of indigo; no SVG filter or opaque outer edge.
+pub const SVG_GEMINI_WELCOME_GLOW: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" preserveAspectRatio="none">
   <defs>
-    <radialGradient id="wg" cx="50%" cy="54%" r="48%">
-      <stop offset="0%" stop-color="#2D52C4" stop-opacity="0.72"/>
-      <stop offset="38%" stop-color="#1E3686" stop-opacity="0.46"/>
-      <stop offset="72%" stop-color="#141F4A" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#121214" stop-opacity="0"/>
+    <radialGradient id="base">
+      <stop stop-color="#28368f" stop-opacity=".87"/>
+      <stop offset=".47" stop-color="#213071" stop-opacity=".55"/>
+      <stop offset=".78" stop-color="#19224f" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#152044" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blue">
+      <stop stop-color="#374dd5" stop-opacity=".49"/>
+      <stop offset=".55" stop-color="#263fb4" stop-opacity=".23"/>
+      <stop offset="1" stop-color="#172878" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="600" height="600" fill="url(#wg)"/>
+  <ellipse cx="500" cy="448" rx="498" ry="350" fill="url(#base)"/>
+  <ellipse cx="426" cy="505" rx="355" ry="214" transform="rotate(16 426 505)" fill="url(#blue)"/>
+  <ellipse cx="655" cy="399" rx="263" ry="151" transform="rotate(-27 655 399)" fill="url(#blue)"/>
 </svg>"##;
 
-/// Top dark fade gradient scrim under the floating Gemini star (Screenshot 2).
-pub const SVG_GEMINI_TOP_SCRIM: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 120" preserveAspectRatio="none">
+// The compositor contains SVGs at their intrinsic aspect ratio, even with preserveAspectRatio="none".
+pub fn gemini_top_scrim(width: f32, height: f32) -> String {
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
   <defs>
-    <linearGradient id="ts" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#121214" stop-opacity="0.98"/>
-      <stop offset="45%" stop-color="#121214" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#121214" stop-opacity="0"/>
+    <linearGradient id="ts" x2="0" y2="1">
+      <stop stop-color="#0f0f0f"/>
+      <stop offset=".63" stop-color="#0f0f0f" stop-opacity="1"/>
+      <stop offset="1" stop-color="#0f0f0f" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <rect width="400" height="120" fill="url(#ts)"/>
+  <rect width="100%" height="100%" fill="url(#ts)"/>
+</svg>"##
+    )
+}
+
+pub const SVG_GEMINI_SEARCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#ededed" stroke-width="1.65" fill="none" stroke-linecap="round">
+  <circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/>
+</svg>"##;
+
+pub const SVG_GEMINI_AGENT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z" stroke="#f2f2f2" stroke-width="1.6" stroke-linejoin="round" fill="none"/>
+</svg>"##;
+
+pub const SVG_GEMINI_MORE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#f2f2f2">
+  <circle cx="5" cy="12" r="1.55"/><circle cx="12" cy="12" r="1.55"/><circle cx="19" cy="12" r="1.55"/>
+</svg>"##;
+
+pub const SVG_GEMINI_FILTER: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M3 6H21M6 12H18M9 18H15" stroke="#ddd" stroke-linecap="round" stroke-width="1.8"/>
+</svg>"##;
+
+pub const SVG_GEMINI_PLUS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M12 3V21M3 12H21" stroke="#f1f1f1" stroke-linecap="round" stroke-width="1.8"/>
+</svg>"##;
+
+pub const SVG_GEMINI_DOWN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path d="M3 6L8 11L13 6" stroke="#ddd" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" fill="none"/>
 </svg>"##;
 
 pub const SVG_GEMINI_SIDEBAR_TOGGLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
-  <rect x="4" y="5" width="20" height="18" rx="3.5" fill="none" stroke="#9A9EA8" stroke-width="1.8"/>
-  <line x1="10.5" y1="5.5" x2="10.5" y2="22.5" stroke="#9A9EA8" stroke-width="1.8"/>
+  <rect x="4" y="5" width="20" height="18" rx="3.5" fill="none" stroke="#ededed" stroke-width="1.8"/>
+  <line x1="10.5" y1="5.5" x2="10.5" y2="22.5" stroke="#ededed" stroke-width="1.8"/>
 </svg>"##;
 
 pub const SVG_GEMINI_NEW_CHAT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
-  <path d="M18.5,5.5 L22.5,9.5 L11.5,20.5 L6.5,21.5 L7.5,16.5 Z" fill="none" stroke="#A6AAB4" stroke-width="1.8" stroke-linejoin="round"/>
-  <line x1="15.8" y1="8.2" x2="19.8" y2="12.2" stroke="#A6AAB4" stroke-width="1.8"/>
+  <path d="M18.5,5.5 L22.5,9.5 L11.5,20.5 L6.5,21.5 L7.5,16.5 Z" fill="none" stroke="#ededed" stroke-width="1.8" stroke-linejoin="round"/>
+  <line x1="15.8" y1="8.2" x2="19.8" y2="12.2" stroke="#ededed" stroke-width="1.8"/>
 </svg>"##;
 
 pub const SVG_GEMINI_LIBRARY: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
-  <rect x="5" y="5" width="7.5" height="7.5" rx="2" fill="none" stroke="#9A9EA8" stroke-width="1.8"/>
-  <rect x="15.5" y="5" width="7.5" height="7.5" rx="2" fill="none" stroke="#9A9EA8" stroke-width="1.8"/>
-  <rect x="5" y="15.5" width="7.5" height="7.5" rx="2" fill="none" stroke="#9A9EA8" stroke-width="1.8"/>
-  <rect x="15.5" y="15.5" width="7.5" height="7.5" rx="2" fill="none" stroke="#9A9EA8" stroke-width="1.8"/>
+  <rect x="5" y="5" width="7.5" height="7.5" rx="2" fill="none" stroke="#ededed" stroke-width="1.8"/>
+  <rect x="15.5" y="5" width="7.5" height="7.5" rx="2" fill="none" stroke="#ededed" stroke-width="1.8"/>
+  <rect x="5" y="15.5" width="7.5" height="7.5" rx="2" fill="none" stroke="#ededed" stroke-width="1.8"/>
+  <rect x="15.5" y="15.5" width="7.5" height="7.5" rx="2" fill="none" stroke="#ededed" stroke-width="1.8"/>
 </svg>"##;
 
 pub const SVG_GEMINI_SCHEDULE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
-  <circle cx="14" cy="14" r="9.2" fill="none" stroke="#9A9EA8" stroke-width="1.8"/>
-  <path d="M14,8.8 L14,14.2 L18,16.4" fill="none" stroke="#9A9EA8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="14" cy="14" r="9.2" fill="none" stroke="#ededed" stroke-width="1.8"/>
+  <path d="M14,8.8 L14,14.2 L18,16.4" fill="none" stroke="#ededed" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
 pub const SVG_GEMINI_CUSTOMIZE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
-  <polygon points="14,4.2 22.5,9.1 22.5,18.9 14,23.8 5.5,18.9 5.5,9.1" fill="none" stroke="#9A9EA8" stroke-width="1.8" stroke-linejoin="round"/>
-  <circle cx="14" cy="14" r="3.2" fill="none" stroke="#9A9EA8" stroke-width="1.8"/>
+  <polygon points="14,4.2 22.5,9.1 22.5,18.9 14,23.8 5.5,18.9 5.5,9.1" fill="none" stroke="#ededed" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="14" cy="14" r="3.2" fill="none" stroke="#ededed" stroke-width="1.8"/>
 </svg>"##;
 
 pub const SVG_GEMINI_GEAR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
-  <circle cx="14" cy="14" r="4.2" fill="none" stroke="#8C909A" stroke-width="1.8"/>
-  <circle cx="14" cy="14" r="8.6" fill="none" stroke="#8C909A" stroke-width="2" stroke-dasharray="3.2 3.5"/>
+  <circle cx="14" cy="14" r="4.2" fill="none" stroke="#dedede" stroke-width="1.8"/>
+  <path d="M11 5l1-2h4l1 2 2 1 2-.2 2 3-1 2 1 2 2 1-1 4-2 .5-2 2v2l-4 2-2-2-2 .2-2 1-3-2v-2l-2-2-2-1v-4l2-1 1-2-1-2 3-3 2 1Z" fill="none" stroke="#dedede" stroke-width="1.7" stroke-linejoin="round"/>
 </svg>"##;
 
 pub const SVG_GEMINI_MIC: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
-  <rect x="10.2" y="4.5" width="7.6" height="12" rx="3.8" fill="none" stroke="#B6BAC4" stroke-width="1.9"/>
-  <path d="M7.2,13.5 C7.2,17.4 10.2,20.2 14,20.2 C17.8,20.2 20.8,17.4 20.8,13.5" fill="none" stroke="#B6BAC4" stroke-width="1.9" stroke-linecap="round"/>
-  <line x1="14" y1="20.2" x2="14" y2="23.8" stroke="#B6BAC4" stroke-width="1.9" stroke-linecap="round"/>
+  <rect x="10.2" y="4.5" width="7.6" height="12" rx="3.8" fill="none" stroke="#ededed" stroke-width="1.9"/>
+  <path d="M7.2,13.5 C7.2,17.4 10.2,20.2 14,20.2 C17.8,20.2 20.8,17.4 20.8,13.5" fill="none" stroke="#ededed" stroke-width="1.9" stroke-linecap="round"/>
+  <line x1="14" y1="20.2" x2="14" y2="23.8" stroke="#ededed" stroke-width="1.9" stroke-linecap="round"/>
 </svg>"##;
 
 pub const SVG_GEMINI_SEND_BLUE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
@@ -566,20 +601,31 @@ const UNKNOWN: &str = file_icon!(
     r##"<path d="M21 29C21 16 44 17 40 30Q39 34 31 39V43M31 49V52" stroke="#607993" stroke-width="6" fill="none"/>"##
 );
 
-pub fn file_icon_svg(name: &str, is_video: bool) -> &'static str {
+pub(crate) fn file_kind(name: &str, is_video: bool) -> &'static str {
     if is_video {
-        return VIDEO;
+        return "video";
     }
     let ext = std::path::Path::new(name)
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
     match ext.to_ascii_lowercase().as_str() {
-        "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" | "svg" | "tiff" => PHOTO,
-        "mp3" | "wav" | "flac" | "ogg" | "wma" | "aac" | "m4a" => AUDIO,
-        "avi" | "mkv" | "mp4" | "mov" | "wmv" | "rmvb" | "webm" | "mpg" => VIDEO,
-        "zip" | "rar" | "7z" | "gz" | "tar" | "bz2" => ARCHIVE,
-        "txt" | "doc" | "docx" | "log" | "rtf" | "md" | "csv" | "ini" => TEXT,
+        "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" | "svg" | "tiff" => "photo",
+        "mp3" | "wav" | "flac" | "ogg" | "wma" | "aac" | "m4a" => "audio",
+        "avi" | "mkv" | "mp4" | "mov" | "wmv" | "rmvb" | "webm" | "mpg" => "video",
+        "zip" | "rar" | "7z" | "gz" | "tar" | "bz2" => "archive",
+        "txt" | "doc" | "docx" | "log" | "rtf" | "md" | "csv" | "ini" => "text",
+        _ => "unknown",
+    }
+}
+
+pub fn file_icon_svg(name: &str, is_video: bool) -> &'static str {
+    match file_kind(name, is_video) {
+        "video" => VIDEO,
+        "photo" => PHOTO,
+        "audio" => AUDIO,
+        "archive" => ARCHIVE,
+        "text" => TEXT,
         _ => UNKNOWN,
     }
 }

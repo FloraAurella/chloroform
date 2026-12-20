@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs><linearGradient id="metal" x2=".16" y2="1"><stop stop-color="#f4f7fa"/><stop offset="1" stop-color="#aeb6bf"/></linearGradient><linearGradient id="navy"><stop stop-color="#0b234a"/><stop offset="1" stop-color="#1e5aa8"/></linearGradient></defs>
+<path d="M62 142H542L588 82H885V449H62Z" stroke="#7c6034" fill="#d7b677" stroke-width="3"/>
+<text x="623" y="126" font-family="monospace" font-size="27" font-weight="bold" fill="#272b2c">FILE   /   04-B</text>
+<rect x="91" y="174" width="762" height="232" rx="0" fill="#e7e1c8" stroke="#977953" stroke-width="3"/>
+<text x="125" y="236" font-family="sans-serif" font-size="43" font-weight="bold" fill="#272b2c">观察记录    /    卷宗编号  041</text>
+<path d="M126 261h687" stroke="#272b2c" fill="none" stroke-width="3"/>
+<text x="125" y="315" font-family="sans-serif" font-size="28" font-weight="bold" fill="#272b2c">入库日期     1984.10.12</text>
+<text x="125" y="364" font-family="sans-serif" font-size="28" font-weight="bold" fill="#af231e">复制权限     仅供内部查阅</text>
+<path d="M632 300h165" stroke="#272b2c" fill="none" stroke-width="2"/>
+<path d="M632 305h161" stroke="#272b2c" fill="none" stroke-width="3"/>
+<path d="M632 310h157" stroke="#272b2c" fill="none" stroke-width="4"/>
+<path d="M632 315h153" stroke="#272b2c" fill="none" stroke-width="2"/>
+<path d="M632 320h165" stroke="#272b2c" fill="none" stroke-width="3"/>
+<path d="M632 325h161" stroke="#272b2c" fill="none" stroke-width="4"/>
+<path d="M632 330h157" stroke="#272b2c" fill="none" stroke-width="2"/>
+<path d="M632 335h153" stroke="#272b2c" fill="none" stroke-width="3"/>
+<path d="M632 340h165" stroke="#272b2c" fill="none" stroke-width="4"/>
+<path d="M632 345h161" stroke="#272b2c" fill="none" stroke-width="2"/>
+<path d="M632 350h157" stroke="#272b2c" fill="none" stroke-width="3"/>
+<path d="M632 355h153" stroke="#272b2c" fill="none" stroke-width="4"/>
+<path d="M632 360h165" stroke="#272b2c" fill="none" stroke-width="2"/>
+<path d="M632 365h161" stroke="#272b2c" fill="none" stroke-width="3"/>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs><linearGradient id="metal" x2=".16" y2="1"><stop stop-color="#f4f7fa"/><stop offset="1" stop-color="#aeb6bf"/></linearGradient><linearGradient id="navy"><stop stop-color="#0b234a"/><stop offset="1" stop-color="#1e5aa8"/></linearGradient></defs>
+<path d="M580 47H911V124H539Z" stroke="#f1d38e" fill="url(#navy)" stroke-width="3"/>
+<path d="M589 48H681L646 124H555Z" stroke="#fbf9f0" fill="#af231e" stroke-width="2"/>
+<text x="589" y="102" font-family="sans-serif" font-size="43" font-weight="bold" fill="white">06</text>
+<text x="682" y="98" font-family="sans-serif" font-size="36" font-weight="bold" fill="white">回县电视台</text>
+<rect x="733" y="129" width="178" height="35" rx="0" fill="#af231e" stroke="none" stroke-width="3"/>
+<text x="750" y="154" font-family="sans-serif" font-size="20" font-weight="bold" fill="white">LIVE   /   直播</text>
+</svg>

@@ -1333,6 +1333,8 @@ dependencies = [
  "rayon",
  "schemars",
  "serde",
+ "serde_yaml",
+ "unicode-segmentation",
  "vstruc-core",
  "vstruc-render",
  "vstruc-sandbox",
@@ -1349,6 +1351,8 @@ dependencies = [
  "rayon",
  "resvg",
  "serde",
+ "serde_json",
+ "sha2",
  "tiny-skia",
  "vstruc-core",
 ]

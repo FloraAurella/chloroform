@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 480" width="380" height="480">
   <!-- Uncanny valley corrupted rabbit mascot: pale desaturated fur, hollow staring eyes, frozen wide grin -->
-  <g stroke="#140808" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
-    <ellipse cx="145" cy="112" rx="34" ry="86" transform="rotate(-12 145 112)" fill="#D8D2C6"/>
-    <ellipse cx="235" cy="112" rx="34" ry="86" transform="rotate(4 235 112)" fill="#D8D2C6"/>
-    <path d="M116 300 C106 390 112 452 190 452 C268 452 274 390 264 300 Z" fill="#CFC8BC"/>
-    <ellipse cx="190" cy="236" rx="96" ry="88" fill="#DBD5C8"/>
+  <defs><radialGradient id="fur" cx=".36" cy=".29" r=".76"><stop stop-color="#d6d2c9"/><stop offset=".76" stop-color="#b3ada7"/><stop offset="1" stop-color="#7c7471"/></radialGradient></defs>
+<ellipse cx="190" cy="452" rx="126" ry="13" fill="#35121a" opacity=".28"/>
+<g stroke="#140808" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="145" cy="112" rx="34" ry="86" transform="rotate(-12 145 112)" fill="url(#fur)"/>
+    <ellipse cx="235" cy="112" rx="34" ry="86" transform="rotate(4 235 112)" fill="url(#fur)"/>
+    <path d="M116 300 C106 390 112 452 190 452 C268 452 274 390 264 300 Z" fill="url(#fur)"/>
+    <ellipse cx="190" cy="236" rx="96" ry="88" fill="url(#fur)"/>
     <path d="M118 302 Q190 332 262 302 L254 328 Q190 356 126 328 Z" fill="#8E0E0E"/>
     <path d="M210 326 L236 376 L262 362 L240 318 Z" fill="#8E0E0E"/>
   </g>
@@ -15,4 +17,5 @@
   <circle cx="230" cy="228" r="4.5" fill="#F8F4F0"/>
   <!-- Dark stretched uncanny hollow smile -->
   <path d="M134 268 Q190 304 246 268 Q190 282 134 268 Z" fill="#180404" stroke="#520808" stroke-width="3"/>
+<path d="M129 322Q167 338 207 331M233 335L244 358" fill="none" stroke="#ffd470" stroke-width="3"/><path d="M155 400Q191 425 224 400L221 423Q190 444 157 423Z" fill="none" stroke="#9e7864" stroke-width="3" stroke-dasharray="6 4"/><path d="M129 218L107 214M134 245L120 266M245 245L258 280M229 255L230 263M143 161L165 178L152 188L173 204M209 287L218 306" fill="none" stroke="#531419" stroke-width="3"/>
 </svg>

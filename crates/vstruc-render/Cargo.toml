@@ -14,3 +14,5 @@ resvg.workspace = true
 serde.workspace = true
 tiny-skia.workspace = true
 vstruc-core.workspace = true
+sha2.workspace = true
+serde_json.workspace = true

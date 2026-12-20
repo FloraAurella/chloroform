@@ -14,7 +14,7 @@ desktop:
   os: xp_bliss
   ai_skin: gemini
   ai_name: "Gemini"
-  ai_model: "Gemini 3.5 Pro"
+  ai_model: "氪 高"
   user_name: "许寻"
   ai_welcome_chip: "2026 · 离线案卷推演模式"
   icons:
@@ -30,6 +30,7 @@ steps:
   # 1. 全景开场：2008 写实 XP 桌面 × 2026 深邃黑曜石 Gemini Agent 浮窗（图 1 欢迎态）
   - action: open_window
     window: ai
+    rect: { x: 0.105, y: 0.068, w: 0.325, h: 0.795 }
     greeting: "许寻，晚上好！"
     subtitle: "三天后，我哥会去自首，说那把火是他放的。可起火那会儿，他在一百公里外。"
     duration: 3.2
@@ -58,7 +59,7 @@ steps:
     text: "小寻，五百块生活费和家里相机的内存卡放你房东那了。今晚别回老房子。"
     camera:
       target: qq
-      focus: center
+      focus: top
       zoom: 1.72
       pan_sec: 0.65
     duration: 2.8
@@ -77,25 +78,31 @@ steps:
     clock: "19:31"
     camera:
       target: qq
-      focus: bottom
+      focus: center
+      cy: 0.412
       zoom: 1.82
       pan_sec: 0.50
     duration: 3.0
 
-  # 5. 镜头摇回 Gemini 胶囊输入栏：先犹豫打字删掉，再弹出 2008 蓝白分色拼音候选框！
-  - action: user_type
+  # 5. 保留「昨晚」，逐键撤回试探性的开头，再原地续写并选词。
+  - action: input_edit
     target: ai
-    hesitate_delete: "我哥是不是真的去过废化肥厂"
-    text: "昨晚火里烧死的是放高利贷的高强。但我收拾旧大衣，翻出一张省城急诊单。"
-    ime_pinyin: "sheng'che"
-    ime_choices: ["1.省城", "2.省", "3.生", "4.声", "5.胜"]
     clock: "19:32"
     camera:
       target: ai
       focus: input
-      zoom: 1.92
+      zoom: 2.32
       pan_sec: 0.70
-    duration: 3.0
+    duration: 5.9
+    ops:
+      - {at: 0.18, op: insert, text: "昨晚那场火", interval: 0.12}
+      - {at: 0.97, op: backspace, count: 3, interval: 0.10}
+      - {at: 1.32, op: insert, text: "火里烧死的是放高利贷的高强。", interval: 0.09}
+      - {at: 2.62, op: insert, text: "但我收拾旧大衣，翻出一张", interval: 0.09}
+      - {at: 3.76, op: ime_type, pinyin: "sheng'cheng", interval: 0.083, choices: ["省城", "声称", "生成", "升程"]}
+      - {at: 4.80, op: ime_commit, choice: 1}
+      - {at: 4.94, op: insert, text: "急诊单。", interval: 0.10}
+      - {at: 5.51, op: send}
 
   # 6. Gemini Agent 思考与暗色工具调用卡逐条打绿勾
   - action: ai_think
@@ -109,7 +116,8 @@ steps:
     camera:
       target: ai
       focus: center
-      zoom: 1.48
+      cy: 0.560
+      zoom: 2.10
       pan_sec: 0.55
 
   # 7. 图 2 同款 Gemini Agent 分段式暗灰卡片气泡 + 暗色珊瑚红声波图证据卡！
@@ -135,22 +143,27 @@ steps:
       span_label: "3.5 秒"
     camera:
       target: ai
-      focus: top
-      zoom: 1.46
+      focus: center
+      cy: 0.46
+      zoom: 1.52
       pan_sec: 0.50
     duration: 4.2
 
-  # 8. 主角极简回复（展示自适应紧凑钴蓝小胶囊！）
-  - action: user_type
+  # 8. 输入、选字、句号、发送分开落键。
+  - action: input_edit
     target: ai
-    text: "排。"
     clock: "19:33"
     camera:
       target: ai
-      focus: bottom
-      zoom: 1.85
+      focus: input
+      zoom: 2.16
       pan_sec: 0.45
-    duration: 1.5
+    duration: 2.0666667
+    ops:
+      - {at: 0.22, op: ime_type, pinyin: "pai", interval: 0.13, choices: ["排", "拍", "派", "牌"]}
+      - {at: 0.75, op: ime_commit, choice: 1}
+      - {at: 0.92, op: insert, text: "。"}
+      - {at: 1.50, op: send}
 
   # 9. 右侧打开高精 IE 6.0 地方社会新闻页面
   - action: browser_open
@@ -196,8 +209,9 @@ steps:
             - "铁门从外头锁死，一百公里外根本来不及赶回"
     camera:
       target: ai
-      focus: bottom
-      zoom: 1.82
+      focus: center
+      cy: 0.50
+      zoom: 1.70
       pan_sec: 0.65
     duration: 4.2
 
@@ -234,6 +248,7 @@ steps:
     camera:
       target: terminal
       focus: center
+      cy: 0.415
       zoom: 1.68
       pan_sec: 0.55
     duration: 3.4

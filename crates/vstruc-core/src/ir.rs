@@ -108,8 +108,10 @@ pub enum CameraEase {
 }
 
 /// Virtual 2D camera viewport transform (normalized focus center + zoom >= 1.0).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Camera2d {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyframes: Vec<CameraKey>,
     /// Start viewport center X in normalized desktop coordinates [0..1].
     #[serde(default = "default_half")]
     pub start_cx: f32,
@@ -141,6 +143,7 @@ impl Camera2d {
         end_cy: 0.5,
         end_zoom: 1.0,
         ease: CameraEase::EaseInOutCubic,
+        keyframes: Vec::new(),
     };
 
     pub fn hold(cx: f32, cy: f32, zoom: f32) -> Self {
@@ -152,17 +155,39 @@ impl Camera2d {
             end_cy: cy,
             end_zoom: zoom.max(1.0),
             ease: CameraEase::EaseInOutCubic,
+            keyframes: Vec::new(),
         }
     }
 
     pub fn is_static(&self) -> bool {
-        (self.start_cx - self.end_cx).abs() < 1e-4
+        self.keyframes.is_empty()
+            && (self.start_cx - self.end_cx).abs() < 1e-4
             && (self.start_cy - self.end_cy).abs() < 1e-4
             && (self.start_zoom - self.end_zoom).abs() < 1e-4
     }
 
     pub fn eval(&self, progress: f32) -> (f32, f32, f32) {
         let p = progress.clamp(0.0, 1.0);
+        if let Some(first) = self.keyframes.first() {
+            let mut a = first;
+            for b in self.keyframes.iter().skip(1) {
+                if p <= b.at {
+                    let segment = Self {
+                        start_cx: a.cx,
+                        start_cy: a.cy,
+                        start_zoom: a.zoom,
+                        end_cx: b.cx,
+                        end_cy: b.cy,
+                        end_zoom: b.zoom,
+                        ease: b.ease.unwrap_or(self.ease),
+                        keyframes: vec![],
+                    };
+                    return segment.eval((p - a.at) / (b.at - a.at).max(f32::EPSILON));
+                }
+                a = b;
+            }
+            return (a.cx, a.cy, a.zoom);
+        }
         let t = match self.ease {
             CameraEase::Linear => p,
             CameraEase::EaseInOutCubic => {
@@ -188,6 +213,7 @@ pub enum CursorStyle {
     Arrow,
     Hand,
     IBeam,
+    Wait,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -430,6 +456,8 @@ pub enum Layer {
         visible_end: f32,
     },
     TextBox {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reading_role: Option<ReadingRole>,
         text: String,
         rect: NormRect,
         #[serde(default = "default_font_size")]
@@ -1273,12 +1301,20 @@ pub enum SynthPreset {
     BroadcastCut,
     // --- Screenlife / Retro Desktop Foley ---
     KeyboardTyping,
+    KeyboardKeyTap,
+    KeyboardSpace,
+    KeyboardEnter,
     KeyboardBackspace,
     MouseClick,
     ImMessagePing,
     ImOnlineCough,
     XpNotify,
     XpError,
+    XpNavigate,
+    XpBalloon,
+    UsbConnect,
+    QqNudge,
+    HddSeek,
     AiThinkPulse,
 }
 
@@ -1315,12 +1351,20 @@ impl SynthPreset {
         SynthPreset::SubsonicDread,
         SynthPreset::BroadcastCut,
         SynthPreset::KeyboardTyping,
+        SynthPreset::KeyboardKeyTap,
+        SynthPreset::KeyboardSpace,
+        SynthPreset::KeyboardEnter,
         SynthPreset::KeyboardBackspace,
         SynthPreset::MouseClick,
         SynthPreset::ImMessagePing,
         SynthPreset::ImOnlineCough,
         SynthPreset::XpNotify,
         SynthPreset::XpError,
+        SynthPreset::XpNavigate,
+        SynthPreset::XpBalloon,
+        SynthPreset::UsbConnect,
+        SynthPreset::QqNudge,
+        SynthPreset::HddSeek,
         SynthPreset::AiThinkPulse,
     ];
 }
@@ -1464,4 +1508,59 @@ impl Default for AudioMasterConfig {
             master_gain: default_master_gain(),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadingRole {
+    Subtitle,
+    Bubble,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CameraKey {
+    pub at: f32,
+    pub cx: f32,
+    pub cy: f32,
+    pub zoom: f32,
+    #[serde(default)]
+    pub ease: Option<CameraEase>,
+}
+impl Camera2d {
+    pub fn valid_keys(&self) -> bool {
+        let k = &self.keyframes;
+        k.is_empty()
+            || (k.len() >= 2
+                && k.windows(2).all(|w| w[0].at < w[1].at)
+                && k.iter().all(|v| {
+                    [v.at, v.cx, v.cy].iter().all(|x| (0.0..=1.0).contains(x))
+                        && (1.0..=6.0).contains(&v.zoom)
+                }))
+    }
+    pub fn frame_progress(&self, frame: u32, count: u32) -> f32 {
+        frame as f32
+            / if self.keyframes.is_empty() {
+                count.max(1)
+            } else {
+                count.saturating_sub(1).max(1)
+            } as f32
+    }
+}
+#[test]
+fn keyframe_interpolation() {
+    let mut c = Camera2d::FULL;
+    for at in [0., 0.5, 1.] {
+        c.keyframes.push(CameraKey {
+            at,
+            cx: at,
+            cy: 0.5,
+            zoom: 1. + at,
+            ease: Some(CameraEase::Linear),
+        });
+    }
+    assert!(c.valid_keys());
+    assert_eq!(c.eval(0.75), (0.75, 0.5, 1.75));
+    assert_eq!(c.frame_progress(19, 20), 1.);
+    c.keyframes[1].at = 0.;
+    assert!(!c.valid_keys());
 }

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs><linearGradient id="metal" x2=".16" y2="1"><stop stop-color="#f4f7fa"/><stop offset="1" stop-color="#aeb6bf"/></linearGradient><linearGradient id="navy"><stop stop-color="#0b234a"/><stop offset="1" stop-color="#1e5aa8"/></linearGradient></defs>
+<rect x="55" y="111" width="850" height="319" rx="0" fill="url(#navy)" stroke="#fbf9f0" stroke-width="3"/>
+<text x="87" y="161" font-family="sans-serif" font-size="32" font-weight="bold" fill="#ffca56">节目预告    /    本周六</text>
+<text x="720" y="161" font-family="sans-serif" font-size="30" font-weight="bold" fill="white">CH  06</text>
+<rect x="74" y="187" width="808" height="64" rx="0" fill="#103563" stroke="none" stroke-width="3"/>
+<text x="98" y="229" font-family="monospace" font-size="32" font-weight="bold" fill="#fbf9f0">19:00</text>
+<text x="315" y="229" font-family="sans-serif" font-size="31" font-weight="bold" fill="#fbf9f0">晚间新闻</text>
+<rect x="74" y="265" width="808" height="64" rx="0" fill="#ffca56" stroke="none" stroke-width="3"/>
+<text x="98" y="307" font-family="monospace" font-size="32" font-weight="bold" fill="#272b2c">19:30</text>
+<text x="315" y="307" font-family="sans-serif" font-size="31" font-weight="bold" fill="#272b2c">回县好滋味   ·   迎春特辑</text>
+<rect x="74" y="343" width="808" height="64" rx="0" fill="#103563" stroke="none" stroke-width="3"/>
+<text x="98" y="385" font-family="monospace" font-size="32" font-weight="bold" fill="#fbf9f0">20:10</text>
+<text x="315" y="385" font-family="sans-serif" font-size="31" font-weight="bold" fill="#fbf9f0">电视剧场   /   第六集</text>
+</svg>

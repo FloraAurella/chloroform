@@ -63,6 +63,7 @@ pub struct TextCompiler {
     swash_cache: SwashCache,
     default_cjk_family: Option<String>,
     default_cjk_sans: Option<String>,
+    default_xp_serif: Option<String>,
 }
 
 impl TextCompiler {
@@ -75,11 +76,13 @@ impl TextCompiler {
         }
         let default_cjk_family = detect_best_cjk_family(&font_system);
         let default_cjk_sans = detect_best_cjk_sans(&font_system);
+        let default_xp_serif = detect_best_xp_serif(&font_system);
         Self {
             font_system,
             swash_cache: SwashCache::new(),
             default_cjk_family,
             default_cjk_sans,
+            default_xp_serif,
         }
     }
 
@@ -117,6 +120,7 @@ impl TextCompiler {
             font_family,
             self.default_cjk_family.as_deref(),
             self.default_cjk_sans.as_deref(),
+            self.default_xp_serif.as_deref(),
         );
         let family = match resolved_family.as_deref() {
             Some("serif") => Family::Serif,
@@ -171,6 +175,7 @@ impl TextCompiler {
             font_family,
             self.default_cjk_family.as_deref(),
             self.default_cjk_sans.as_deref(),
+            self.default_xp_serif.as_deref(),
         );
         let family = match resolved_family.as_deref() {
             Some("serif") => Family::Serif,
@@ -911,12 +916,39 @@ fn detect_best_cjk_sans(font_system: &FontSystem) -> Option<String> {
     None
 }
 
+fn detect_best_xp_serif(font_system: &FontSystem) -> Option<String> {
+    let preferred = [
+        "SimSun",
+        "NSimSun",
+        "Songti SC",
+        "STSong",
+        "Noto Serif CJK SC",
+        "Noto Serif SC",
+    ];
+    let db = font_system.db();
+    for candidate in preferred {
+        for face in db.faces() {
+            if face.families.iter().any(|(name, _)| name == candidate) {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn resolve_family(
     requested: Option<&str>,
     default_cjk_serif: Option<&str>,
     default_cjk_sans: Option<&str>,
+    default_xp_serif: Option<&str>,
 ) -> Option<String> {
     match requested {
+        Some("xp-serif") | Some("simsun") => Some(
+            default_xp_serif
+                .or(default_cjk_serif)
+                .unwrap_or("serif")
+                .to_string(),
+        ),
         Some("serif") | Some("cjk-serif") => Some(default_cjk_serif.unwrap_or("serif").to_string()),
         Some("sans") | Some("sans-serif") | Some("cjk-sans") => Some(
             default_cjk_sans

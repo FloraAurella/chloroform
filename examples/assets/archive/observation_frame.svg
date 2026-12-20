@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs><linearGradient id="metal" x2=".16" y2="1"><stop stop-color="#f4f7fa"/><stop offset="1" stop-color="#aeb6bf"/></linearGradient><linearGradient id="navy"><stop stop-color="#0b234a"/><stop offset="1" stop-color="#1e5aa8"/></linearGradient></defs>
+<rect x="58" y="42" width="844" height="456" rx="0" fill="none" stroke="#a1edc7" stroke-width="3"/>
+<path d="M90 162V102H174M786 102H870V162M90 378V438H174M786 438H870V378M451 270H509M480 241V299" stroke="#a1edc7" fill="none" stroke-width="4"/>
+<text x="91" y="83" font-family="monospace" font-size="24" font-weight="bold" fill="#a1edc7">CAM 03    /    NORTH HALL</text>
+<text x="679" y="83" font-family="monospace" font-size="24" font-weight="bold" fill="#a1edc7">IR   +12 dB</text>
+<text x="97" y="475" font-family="monospace" font-size="24" font-weight="bold" fill="#a1edc7">MOTION   [  -  ]</text>
+<text x="660" y="475" font-family="monospace" font-size="24" font-weight="bold" fill="#a1edc7">02:14:55.02</text>
+</svg>

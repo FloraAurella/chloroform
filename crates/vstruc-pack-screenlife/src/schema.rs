@@ -105,6 +105,8 @@ pub enum AiSkin {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DesktopConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xp_assets: Option<XpAssets>,
     #[serde(default)]
     pub os: DesktopOs,
     /// Optional custom wallpaper image path (defaults to procedural photographic XP Bliss meadow).
@@ -127,6 +129,9 @@ pub struct DesktopConfig {
     /// Optional subtle top-right creator/archive watermark (omitted by default).
     #[serde(default)]
     pub watermark: Option<String>,
+    /// Optional subtle 2008 17" LCD monitor sheen (gentle vignette & faint pixel grid).
+    #[serde(default)]
+    pub monitor_look: bool,
     #[serde(default = "default_icons")]
     pub icons: Vec<String>,
 }
@@ -156,6 +161,7 @@ impl Default for DesktopConfig {
     fn default() -> Self {
         Self {
             os: DesktopOs::XpBliss,
+            xp_assets: None,
             wallpaper: None,
             ai_skin: AiSkin::Gemini,
             ai_name: default_ai_name(),
@@ -164,6 +170,7 @@ impl Default for DesktopConfig {
             ai_sidebar_expanded: false,
             ai_welcome_chip: None,
             watermark: None,
+            monitor_look: false,
             icons: default_icons(),
         }
     }
@@ -346,12 +353,111 @@ pub enum ToastApp {
     Qq,
     Fetion,
     System,
+    Usb,
+}
+
+/// One phrase in declarative `sogou_type` sugar — automatically expands into progressive
+/// Sogou Pinyin syllable typing, dynamic candidates, optional typo+backspace, and Space commit.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SogouPhrase {
+    /// Pinyin with optional syllable apostrophes (e.g. `"zui'hou'yi'zhang"` or `"bei'zhan"`).
+    pub py: String,
+    /// Committed Chinese word/phrase selected as candidate #1.
+    pub text: String,
+    /// Optional alternative candidates (#2..#5).
+    #[serde(default)]
+    pub alts: Vec<String>,
+    /// Optional deliberate typo letter inserted before the final letter, then fixed via Backspace.
+    #[serde(default)]
+    pub typo: Option<String>,
+}
+
+/// One timed operation in a continuous AI composer edit. Multi-key operations
+/// start their first key at `at`, then repeat at `interval`-second spacing.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct InputEditOp {
+    /// Seconds from the beginning of `input_edit`, excluding any camera pan.
+    pub at: f32,
+    #[serde(flatten)]
+    pub kind: InputEditOpKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum InputEditOpKind {
+    Insert {
+        text: String,
+        #[serde(default = "default_input_interval")]
+        interval: f32,
+    },
+    Backspace {
+        count: usize,
+        #[serde(default = "default_input_interval")]
+        interval: f32,
+    },
+    /// Append phonetic keys to preedit and replace its scripted candidate list.
+    ImeType {
+        pinyin: String,
+        /// Unnumbered candidates, in display and selection order (up to nine).
+        choices: Vec<String>,
+        #[serde(default = "default_input_interval")]
+        interval: f32,
+    },
+    ImeCommit {
+        /// 1-based index of the candidate to commit to the draft (does not send).
+        choice: usize,
+    },
+    /// Send the committed draft, never the raw preedit. A blank draft is a no-op.
+    Send,
+}
+
+fn default_input_interval() -> f32 {
+    0.10
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub enum XpAssets {
+    #[serde(rename = "qingchuan_2008")]
+    Qingchuan2008,
+}
+
+/// Script-only shell props; file names refer to the currently displayed folder.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "show", rename_all = "snake_case")]
+pub enum XpProp {
+    StartMenu {
+        highlight: Option<String>,
+    },
+    Select {
+        file: String,
+    },
+    ContextMenu {
+        file: Option<String>,
+        highlight: Option<String>,
+    },
+    Properties {
+        file: Option<String>,
+        file_type: Option<String>,
+        location: Option<String>,
+        size: Option<String>,
+        created: Option<String>,
+        modified: Option<String>,
+    },
+    Dismiss,
 }
 
 /// Chronological desktop events compiled into a continuous Screenlife movie.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ScreenlifeStep {
+    XpShell {
+        #[serde(flatten)]
+        prop: XpProp,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
     /// Open or reposition a persistent desktop window ("ai" | "qq" | "explorer" | "browser" | "terminal").
     OpenWindow {
         window: String,
@@ -383,6 +489,9 @@ pub enum ScreenlifeStep {
     },
     FocusWindow {
         window: String,
+        /// Move cursor to the window's taskbar tab and click before focusing.
+        #[serde(default)]
+        click_taskbar: bool,
         #[serde(default)]
         clock: Option<String>,
         #[serde(default)]
@@ -396,6 +505,7 @@ pub enum ScreenlifeStep {
         app: ToastApp,
         #[serde(default = "default_toast_title")]
         title: String,
+        #[serde(default)]
         sender: String,
         body: String,
         #[serde(default)]
@@ -418,6 +528,10 @@ pub enum ScreenlifeStep {
         sender: String,
         #[serde(default)]
         is_self: bool,
+        /// Deliver silently to an already-open background QQ window, flashing its taskbar tab orange
+        /// without stealing focus or popping a redundant bottom-right Toast.
+        #[serde(default)]
+        background: bool,
         time: String,
         text: String,
         #[serde(default)]
@@ -484,6 +598,20 @@ pub enum ScreenlifeStep {
         camera: Option<CameraDirective>,
         #[serde(default)]
         duration: Option<f32>,
+    },
+    /// Edit the persistent AI draft. A camera pan runs before (and outside)
+    /// `duration`; use `ops: []` to hold the current draft without typing.
+    InputEdit {
+        #[serde(default = "default_ai_target")]
+        target: String,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        duration: f32,
+        ops: Vec<InputEditOp>,
     },
     /// AI thinking timer + live tool execution cards turning into green checkmarks or red alerts.
     AiThink {
@@ -615,6 +743,108 @@ pub enum ScreenlifeStep {
         #[serde(default = "default_cutaway_dur")]
         duration: f32,
     },
+    /// Declarative 2008 Sogou Pinyin typing sugar: expands phrases into progressive syllables,
+    /// dynamic candidates, optional typo+backspace correction, Space commits, punctuation, and Enter send.
+    SogouType {
+        #[serde(default = "default_qq_target")]
+        target: String,
+        phrases: Vec<SogouPhrase>,
+        #[serde(default)]
+        punct: Option<String>,
+        #[serde(default = "default_true")]
+        send: bool,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default)]
+        duration: Option<f32>,
+    },
+    /// Classic 2008 QQ Window Nudge ("窗口抖动"): focuses QQ, shakes the window, inserts notice, plays buzz.
+    QqNudge {
+        #[serde(default)]
+        contact: Option<String>,
+        sender: String,
+        time: String,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_short_dur")]
+        duration: f32,
+    },
+    /// Authentic Windows XP Notepad (`记事本`) window with classic menus and plain-text document lines.
+    NotepadOpen {
+        #[serde(default = "default_notepad_title")]
+        title: String,
+        /// Optional file name in the currently focused Explorer folder to double-click before opening.
+        #[serde(default)]
+        from_file: Option<String>,
+        #[serde(default)]
+        lines: Vec<String>,
+        #[serde(default)]
+        highlight_line: Option<usize>,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
+    /// Independent Windows XP Picture and Fax Viewer (`Windows 图片和传真查看器`) window
+    /// that preserves any underlying Explorer folder window on the taskbar.
+    ViewerOpen {
+        #[serde(default = "default_viewer_title")]
+        title: String,
+        /// Optional file name in the currently focused Explorer folder to double-click before opening.
+        #[serde(default)]
+        from_file: Option<String>,
+        image: PathBuf,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
+    /// Authentic 2008 Storm Player (`暴风影音`) metallic dark-blue/silver video & media player window.
+    PlayerOpen {
+        #[serde(default = "default_player_title")]
+        title: String,
+        /// Optional file name in the currently focused Explorer folder to double-click before opening.
+        #[serde(default)]
+        from_file: Option<String>,
+        #[serde(default)]
+        media: Option<PathBuf>,
+        #[serde(default)]
+        video: Option<PathBuf>,
+        #[serde(default = "default_player_timecode")]
+        timecode: String,
+        #[serde(default = "default_player_progress")]
+        progress: f32,
+        #[serde(default = "default_true")]
+        playing: bool,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
     /// Standalone smooth camera pan/zoom or pull-back to full desktop overview.
     CameraMove {
         camera: CameraDirective,
@@ -646,6 +876,24 @@ fn default_toast_title() -> String {
 }
 fn default_ai_target() -> String {
     "ai".into()
+}
+fn default_qq_target() -> String {
+    "qq".into()
+}
+fn default_notepad_title() -> String {
+    "冲印记录.txt - 记事本".into()
+}
+fn default_viewer_title() -> String {
+    "最后一张底片.jpg".into()
+}
+fn default_player_title() -> String {
+    "站台录像.avi - 暴风影音".into()
+}
+fn default_player_timecode() -> String {
+    "00:14 / 01:08".into()
+}
+fn default_player_progress() -> f32 {
+    0.26
 }
 fn default_think_sec() -> f32 {
     2.2

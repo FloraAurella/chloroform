@@ -2,7 +2,9 @@ use crate::schema::{
     AiEvidenceCard, AiToolCall, CameraDirective, CameraFocusAnchor, DesktopConfig, ExplorerItem,
     ToastApp,
 };
+use anyhow::{ensure, Result};
 use std::path::PathBuf;
+use unicode_segmentation::UnicodeSegmentation;
 use vstruc_core::NormRect;
 
 #[derive(Debug, Clone)]
@@ -56,6 +58,132 @@ pub struct ImeOverlayState {
     /// Optional start/end visibility window for IME popup.
     pub ime_vis_start: f32,
     pub ime_vis_end: f32,
+}
+
+/// One inclusive visibility range in compositor progress (`local_frame / frame_count`).
+#[derive(Debug, Clone)]
+pub(crate) struct InputFrame {
+    pub start: f32,
+    pub end: f32,
+    pub ime: ImeOverlayState,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct InputTrack {
+    pub frames: Vec<InputFrame>,
+}
+
+pub(crate) const AI_DRAFT_MAX_BYTES: usize = 8192;
+pub(crate) const IME_MAX_BYTES: usize = 256;
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AiDraft {
+    text: String,
+    pinyin: String,
+    choices: Vec<String>,
+}
+
+impl AiDraft {
+    pub(crate) fn overlay(&self) -> ImeOverlayState {
+        self.overlay_for("ai")
+    }
+
+    pub(crate) fn overlay_for(&self, target: &str) -> ImeOverlayState {
+        ImeOverlayState {
+            target: target.into(),
+            typed_text: self.text.clone(),
+            animate_typewriter: false,
+            pinyin: (!self.pinyin.is_empty()).then(|| self.pinyin.clone()),
+            choices: self
+                .choices
+                .iter()
+                .enumerate()
+                .map(|(i, choice)| format!("{}.{}", i + 1, choice))
+                .collect(),
+            ime_vis_start: 0.0,
+            ime_vis_end: 1.0,
+        }
+    }
+
+    pub(crate) fn insert(&mut self, text: &str) -> Result<()> {
+        // Also bound bytes: a single extended grapheme can contain many code points.
+        const MAX_GRAPHEMES: usize = 512;
+        ensure!(
+            text.len() <= AI_DRAFT_MAX_BYTES - self.text.len(),
+            "AI draft exceeds {AI_DRAFT_MAX_BYTES} bytes"
+        );
+        let old_len = self.text.len();
+        self.text.push_str(text);
+        if self.text.graphemes(true).nth(MAX_GRAPHEMES).is_some() {
+            self.text.truncate(old_len);
+            anyhow::bail!("AI draft exceeds {MAX_GRAPHEMES} graphemes");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn backspace(&mut self) -> bool {
+        if let Some((start, _)) = self.pinyin.grapheme_indices(true).next_back() {
+            self.pinyin.truncate(start);
+            // Auto-strip any trailing syllable separator "'" just like real Sogou Pinyin
+            while self.pinyin.ends_with('\'') {
+                self.pinyin.pop();
+            }
+            if self.pinyin.is_empty() {
+                self.choices.clear();
+            }
+        } else if let Some((start, _)) = self.text.grapheme_indices(true).next_back() {
+            self.text.truncate(start);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn ime_key(&mut self, key: &str, choices: Option<&[String]>) -> Result<()> {
+        const MAX_PINYIN_GRAPHEMES: usize = 32;
+        ensure!(
+            key.len() <= IME_MAX_BYTES - self.pinyin.len(),
+            "IME preedit exceeds {IME_MAX_BYTES} bytes; commit or erase it first"
+        );
+        let old_len = self.pinyin.len();
+        self.pinyin.push_str(key);
+        if self
+            .pinyin
+            .graphemes(true)
+            .nth(MAX_PINYIN_GRAPHEMES)
+            .is_some()
+        {
+            self.pinyin.truncate(old_len);
+            anyhow::bail!(
+                "IME preedit exceeds {MAX_PINYIN_GRAPHEMES} graphemes; commit or erase it first"
+            );
+        }
+        if let Some(choices) = choices {
+            self.choices = choices.to_vec();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn ime_commit(&mut self, choice: usize) -> Result<()> {
+        ensure!(
+            !self.pinyin.is_empty(),
+            "ime_commit requires a nonempty preedit"
+        );
+        ensure!(
+            (1..=self.choices.len()).contains(&choice),
+            "ime_commit choice {choice} is out of range (1–{})",
+            self.choices.len()
+        );
+        let text = self.choices[choice - 1].clone();
+        self.insert(&text)?;
+        self.pinyin.clear();
+        self.choices.clear();
+        Ok(())
+    }
+
+    pub(crate) fn can_send(&self) -> bool {
+        !self.text.trim().is_empty()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -124,7 +252,37 @@ pub struct TerminalWindowState {
 }
 
 #[derive(Debug, Clone)]
+pub struct NotepadWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub title: String,
+    pub lines: Vec<String>,
+    pub highlight_line: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ViewerWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub title: String,
+    pub image: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub title: String,
+    pub media: Option<PathBuf>,
+    pub video: Option<PathBuf>,
+    pub timecode: String,
+    pub progress: f32,
+    pub playing: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct DesktopState {
+    pub(crate) shell: crate::xp::Shell,
     pub config: DesktopConfig,
     /// Resolved procedural or custom desktop wallpaper PNG path for high-zoom photographic crispness.
     pub resolved_wallpaper: Option<PathBuf>,
@@ -133,11 +291,21 @@ pub struct DesktopState {
     /// Ordered from back to front (last item is top-most focused window).
     pub z_order: Vec<String>,
     pub ai: AiWindowState,
+    // None on the legacy-only path. An active edit can have an empty composer.
+    pub(crate) ai_draft: Option<AiDraft>,
+    pub(crate) qq_draft: Option<AiDraft>,
     pub qq: QqWindowState,
     pub explorer: ExplorerWindowState,
     pub browser: BrowserWindowState,
     pub terminal: TerminalWindowState,
+    pub notepad: NotepadWindowState,
+    pub viewer: ViewerWindowState,
+    pub player: PlayerWindowState,
     pub toast: Option<ToastState>,
+    /// Optional window id flashing orange on the XP taskbar (e.g. background QQ alert).
+    pub flashing_window: Option<String>,
+    /// Optional temporary pixel offset `(dx, dy)` applied to QQ during a 2008 window nudge shake.
+    pub qq_shake_px: (f32, f32),
     pub cursor_x: f32,
     pub cursor_y: f32,
     pub cam_cx: f32,
@@ -149,6 +317,7 @@ impl DesktopState {
     pub fn new(config: DesktopConfig, clock_start: String) -> Self {
         let greeting = format!("{}，晚上好！", config.user_name);
         Self {
+            shell: Default::default(),
             config,
             resolved_wallpaper: None,
             clock: clock_start,
@@ -160,6 +329,8 @@ impl DesktopState {
                 greeting,
                 entries: Vec::new(),
             },
+            ai_draft: None,
+            qq_draft: None,
             qq: QqWindowState {
                 open: false,
                 rect: NormRect::new(0.490, 0.048, 0.456, 0.848),
@@ -206,7 +377,32 @@ impl DesktopState {
                 alert_body: None,
                 alert_detail: None,
             },
+            notepad: NotepadWindowState {
+                open: false,
+                rect: NormRect::new(0.42, 0.11, 0.44, 0.66),
+                title: "冲印记录.txt - 记事本".into(),
+                lines: Vec::new(),
+                highlight_line: None,
+            },
+            viewer: ViewerWindowState {
+                open: false,
+                rect: NormRect::new(0.24, 0.06, 0.56, 0.78),
+                title: "最后一张底片.jpg".into(),
+                image: None,
+            },
+            player: PlayerWindowState {
+                open: false,
+                rect: NormRect::new(0.36, 0.10, 0.52, 0.70),
+                title: "站台录像.avi - 暴风影音".into(),
+                media: None,
+                video: None,
+                timecode: "00:14 / 01:08".into(),
+                progress: 0.26,
+                playing: true,
+            },
             toast: None,
+            flashing_window: None,
+            qq_shake_px: (0.0, 0.0),
             cursor_x: 0.72,
             cursor_y: 0.54,
             cam_cx: 0.5,
@@ -215,20 +411,91 @@ impl DesktopState {
         }
     }
 
+    pub(crate) fn ai_draft_overlay(&self) -> Option<ImeOverlayState> {
+        self.ai_draft.as_ref().map(AiDraft::overlay)
+    }
+
+    pub(crate) fn qq_draft_overlay(&self) -> Option<ImeOverlayState> {
+        self.qq_draft.as_ref().map(|draft| draft.overlay_for("qq"))
+    }
+
+    pub(crate) fn finish_ai_edit(&mut self) {
+        if self
+            .ai_draft
+            .as_ref()
+            .is_some_and(|draft| draft.text.is_empty() && draft.pinyin.is_empty())
+        {
+            self.ai_draft = None;
+        }
+    }
+
+    pub(crate) fn finish_qq_edit(&mut self) {
+        if self
+            .qq_draft
+            .as_ref()
+            .is_some_and(|draft| draft.text.is_empty() && draft.pinyin.is_empty())
+        {
+            self.qq_draft = None;
+        }
+    }
+
+    pub(crate) fn send_ai_draft(&mut self) {
+        if let Some(draft) = self.ai_draft.as_mut().filter(|draft| draft.can_send()) {
+            let draft = std::mem::take(draft);
+            self.push_ai_user_message(draft.text);
+        }
+    }
+
+    pub(crate) fn send_qq_draft(&mut self) {
+        if let Some(draft) = self.qq_draft.as_mut().filter(|draft| draft.can_send()) {
+            let draft = std::mem::take(draft);
+            self.qq.entries.push(QqEntry::Message {
+                sender: self.config.user_name.clone(),
+                is_self: true,
+                time: format!("{}:16", self.clock),
+                text: draft.text,
+                system_notice: None,
+            });
+        }
+    }
+
+    pub(crate) fn push_ai_user_message(&mut self, text: String) {
+        let timestamp = if self.last_ai_stamp_clock.as_deref() == Some(self.clock.as_str()) {
+            None
+        } else {
+            self.last_ai_stamp_clock = Some(self.clock.clone());
+            Some(format!("今天 {}", self.clock))
+        };
+        self.ai
+            .entries
+            .push(AiEntry::UserMessage { text, timestamp });
+    }
+
     pub fn focus(&mut self, win: &str) {
+        self.shell = Default::default();
+        if self.flashing_window.as_deref() == Some(win) {
+            self.flashing_window = None;
+        }
         self.z_order.retain(|w| w != win);
         self.z_order.push(win.to_string());
     }
 
     pub fn close(&mut self, win: &str) {
+        self.shell = Default::default();
         match win {
             "ai" => self.ai.open = false,
             "qq" => self.qq.open = false,
             "explorer" => self.explorer.open = false,
             "browser" => self.browser.open = false,
             "terminal" => self.terminal.open = false,
+            "notepad" => self.notepad.open = false,
+            "viewer" => self.viewer.open = false,
+            "player" => self.player.open = false,
             "toast" => self.toast = None,
             _ => {}
+        }
+        if self.flashing_window.as_deref() == Some(win) {
+            self.flashing_window = None;
         }
         self.z_order.retain(|w| w != win);
     }
@@ -244,6 +511,9 @@ impl DesktopState {
             "explorer" => self.explorer.rect,
             "browser" => self.browser.rect,
             "terminal" => self.terminal.rect,
+            "notepad" => self.notepad.rect,
+            "viewer" => self.viewer.rect,
+            "player" => self.player.rect,
             "toast" => Self::toast_rect(),
             _ => NormRect::FULL,
         }
@@ -270,8 +540,11 @@ impl DesktopState {
                 CameraFocusAnchor::Bottom => 1.88,
                 _ => 1.72,
             },
-            "qq" => 1.72,
-            "terminal" => 1.65,
+            "qq" => match dir.focus {
+                CameraFocusAnchor::Input => 1.82,
+                _ => 1.72,
+            },
+            "terminal" | "notepad" | "viewer" | "player" => 1.62,
             "explorer" | "browser" => 1.60,
             _ => 1.0,
         };
@@ -307,6 +580,15 @@ impl DesktopState {
         }
         if self.terminal.open {
             tabs.push(("terminal".into(), self.terminal.title.clone()));
+        }
+        if self.notepad.open {
+            tabs.push(("notepad".into(), self.notepad.title.clone()));
+        }
+        if self.viewer.open {
+            tabs.push(("viewer".into(), self.viewer.title.clone()));
+        }
+        if self.player.open {
+            tabs.push(("player".into(), self.player.title.clone()));
         }
         tabs
     }

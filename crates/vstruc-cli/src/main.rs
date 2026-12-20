@@ -1,5 +1,6 @@
 mod audio_cmd;
 mod inspect;
+mod qa;
 mod sandbox_cmd;
 
 use anyhow::{bail, Context, Result};
@@ -9,6 +10,7 @@ use sandbox_cmd::{handle_sandbox_command, SandboxAction};
 use schemars::schema_for;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::Instant;
 use vstruc_audio::{mix_timeline_audio, prepare_timeline_audio};
 use vstruc_core::{
@@ -87,6 +89,14 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Check an existing film without modifying it.
+    Qa {
+        #[command(flatten)]
+        export: qa::Export,
+        video: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     /// Compile, synthesize audio, and render a script to MP4 at high speed.
     Render {
         script: PathBuf,
@@ -108,6 +118,13 @@ enum Commands {
         /// Print detailed stage-by-stage timing & throughput breakdown.
         #[arg(long)]
         benchmark: bool,
+        /// Verify the finished film against this render's resolved specification.
+        #[arg(long)]
+        qa: bool,
+        #[command(flatten)]
+        preview: Preview,
+        #[command(flatten)]
+        export: qa::Export,
         #[arg(long)]
         json: bool,
     },
@@ -236,9 +253,11 @@ struct RenderJsonReport {
     audio_mix_ms: u128,
     audio_audit: AudioTimelineAudit,
     render: RenderStats,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    qa: Option<qa::Report>,
 }
 
-fn main() -> Result<()> {
+fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
 
     match cli.command {
@@ -254,6 +273,20 @@ fn main() -> Result<()> {
             cache_dir,
             json,
         } => cmd_assets(&script, cache_dir.as_deref(), json),
+        Commands::Qa {
+            video,
+            json,
+            export,
+        } => {
+            let mut report = qa::check(&video, None);
+            export.save(&mut report, &video);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                report.print();
+            }
+            return Ok(report.exit());
+        }
         Commands::Render {
             script,
             output,
@@ -264,19 +297,27 @@ fn main() -> Result<()> {
             hwaccel,
             cache_dir,
             benchmark,
+            qa,
+            preview,
+            export,
             json,
-        } => cmd_render(
-            &script,
-            &output,
-            draft,
-            width,
-            height,
-            fps,
-            hwaccel.into(),
-            cache_dir.as_deref(),
-            benchmark,
-            json,
-        ),
+        } => {
+            return cmd_render(
+                &script,
+                &output,
+                draft,
+                width,
+                height,
+                fps,
+                hwaccel.into(),
+                cache_dir.as_deref(),
+                benchmark,
+                qa,
+                preview,
+                export,
+                json,
+            )
+        }
         Commands::Inspect {
             video,
             output,
@@ -301,7 +342,8 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-    }
+    }?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_channels(json: bool) -> Result<()> {
@@ -886,7 +928,7 @@ fn cmd_schema(target: SchemaTarget) -> Result<()> {
 }
 
 fn cmd_validate(script: &Path, json: bool) -> Result<()> {
-    let (timeline, base_dir) = load_timeline(script, None, false, false)?;
+    let (timeline, base_dir) = load_timeline(script, None, false, false, None)?;
     let report = validate_timeline(&timeline, Some(&base_dir));
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -912,7 +954,7 @@ fn cmd_validate(script: &Path, json: bool) -> Result<()> {
 }
 
 fn cmd_assets(script: &Path, cache_dir: Option<&Path>, json: bool) -> Result<()> {
-    let (mut timeline, base_dir) = load_timeline(script, cache_dir, false, false)?;
+    let (mut timeline, base_dir) = load_timeline(script, cache_dir, false, false, None)?;
     let cache = resolve_cache_dir(cache_dir, &base_dir);
     let (probed, report) = prepare_timeline_audio(&mut timeline, &base_dir, &cache)?;
     let resolved = resolve_timeline(timeline, &probed);
@@ -972,10 +1014,14 @@ fn cmd_render(
     hwaccel: HwAccelMode,
     cache_dir: Option<&Path>,
     benchmark: bool,
+    qa: bool,
+    preview: Preview,
+    export: qa::Export,
     json: bool,
-) -> Result<()> {
+) -> Result<ExitCode> {
     let t_total = Instant::now();
-    let (mut timeline, base_dir) = load_timeline(script, cache_dir, true, draft)?;
+    let render_fps = fps.or(draft.then_some(15));
+    let (mut timeline, base_dir) = load_timeline(script, cache_dir, true, draft, render_fps)?;
 
     if draft {
         let is_wide = timeline.spec.width * 10 > timeline.spec.height * 15;
@@ -988,16 +1034,12 @@ fn cmd_render(
             480
         });
         timeline.spec.height = height.unwrap_or(if is_tall { 640 } else { 360 });
-        timeline.spec.fps = fps.unwrap_or(15);
     } else {
         if let Some(w) = width {
             timeline.spec.width = w;
         }
         if let Some(h) = height {
             timeline.spec.height = h;
-        }
-        if let Some(f) = fps {
-            timeline.spec.fps = f;
         }
     }
 
@@ -1020,6 +1062,7 @@ fn cmd_render(
     let resolved = resolve_timeline(timeline, &probed);
     let audio_audit = audit_audio_timeline(&resolved);
 
+    let range = preview.resolve(&resolved)?;
     let t_mix = Instant::now();
     let master_wav = cache.join("master_mix.wav");
     mix_timeline_audio(&resolved, &master_wav)?;
@@ -1029,9 +1072,22 @@ fn cmd_render(
         hwaccel,
         draft_mode: draft,
         batch_size: None,
+        range: Some(range),
+        frame_cache: preview.frame_cache.then(|| cache.join("frames-v1")),
+        stable_seed: preview.stable_seed,
     };
     let stats = render_timeline_to_mp4(&resolved, &base_dir, Some(&master_wav), output, &opts)?;
     let total_wall_ms = t_total.elapsed().as_millis();
+    // The encoder always receives master_wav, including for deliberate silence.
+    let verification = (qa || export.report_dir.is_some()).then(|| {
+        let mut report = qa::check(output, Some(qa::Expected::from(&stats)));
+        report.layout(&resolved, range);
+        export.save(&mut report, output);
+        report
+    });
+    let exit = verification
+        .as_ref()
+        .map_or(ExitCode::SUCCESS, qa::Report::exit);
 
     if json {
         println!(
@@ -1043,41 +1099,47 @@ fn cmd_render(
                 audio_mix_ms,
                 audio_audit,
                 render: stats,
+                qa: verification,
             })?
         );
-    } else if benchmark {
-        println!("Rendered -> {}", output.display());
-        println!(
-            "  Spec     : {}x{} @ {}fps ({} frames, {:.2}s)",
-            stats.width, stats.height, stats.fps, stats.total_frames, stats.duration_sec
-        );
-        println!("  Encoder  : {}", stats.encoder);
-        println!("  AudioPrep: {} ms", audio_prepare_ms);
-        println!(
-            "  AudioMix : {} ms (tts_overlaps={}, clamped_clip_sfx={})",
-            audio_mix_ms, audio_audit.tts_overlaps, audio_audit.clamped_clip_events
-        );
-        println!("  Compile  : {} ms", stats.compile_ms);
-        println!(
-            "  Render+Enc: {} ms ({:.1} fps | {:.1}x realtime)",
-            stats.render_and_encode_ms, stats.effective_fps, stats.realtime_multiplier
-        );
-        println!("  WallTotal: {} ms", total_wall_ms);
     } else {
-        println!(
-            "Rendered {} ({}x{} @ {}fps, {:.2}s) in {:.2}s ({:.1} fps via {})",
-            output.display(),
-            stats.width,
-            stats.height,
-            stats.fps,
-            stats.duration_sec,
-            total_wall_ms as f64 / 1000.0,
-            stats.effective_fps,
-            stats.encoder
-        );
-    }
+        if benchmark {
+            println!("Rendered -> {}", output.display());
+            println!(
+                "  Spec     : {}x{} @ {}fps ({} frames, {:.2}s)",
+                stats.width, stats.height, stats.fps, stats.total_frames, stats.duration_sec
+            );
+            println!("  Encoder  : {}", stats.encoder);
+            println!("  AudioPrep: {} ms", audio_prepare_ms);
+            println!(
+                "  AudioMix : {} ms (tts_overlaps={}, clamped_clip_sfx={})",
+                audio_mix_ms, audio_audit.tts_overlaps, audio_audit.clamped_clip_events
+            );
+            println!("  Compile  : {} ms", stats.compile_ms);
+            println!(
+                "  Render+Enc: {} ms ({:.1} fps | {:.1}x realtime)",
+                stats.render_and_encode_ms, stats.effective_fps, stats.realtime_multiplier
+            );
+            println!("  WallTotal: {} ms", total_wall_ms);
+        } else {
+            println!(
+                "Rendered {} ({}x{} @ {}fps, {:.2}s) in {:.2}s ({:.1} fps via {})",
+                output.display(),
+                stats.width,
+                stats.height,
+                stats.fps,
+                stats.duration_sec,
+                total_wall_ms as f64 / 1000.0,
+                stats.effective_fps,
+                stats.encoder
+            );
+        }
 
-    Ok(())
+        if let Some(report) = verification {
+            report.print();
+        }
+    }
+    Ok(exit)
 }
 
 fn load_timeline(
@@ -1085,7 +1147,14 @@ fn load_timeline(
     cache_dir: Option<&Path>,
     materialize_3d: bool,
     draft_3d: bool,
+    output_fps: Option<u32>,
 ) -> Result<(Timeline, PathBuf)> {
+    if let Some(fps) = output_fps {
+        anyhow::ensure!(
+            (1..=120).contains(&fps),
+            "Output FPS must be in 1..=120, got {fps}"
+        );
+    }
     let raw = std::fs::read_to_string(script_path)
         .with_context(|| format!("Failed reading script {}", script_path.display()))?;
     let base_dir = script_path
@@ -1109,9 +1178,15 @@ fn load_timeline(
     };
 
     let pack_name = val.get("pack").and_then(|v| v.as_str()).unwrap_or("");
-    if pack_name == "screenlife" || (val.get("steps").is_some() && val.get("scenes").is_none()) {
-        let sl: ScreenlifeScript =
+    let mut timeline = if pack_name == "screenlife"
+        || (val.get("steps").is_some() && val.get("scenes").is_none())
+    {
+        let mut sl: ScreenlifeScript =
             serde_json::from_value(val).context("Failed parsing Screenlife desktop script")?;
+        // The input compositor track and its keyed foley are compiled in output frames.
+        if let Some(fps) = output_fps {
+            sl.video.fps = fps;
+        }
         let cache = resolve_cache_dir(cache_dir, &base_dir);
         let ctx = ScreenlifeCompileContext {
             base_dir: base_dir.clone(),
@@ -1119,7 +1194,7 @@ fn load_timeline(
             materialize_3d,
             draft_3d,
         };
-        Ok((compile_screenlife_script_with_context(&sl, &ctx)?, base_dir))
+        compile_screenlife_script_with_context(&sl, &ctx)?
     } else if val.get("scenes").is_some() || val.get("pack").is_some() {
         let analog: AnalogTapeScript =
             serde_json::from_value(val).context("Failed parsing Analog Horror script")?;
@@ -1132,20 +1207,60 @@ fn load_timeline(
             materialize_3d,
             draft_3d,
         };
-        Ok((
-            compile_analog_script_with_context(&analog, &search_dirs, &ctx)?,
-            base_dir,
-        ))
+        compile_analog_script_with_context(&analog, &search_dirs, &ctx)?
     } else {
-        let timeline: Timeline =
-            serde_json::from_value(val).context("Failed parsing universal Timeline IR")?;
-        Ok((timeline, base_dir))
+        serde_json::from_value(val).context("Failed parsing universal Timeline IR")?
+    };
+    if let Some(fps) = output_fps {
+        timeline.spec.fps = fps;
     }
+    Ok((timeline, base_dir))
 }
 
 fn resolve_cache_dir(explicit: Option<&Path>, base_dir: &Path) -> PathBuf {
     match explicit {
         Some(p) => p.to_path_buf(),
         None => base_dir.join(".vstruc-cache"),
+    }
+}
+
+#[derive(Debug, clap::Args)]
+struct Preview {
+    /// Derive visual randomness from clip ID and local frame instead of absolute time.
+    #[arg(long)]
+    stable_seed: bool,
+    /// Reuse checksum-verified eligible picture frames under the cache directory.
+    #[arg(long)]
+    frame_cache: bool,
+    /// Render just this resolved clip id.
+    #[arg(long, alias = "shot", conflicts_with = "range")]
+    clip: Option<String>,
+    /// Half-open source seconds START:END, rounded to frame boundaries.
+    #[arg(long)]
+    range: Option<String>,
+}
+impl Preview {
+    fn resolve(&self, r: &vstruc_core::ResolvedTimeline) -> Result<(u32, u32)> {
+        if let Some(id) = &self.clip {
+            let mut clips = r.clips.iter().filter(|c| c.clip.id == *id);
+            let c = clips
+                .next()
+                .with_context(|| format!("unknown clip: {id}"))?;
+            anyhow::ensure!(clips.next().is_none(), "ambiguous clip id");
+            return Ok((c.start_frame, c.end_frame));
+        }
+        let Some(raw) = &self.range else {
+            return Ok((0, r.total_frames));
+        };
+        let (a, b) = raw.split_once(':').context("expected START:END")?;
+        let (a, b) = (a.parse::<f64>()?, b.parse::<f64>()?);
+        let fps = r.timeline.spec.fps as f64;
+        anyhow::ensure!(
+            a >= 0. && a < b && b <= r.total_frames as f64 / fps + 1e-8,
+            "range outside timeline"
+        );
+        let (a, b) = ((a * fps).round() as u32, (b * fps).round() as u32);
+        anyhow::ensure!(a < b, "empty frame range");
+        Ok((a, b))
     }
 }

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linejoin="round" stroke-linecap="round">
+<defs><linearGradient id="red" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#ffddaf"/><stop offset="0.47" stop-color="#f96138"/><stop offset="1" stop-color="#b6230e"/></linearGradient>
+<linearGradient id="gold" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#fffbd1"/><stop offset="0.47" stop-color="#ffd457"/><stop offset="1" stop-color="#d78218"/></linearGradient>
+<linearGradient id="paper" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.47" stop-color="#ffffff"/><stop offset="1" stop-color="#bfd5ea"/></linearGradient>
+<linearGradient id="sky" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#fffefb"/><stop offset="0.47" stop-color="#6accff"/><stop offset="1" stop-color="#2376cf"/></linearGradient>
+</defs>
+<g class="polish"><ellipse opacity=".22" cx="33" cy="57" rx="26" ry="4" fill="#243656" stroke="none" stroke-width="1.5"/></g>
+<path d="M12 27L33 10L52 28V55H12Z" fill="url(#paper)" stroke="#293f60" stroke-width="1.5"/><path d="M4 28L32 4L60 27L54 33L32 15L10 34Z" fill="url(#red)" stroke="#802925" stroke-width="1.5"/><rect x="21" y="34" width="13" height="21" rx="2" fill="url(#gold)" stroke="#885427" stroke-width="1.5"/><rect x="38" y="32" width="10" height="11" rx="2" fill="url(#sky)" stroke="#314976" stroke-width="1.5"/>
+<g class="polish"><path d="M9 27L32 7L53 24" fill="none" stroke="#fff" stroke-width="2"/></g>
+<g class="engraving"><path d="M43 33V42M39 38H47" fill="none" stroke="#fff" stroke-width="2"/></g>
+</svg>

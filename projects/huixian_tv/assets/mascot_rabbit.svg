@@ -1,19 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 480" width="380" height="480">
   <!-- Cheerful 1990s local TV cartoon rabbit mascot with red scarf -->
-  <g stroke="#241812" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+  <defs><radialGradient id="fur" cx=".36" cy=".29" r=".76"><stop stop-color="#fffdf5"/><stop offset=".76" stop-color="#fff2de"/><stop offset="1" stop-color="#e4baa5"/></radialGradient></defs>
+<ellipse cx="190" cy="452" rx="126" ry="13" fill="#35121a" opacity=".28"/>
+<g stroke="#241812" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
     <!-- Long ears -->
-    <ellipse cx="145" cy="112" rx="34" ry="86" transform="rotate(-8 145 112)" fill="#FAF5EA"/>
+    <ellipse cx="145" cy="112" rx="34" ry="86" transform="rotate(-8 145 112)" fill="url(#fur)"/>
     <ellipse cx="146" cy="116" rx="16" ry="56" transform="rotate(-8 146 116)" fill="#F7B2B7" stroke="none"/>
-    <ellipse cx="235" cy="112" rx="34" ry="86" transform="rotate(8 235 112)" fill="#FAF5EA"/>
+    <ellipse cx="235" cy="112" rx="34" ry="86" transform="rotate(8 235 112)" fill="url(#fur)"/>
     <ellipse cx="234" cy="116" rx="16" ry="56" transform="rotate(8 234 116)" fill="#F7B2B7" stroke="none"/>
     <!-- Waving left arm -->
-    <ellipse cx="86" cy="296" rx="30" ry="54" transform="rotate(-32 86 296)" fill="#FAF5EA"/>
+    <ellipse cx="86" cy="296" rx="30" ry="54" transform="rotate(-32 86 296)" fill="url(#fur)"/>
     <!-- Body -->
-    <path d="M116 300 C106 390 112 452 190 452 C268 452 274 390 264 300 Z" fill="#FAF5EA"/>
+    <path d="M116 300 C106 390 112 452 190 452 C268 452 274 390 264 300 Z" fill="url(#fur)"/>
     <!-- Right arm -->
-    <ellipse cx="274" cy="348" rx="26" ry="48" transform="rotate(24 274 348)" fill="#FAF5EA"/>
+    <ellipse cx="274" cy="348" rx="26" ry="48" transform="rotate(24 274 348)" fill="url(#fur)"/>
     <!-- Round head -->
-    <ellipse cx="190" cy="236" rx="96" ry="84" fill="#FAF5EA"/>
+    <ellipse cx="190" cy="236" rx="96" ry="84" fill="url(#fur)"/>
     <!-- Red scarf -->
     <path d="M118 302 Q190 332 262 302 L254 328 Q190 356 126 328 Z" fill="#E62B1E"/>
     <path d="M210 326 L236 376 L262 362 L240 318 Z" fill="#E62B1E"/>
@@ -26,4 +28,5 @@
   <ellipse cx="128" cy="252" rx="14" ry="8" fill="#F29494" opacity="0.7"/>
   <ellipse cx="252" cy="252" rx="14" ry="8" fill="#F29494" opacity="0.7"/>
   <path d="M180 250 Q190 260 200 250" fill="none" stroke="#241812" stroke-width="5" stroke-linecap="round"/>
+<path d="M129 322Q167 338 207 331M233 335L244 358" fill="none" stroke="#ffd470" stroke-width="3"/><path d="M155 400Q191 425 224 400L221 423Q190 444 157 423Z" fill="none" stroke="#9e7864" stroke-width="3" stroke-dasharray="6 4"/><path d="M129 208Q145 196 158 201M226 201Q240 196 251 208M58 284Q42 245 69 234M42 289Q19 249 47 222" stroke="#694632" fill="none" stroke-width="4" stroke-linecap="round"/><path d="M152 271Q190 298 228 271" fill="none" stroke="#ae6c62" stroke-width="2"/><circle cx="216" cy="329" r="11" fill="#ffbd38" stroke="#822614" stroke-width="3"/>
 </svg>

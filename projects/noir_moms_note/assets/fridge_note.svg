@@ -18,4 +18,10 @@
   <!-- Text inside torn note + blood-red diagonal slash -->
   <text x="586" y="242" fill="#EAE7E1" font-family="Songti SC, serif" font-size="26" text-anchor="middle">活下去</text>
   <line x1="546" y1="238" x2="628" y2="224" stroke="#E02424" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M307 396L304 63L475 59L482 66M334 116V176H340V117ZM333 264V326H341V263ZM351 176L347 162L393 158L395 174M563 165L616 172L615 185L561 176Z" fill="none" stroke="#efe9dc" stroke-width="2" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M486 384l14 -7 M486 374l14 -8 M486 364l14 -9 M486 354l14 -7 M486 344l14 -8 M486 334l14 -9 M486 324l14 -7 M486 314l14 -8 M486 304l14 -9 M486 294l14 -7 M486 284l14 -8 M486 274l14 -9 M486 264l14 -7 M486 254l14 -8 M486 244l14 -9 M486 234l14 -7 M486 224l14 -8 M486 214l14 -9 M486 204l14 -7 M486 194l14 -8 M486 184l14 -9 M486 174l14 -7 M486 164l14 -8 M486 154l14 -9 M486 144l14 -7 M486 134l14 -8 M486 124l14 -9 M486 114l14 -7" fill="none" stroke="#efe9dc" stroke-width="1.2" opacity="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M301 405l15 -7 M306 405l15 -8 M311 405l15 -9 M316 405l15 -7 M321 405l15 -8 M326 405l15 -9 M331 405l15 -7 M336 405l15 -8 M341 405l15 -9 M346 405l15 -7 M351 405l15 -8 M356 405l15 -9 M361 405l15 -7 M366 405l15 -8 M371 405l15 -9 M376 405l15 -7 M381 405l15 -8 M386 405l15 -9 M391 405l15 -7 M396 405l15 -8 M401 405l15 -9 M406 405l15 -7 M411 405l15 -8 M416 405l15 -9 M421 405l15 -7 M426 405l15 -8 M431 405l15 -9 M436 405l15 -7 M441 405l15 -8 M446 405l15 -9 M451 405l15 -7 M456 405l15 -8 M461 405l15 -9 M466 405l15 -7 M471 405l15 -8 M476 405l15 -9 M481 405l15 -7 M486 405l15 -8 M491 405l15 -9" fill="none" stroke="#efe9dc" stroke-width="1.2" opacity="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M431 223Q491 214 521 231M509 218L523 231L507 240" fill="none" stroke="#efe9dc" stroke-width="1.5" opacity="0.65" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M548 254L610 263M559 264L599 270" fill="none" stroke="#efe9dc" stroke-width="1" opacity="0.45" stroke-linecap="round" stroke-linejoin="round"/>
+
 </svg>

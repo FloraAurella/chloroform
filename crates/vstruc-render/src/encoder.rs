@@ -27,6 +27,8 @@ impl FfmpegPipeEncoder {
         audio_wav: Option<&Path>,
         output_mp4: &Path,
         hwaccel: HwAccelMode,
+        (lo, hi): (u32, u32),
+        total: u32,
     ) -> Result<Self> {
         if let Some(parent) = output_mp4.parent() {
             std::fs::create_dir_all(parent)?;
@@ -63,6 +65,14 @@ impl FfmpegPipeEncoder {
         ]);
 
         if let Some(wav) = audio_wav {
+            if (lo, hi) != (0, total) {
+                cmd.args([
+                    "-ss",
+                    &format!("{:.10}", lo as f64 / fps as f64),
+                    "-t",
+                    &format!("{:.10}", (hi - lo) as f64 / fps as f64),
+                ]);
+            }
             cmd.arg("-i").arg(wav);
         }
 

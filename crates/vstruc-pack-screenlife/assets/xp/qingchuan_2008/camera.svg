@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linejoin="round" stroke-linecap="round">
+<defs><linearGradient id="blue" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#bfefff"/><stop offset="0.47" stop-color="#519fee"/><stop offset="1" stop-color="#1450a9"/></linearGradient>
+<linearGradient id="red" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#ffddaf"/><stop offset="0.47" stop-color="#f96138"/><stop offset="1" stop-color="#b6230e"/></linearGradient>
+<linearGradient id="steel" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.47" stop-color="#d2deea"/><stop offset="1" stop-color="#7791af"/></linearGradient>
+<linearGradient id="ink" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#667c94"/><stop offset="0.47" stop-color="#28384e"/><stop offset="1" stop-color="#0b1728"/></linearGradient>
+<linearGradient id="paper" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.47" stop-color="#ffffff"/><stop offset="1" stop-color="#bfd5ea"/></linearGradient>
+</defs>
+<g class="polish"><ellipse opacity=".22" cx="33" cy="57" rx="26" ry="4" fill="#243656" stroke="none" stroke-width="1.5"/></g>
+<path d="M39 26L59 14V50L39 38Z" fill="url(#ink)" stroke="#293f60" stroke-width="1.5"/><rect x="4" y="16" width="39" height="33" rx="7" fill="url(#steel)" stroke="#2b4761" stroke-width="1.5"/><ellipse cx="24" cy="32" rx="13" ry="13" fill="url(#ink)" stroke="none" stroke-width="1.5"/><ellipse cx="24" cy="32" rx="9" ry="9" fill="url(#blue)" stroke="none" stroke-width="1.5"/><ellipse cx="11" cy="23" rx="3" ry="3" fill="url(#red)" stroke="none" stroke-width="1.5"/>
+<g class="polish"><ellipse cx="21" cy="29" rx="3" ry="3" fill="url(#paper)" stroke="none" stroke-width="1.5"/></g>
+<g class="engraving"><ellipse cx="24" cy="32" rx="5" ry="5" fill="url(#ink)" stroke="none" stroke-width="1.5"/></g>
+</svg>

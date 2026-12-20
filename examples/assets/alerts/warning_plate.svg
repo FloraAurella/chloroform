@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs><linearGradient id="metal" x2=".16" y2="1"><stop stop-color="#f4f7fa"/><stop offset="1" stop-color="#aeb6bf"/></linearGradient><linearGradient id="navy"><stop stop-color="#0b234a"/><stop offset="1" stop-color="#1e5aa8"/></linearGradient></defs>
+<rect x="45" y="68" width="870" height="404" rx="0" fill="#19191c" stroke="#ffca56" stroke-width="3"/>
+<path d="M58 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M94 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M130 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M166 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M202 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M238 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M274 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M310 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M346 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M382 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M418 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M454 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M490 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M526 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M562 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M598 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M634 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M670 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M706 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M742 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M778 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M814 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M850 112l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M58 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M94 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M130 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M166 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M202 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M238 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M274 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M310 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M346 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M382 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M418 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M454 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M490 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M526 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M562 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M598 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M634 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M670 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M706 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M742 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M778 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M814 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<path d="M850 458l18 -32" stroke="#ffca56" fill="none" stroke-width="16"/>
+<text x="104" y="210" font-family="sans-serif" font-size="53" font-weight="bold" fill="#ffca56">紧 急 广 播   /   EAS</text>
+<path d="M104 240h750" stroke="#ffca56" fill="none" stroke-width="3"/>
+<text x="104" y="319" font-family="sans-serif" font-size="45" font-weight="bold" fill="white">请留在室内，关闭所有门窗。</text>
+<text x="104" y="386" font-family="monospace" font-size="25" font-weight="bold" fill="#ffca56">CIVIL WARNING     •     ZONE 04     •     02:15</text>
+</svg>

@@ -1,0 +1,219 @@
+pack: analog-horror
+channel: vhs_archive
+style: clean
+meta: {title: "午夜资料室 · 版式与道具索引", organization: "回县电视台", seed: 1996}
+video: {width: 1280, height: 720, fps: 15}
+voice: {provider: silent}
+tv_overlay: {hide_overlays: true}
+beds: []
+scenes:
+  - type: image_card
+    id: news_lower_third
+    image: assets/broadcast/news_lower_third.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: epg_slots
+    image: assets/broadcast/epg_slots.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: station_bug
+    image: assets/broadcast/station_bug.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: tape_counter
+    image: assets/recording/tape_counter.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: dv_viewfinder
+    image: assets/recording/dv_viewfinder.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: warning_plate
+    image: assets/alerts/warning_plate.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: dialog_warning
+    image: assets/alerts/dialog_warning.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: index_tab
+    image: assets/archive/index_tab.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: measurement_scale
+    image: assets/archive/measurement_scale.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: observation_frame
+    image: assets/archive/observation_frame.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: folk_backdrop
+    image: ../projects/huixian_tv/assets/folk_backdrop.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: huixian_logo
+    image: ../projects/huixian_tv/assets/huixian_logo.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: mascot_rabbit
+    image: ../projects/huixian_tv/assets/mascot_rabbit.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: mascot_rabbit_corrupt
+    image: ../projects/huixian_tv/assets/mascot_rabbit_corrupt.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: bathroom_mirror_corrupt
+    image: ../projects/noir_moms_note/assets/bathroom_mirror_corrupt.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: bathroom_mirror_normal
+    image: ../projects/noir_moms_note/assets/bathroom_mirror_normal.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: curtains_corrupt
+    image: ../projects/noir_moms_note/assets/curtains_corrupt.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: curtains_normal
+    image: ../projects/noir_moms_note/assets/curtains_normal.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: door_chain_corrupt
+    image: ../projects/noir_moms_note/assets/door_chain_corrupt.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: door_chain_normal
+    image: ../projects/noir_moms_note/assets/door_chain_normal.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: fridge_note
+    image: ../projects/noir_moms_note/assets/fridge_note.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: handwritten_bg
+    image: ../projects/noir_moms_note/assets/handwritten_bg.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: peephole_eye
+    image: ../projects/noir_moms_note/assets/peephole_eye.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: suitcase_door
+    image: ../projects/noir_moms_note/assets/suitcase_door.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: telephone_corrupt
+    image: ../projects/noir_moms_note/assets/telephone_corrupt.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: telephone_normal
+    image: ../projects/noir_moms_note/assets/telephone_normal.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: specimen_moon
+    image: ../projects/analog_horror_suite/assets/specimen_moon.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: specimen_moon_corrupt
+    image: ../projects/analog_horror_suite/assets/specimen_moon_corrupt.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: specimen_room_corrupt
+    image: ../projects/analog_horror_suite/assets/specimen_room_corrupt.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6
+  - type: image_card
+    id: specimen_room_normal
+    image: ../projects/analog_horror_suite/assets/specimen_room_normal.svg
+    fit: contain
+    zoom_start: 1.0
+    zoom_end: 1.0
+    duration_sec: 1.6

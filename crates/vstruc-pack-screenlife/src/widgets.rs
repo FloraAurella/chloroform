@@ -1,21 +1,24 @@
 use crate::icons::{
-    avatar_svg, build_waveform_svg, desktop_icon_svg, file_icon_svg, SVG_ALERT_RED,
-    SVG_CHATGPT_MARK, SVG_CHECK_GREEN, SVG_GEMINI_CUSTOMIZE, SVG_GEMINI_GEAR, SVG_GEMINI_LIBRARY,
-    SVG_GEMINI_MIC, SVG_GEMINI_NEW_CHAT, SVG_GEMINI_REPLY_ACTIONS, SVG_GEMINI_SCHEDULE,
-    SVG_GEMINI_SEND_BLUE, SVG_GEMINI_SIDEBAR_TOGGLE, SVG_GEMINI_SPARKLE, SVG_GEMINI_SPARKLE_MINI,
-    SVG_GEMINI_TOP_SCRIM, SVG_GEMINI_WELCOME_GLOW, SVG_ICON_FETION, SVG_ICON_FOLDER, SVG_ICON_IE,
-    SVG_ICON_QQ, SVG_ICON_TERMINAL, SVG_IE_BACK, SVG_IE_FORWARD, SVG_IE_HOME, SVG_IE_REFRESH,
-    SVG_QQ_IMAGE, SVG_QQ_INVITE, SVG_QQ_NUDGE, SVG_QQ_SCISSORS, SVG_QQ_SENDFILE, SVG_QQ_SMILEY,
-    SVG_QQ_SMS, SVG_QQ_VIDEO, SVG_QQ_VOICE, SVG_SEND_ARROW_DARK, SVG_TRAY_NET, SVG_TRAY_SPEAKER,
-    SVG_WAVE_BADGE_DARK, SVG_WAVE_BADGE_LIGHT, SVG_XP_BLISS_WALLPAPER, SVG_XP_FLAG,
+    avatar_svg, build_waveform_svg, desktop_icon_svg, file_icon_svg, gemini_top_scrim,
+    SVG_ALERT_RED, SVG_CHATGPT_MARK, SVG_CHECK_GREEN, SVG_GEMINI_AGENT, SVG_GEMINI_CUSTOMIZE,
+    SVG_GEMINI_DOWN, SVG_GEMINI_FILTER, SVG_GEMINI_GEAR, SVG_GEMINI_LIBRARY, SVG_GEMINI_MIC,
+    SVG_GEMINI_MORE, SVG_GEMINI_NEW_CHAT, SVG_GEMINI_PLUS, SVG_GEMINI_REPLY_ACTIONS,
+    SVG_GEMINI_SCHEDULE, SVG_GEMINI_SEARCH, SVG_GEMINI_SEND_BLUE, SVG_GEMINI_SIDEBAR_TOGGLE,
+    SVG_GEMINI_SPARKLE, SVG_GEMINI_SPARKLE_MINI, SVG_GEMINI_WELCOME_GLOW, SVG_ICON_FETION,
+    SVG_ICON_FOLDER, SVG_ICON_IE, SVG_ICON_QQ, SVG_ICON_TERMINAL, SVG_IE_BACK, SVG_IE_FORWARD,
+    SVG_IE_HOME, SVG_IE_REFRESH, SVG_QQ_IMAGE, SVG_QQ_INVITE, SVG_QQ_NUDGE, SVG_QQ_SCISSORS,
+    SVG_QQ_SENDFILE, SVG_QQ_SMILEY, SVG_QQ_SMS, SVG_QQ_VIDEO, SVG_QQ_VOICE, SVG_SEND_ARROW_DARK,
+    SVG_TRAY_NET, SVG_TRAY_SPEAKER, SVG_WAVE_BADGE_DARK, SVG_WAVE_BADGE_LIGHT,
+    SVG_XP_BLISS_WALLPAPER, SVG_XP_FLAG,
 };
 use crate::schema::{AiEvidenceCard, AiSkin, DesktopOs, ToastApp, ToolStatus};
-use crate::state::{AiEntry, DesktopState, ImeOverlayState, QqEntry};
+use crate::state::{AiEntry, DesktopState, ImeOverlayState, InputTrack, QqEntry};
 use vstruc_core::{CursorStyle, ImageFit, Layer, NormRect, Rgba, TextAlign, TypewriterSpec};
 use vstruc_render::text::TextCompiler;
 
 const REF_W: f32 = 1280.0;
 const REF_H: f32 = 720.0;
+const SCREENLIFE_SANS: &str = "cjk-sans";
 
 pub struct FrameOverlay {
     pub ime: Option<ImeOverlayState>,
@@ -31,13 +34,36 @@ pub fn build_desktop_layers(
     tc: &mut TextCompiler,
     overlay: &FrameOverlay,
 ) -> Vec<Layer> {
+    desktop_layers(state, tc, overlay, None)
+}
+
+pub(crate) fn build_input_layers(
+    state: &DesktopState,
+    tc: &mut TextCompiler,
+    overlay: &FrameOverlay,
+    track: &InputTrack,
+) -> Vec<Layer> {
+    desktop_layers(state, tc, overlay, Some(track))
+}
+
+fn desktop_layers(
+    state: &DesktopState,
+    tc: &mut TextCompiler,
+    overlay: &FrameOverlay,
+    track: Option<&InputTrack>,
+) -> Vec<Layer> {
     let mut layers = Vec::with_capacity(140);
 
     // 1. Desktop Wallpaper (photographic procedural fBm or user-supplied image)
     emit_wallpaper(state, &mut layers);
 
     // 2. Desktop Icons (left column, glossy 2000s skeuomorphic SVGs with shortcut arrows)
-    emit_desktop_icons(state, &mut layers);
+    let qc = state.config.xp_assets.is_some();
+    if qc {
+        crate::xp::desktop(state, tc, &mut layers);
+    } else {
+        emit_desktop_icons(state, &mut layers);
+    }
 
     // 3. Optional subtle top-right watermark
     if let Some(wm) = &state.config.watermark {
@@ -55,12 +81,21 @@ pub fn build_desktop_layers(
 
     // 4. Open Windows in back-to-front Z order
     for win_id in &state.z_order {
+        if qc && win_id != "ai" {
+            crate::xp::window(state, tc, &mut layers, win_id, overlay.ime.as_ref(), track);
+            continue;
+        }
         match win_id.as_str() {
-            "ai" if state.ai.open => emit_ai_window(state, tc, overlay.ime.as_ref(), &mut layers),
+            "ai" if state.ai.open => {
+                emit_ai_window(state, tc, overlay.ime.as_ref(), track, &mut layers);
+            }
             "qq" if state.qq.open => emit_qq_window(state, tc, overlay.ime.as_ref(), &mut layers),
             "explorer" if state.explorer.open => emit_explorer_window(state, &mut layers),
             "browser" if state.browser.open => emit_browser_window(state, tc, &mut layers),
             "terminal" if state.terminal.open => emit_terminal_window(state, tc, &mut layers),
+            "notepad" | "viewer" | "player" => {
+                crate::xp::window(state, tc, &mut layers, win_id, overlay.ime.as_ref(), track);
+            }
             _ => {}
         }
     }
@@ -71,7 +106,11 @@ pub fn build_desktop_layers(
     }
 
     // 6. OS-specific shell, independent of wallpaper selection
-    emit_xp_taskbar(state, &mut layers);
+    if qc {
+        crate::xp::bar(state, tc, &mut layers);
+    } else {
+        emit_xp_taskbar(state, &mut layers);
+    }
 
     // 7. Animated or resting OS Mouse Cursor
     if let Some((sx, sy, ex, ey, click_at)) = overlay.cursor_move {
@@ -90,7 +129,7 @@ pub fn build_desktop_layers(
         });
     } else {
         layers.push(Layer::Cursor {
-            style: CursorStyle::Arrow,
+            style: overlay.cursor_style,
             start_x: state.cursor_x,
             start_y: state.cursor_y,
             end_x: state.cursor_x,
@@ -197,7 +236,7 @@ fn emit_desktop_icons(state: &DesktopState, layers: &mut Vec<Layer>) {
     }
 }
 
-fn ornament(svg: impl Into<String>, rect: NormRect) -> Layer {
+pub(crate) fn ornament(svg: impl Into<String>, rect: NormRect) -> Layer {
     Layer::SvgInline {
         svg: svg.into(),
         rect,
@@ -212,7 +251,7 @@ fn ornament(svg: impl Into<String>, rect: NormRect) -> Layer {
 
 // All dimensions inside the chrome artwork are in reference pixels. Keep text in
 // TextBox layers so the renderer can still measure it and report reading issues.
-fn bevel(x: f32, y: f32, w: f32, h: f32, pressed: bool) -> String {
+pub(crate) fn bevel(x: f32, y: f32, w: f32, h: f32, pressed: bool) -> String {
     let (light, shadow, edge, face) = if pressed {
         ("#46453f", "#fff", "#86847c", "#ecebe5")
     } else {
@@ -239,7 +278,7 @@ fn caption(text: &str, units: usize) -> String {
     text.to_owned()
 }
 
-fn focused(state: &DesktopState, id: &str) -> bool {
+pub(crate) fn focused(state: &DesktopState, id: &str) -> bool {
     state.z_order.last().is_some_and(|win| win == id)
 }
 
@@ -370,20 +409,138 @@ fn emit_xp_taskbar(state: &DesktopState, layers: &mut Vec<Layer>) {
     ));
 }
 
+fn emit_xp_balloon_tooltip(
+    state: &DesktopState,
+    toast: &crate::state::ToastState,
+    layers: &mut Vec<Layer>,
+) {
+    // Classic Windows XP pale-yellow (#ffffe1) tray Balloon Tooltip with pointed tail aimed at system tray!
+    let x = 974.0_f32;
+    let y = 574.0_f32;
+    let w = 286.0_f32;
+    let h = 84.0_f32;
+    let font = crate::xp::XP_FONT;
+    let icon_key = if toast.app == ToastApp::Usb {
+        "usb"
+    } else {
+        "network"
+    };
+    // Subtle XP drop shadow behind balloon body
+    layers.push(Layer::RoundedRect {
+        rect: NormRect::new(x / REF_W, y / REF_H, w / REF_W, h / REF_H),
+        radius_px: 7.0,
+        color: Rgba::new(0, 0, 0, 0),
+        gradient_end_color: None,
+        border_color: None,
+        border_width: 0.0,
+        shadow_color: Some(Rgba::new(10, 20, 36, 92)),
+        shadow_blur_px: 8.0,
+        shadow_offset_y: 3.0,
+        clip_rect: None,
+        scroll_y_start: 0.0,
+        scroll_y_end: 0.0,
+        visible_start: 0.0,
+        visible_end: 1.0,
+    });
+    // Authentic XP yellow speech bubble + pointed bottom-right tail aiming at tray USB icon (~x=1185)
+    layers.push(ornament(
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {bh}" preserveAspectRatio="none"><path d="M8 .8H{w8}Q{w1} .8 {w1} 8V{h8}Q{w1} {h1} {w8} {h1}H232L216 {bh1}V{h1}H8Q.8 {h1} .8 {h8}V8Q.8 .8 8 .8Z" fill="#ffffe1" stroke="#303028" stroke-width="1.2"/><rect x="{cx}" y="9" width="14" height="14" rx="2" fill="#ffffef" stroke="#b0ae98" stroke-width=".9"/><path d="M{x1} 12L{x2} 20M{x2} 12L{x1} 20" stroke="#5a584c" stroke-width="1.4" stroke-linecap="round"/></svg>"##,
+            bh = h + 20.0,
+            bh1 = h + 19.0,
+            w1 = w - 0.8,
+            w8 = w - 8.0,
+            h1 = h - 0.8,
+            h8 = h - 8.0,
+            cx = w - 24.0,
+            x1 = w - 21.0,
+            x2 = w - 13.0,
+        ),
+        NormRect::new(x / REF_W, y / REF_H, w / REF_W, (h + 20.0) / REF_H),
+    ));
+    layers.push(ornament(
+        crate::xp::icon(icon_key, 20.),
+        NormRect::new(
+            (x + 12.) / REF_W,
+            (y + 10.) / REF_H,
+            18. / REF_W,
+            18. / REF_H,
+        ),
+    ));
+    layers.push(simple_text(
+        &toast.title,
+        NormRect::new(
+            (x + 36.) / REF_W,
+            (y + 11.) / REF_H,
+            (w - 66.) / REF_W,
+            20. / REF_H,
+        ),
+        12.5,
+        Rgba::rgb(16, 20, 28),
+        TextAlign::Left,
+        true,
+        None,
+        Some(font),
+    ));
+    layers.push(simple_text(
+        &toast.body,
+        NormRect::new(
+            (x + 14.) / REF_W,
+            (y + 36.) / REF_H,
+            (w - 28.) / REF_W,
+            40. / REF_H,
+        ),
+        12.0,
+        Rgba::rgb(28, 32, 40),
+        TextAlign::Left,
+        false,
+        None,
+        Some(font),
+    ));
+    let _ = state;
+}
+
 fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
     let Some(toast) = &state.toast else { return };
+    if state.config.xp_assets.is_some() && matches!(toast.app, ToastApp::System | ToastApp::Usb) {
+        emit_xp_balloon_tooltip(state, toast, layers);
+        return;
+    }
     let r = DesktopState::toast_rect();
     let (sy0, sy1) = if toast.animate_in {
         (0.065, 0.0)
     } else {
         (0.0, 0.0)
     };
+    let is_xp = state.config.xp_assets.is_some();
+    let classic = state.config.os == DesktopOs::XpClassic;
+    let font = if is_xp {
+        crate::xp::XP_FONT
+    } else {
+        SCREENLIFE_SANS
+    };
     let (hdr_c1, hdr_c2, badge_svg, title_ink) = match toast.app {
         ToastApp::Qq => (
-            Rgba::rgb(236, 245, 255),
-            Rgba::rgb(198, 222, 248),
+            if is_xp && classic {
+                Rgba::rgb(10, 36, 106)
+            } else if is_xp {
+                Rgba::rgb(218, 239, 255)
+            } else {
+                Rgba::rgb(236, 245, 255)
+            },
+            if is_xp && classic {
+                Rgba::rgb(166, 202, 240)
+            } else if is_xp {
+                Rgba::rgb(156, 202, 244)
+            } else {
+                Rgba::rgb(198, 222, 248)
+            },
             SVG_ICON_QQ,
-            Rgba::rgb(26, 62, 118),
+            if is_xp && classic {
+                Rgba::rgb(255, 255, 255)
+            } else {
+                Rgba::rgb(20, 56, 114)
+            },
         ),
         ToastApp::Fetion => (
             Rgba::rgb(238, 247, 255),
@@ -391,7 +548,7 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
             SVG_ICON_FETION,
             Rgba::rgb(26, 74, 128),
         ),
-        ToastApp::System => (
+        ToastApp::System | ToastApp::Usb => (
             Rgba::rgb(232, 238, 248),
             Rgba::rgb(198, 212, 234),
             SVG_ICON_TERMINAL,
@@ -402,30 +559,79 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
         r.x - 0.02,
         r.y - 0.02,
         r.w + 0.04,
-        0.946 - (r.y - 0.02),
+        0.950 - (r.y - 0.02),
     ));
 
-    // Card body with refined metallic bottom sheen (like v2_01_15s.jpg!)
+    // Card body: crisp 2008 XP popup window when xp_assets is enabled, legacy soft card otherwise
     layers.push(Layer::RoundedRect {
         rect: r,
-        radius_px: 7.0,
-        color: Rgba::rgb(254, 255, 255),
-        gradient_end_color: Some(Rgba::rgb(234, 242, 250)),
-        border_color: Some(Rgba::rgb(112, 152, 204)),
-        border_width: 1.8,
-        shadow_color: Some(Rgba::new(0, 0, 0, 125)),
-        shadow_blur_px: 14.0,
-        shadow_offset_y: 5.0,
+        radius_px: if is_xp {
+            if classic {
+                0.0
+            } else {
+                2.5
+            }
+        } else {
+            7.0
+        },
+        color: if is_xp && classic {
+            Rgba::rgb(212, 208, 200)
+        } else {
+            Rgba::rgb(254, 255, 255)
+        },
+        gradient_end_color: if is_xp && classic {
+            None
+        } else {
+            Some(Rgba::rgb(236, 245, 254))
+        },
+        border_color: Some(if is_xp && classic {
+            Rgba::rgb(64, 64, 64)
+        } else if is_xp {
+            Rgba::rgb(74, 130, 189)
+        } else {
+            Rgba::rgb(112, 152, 204)
+        }),
+        border_width: if is_xp { 1.4 } else { 1.8 },
+        shadow_color: Some(Rgba::new(10, 20, 42, if is_xp { 95 } else { 125 })),
+        shadow_blur_px: if is_xp { 8.0 } else { 14.0 },
+        shadow_offset_y: if is_xp { 3.0 } else { 5.0 },
         clip_rect: clip,
         scroll_y_start: sy0,
         scroll_y_end: sy1,
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    // Silver-blue glossy header bar
+    if is_xp && classic {
+        // White inner body pane on Classic toast
+        layers.push(Layer::RoundedRect {
+            rect: NormRect::new(r.x + 0.004, r.y + 0.039, r.w - 0.008, r.h - 0.045),
+            radius_px: 0.0,
+            color: Rgba::rgb(255, 255, 255),
+            gradient_end_color: None,
+            border_color: Some(Rgba::rgb(128, 128, 128)),
+            border_width: 1.0,
+            shadow_color: None,
+            shadow_blur_px: 0.0,
+            shadow_offset_y: 0.0,
+            clip_rect: clip,
+            scroll_y_start: sy0,
+            scroll_y_end: sy1,
+            visible_start: 0.0,
+            visible_end: 1.0,
+        });
+    }
+    // Header bar
     layers.push(Layer::RoundedRect {
-        rect: NormRect::new(r.x + 0.001, r.y + 0.001, r.w - 0.002, 0.036),
-        radius_px: 6.0,
+        rect: NormRect::new(r.x + 0.0015, r.y + 0.0015, r.w - 0.003, 0.035),
+        radius_px: if is_xp {
+            if classic {
+                0.0
+            } else {
+                1.5
+            }
+        } else {
+            6.0
+        },
         color: hdr_c1,
         gradient_end_color: Some(hdr_c2),
         border_color: None,
@@ -443,7 +649,11 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
     layers.push(Layer::RoundedRect {
         rect: NormRect::new(r.x + 0.002, r.y + 0.037, r.w - 0.004, 0.0015),
         radius_px: 0.0,
-        color: Rgba::rgb(172, 198, 228),
+        color: if is_xp && classic {
+            Rgba::rgb(128, 128, 128)
+        } else {
+            Rgba::rgb(142, 182, 222)
+        },
         gradient_end_color: None,
         border_color: None,
         border_width: 0.0,
@@ -457,7 +667,11 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
         visible_end: 1.0,
     });
     layers.push(Layer::SvgInline {
-        svg: badge_svg.to_string(),
+        svg: if is_xp && toast.app == ToastApp::Qq {
+            crate::xp::icon("qq", 20.)
+        } else {
+            badge_svg.to_string()
+        },
         rect: NormRect::new(r.x + 0.008, r.y + 0.006, 0.015, 0.024),
         opacity: 1.0,
         clip_rect: clip,
@@ -466,24 +680,57 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    layers.push(scrolled_text(
+    layers.push(scrolled_text_family(
         &toast.title,
-        NormRect::new(r.x + 0.027, r.y + 0.006, r.w - 0.052, 0.026),
-        12.5,
+        NormRect::new(r.x + 0.027, r.y + 0.007, r.w - 0.054, 0.026),
+        12.0,
         title_ink,
         TextAlign::Left,
         true,
+        font,
         clip,
         sy0,
         sy1,
     ));
-    layers.push(scrolled_text(
+    if is_xp {
+        // Authentic boxed 2008 close button on popup header
+        layers.push(Layer::RoundedRect {
+            rect: NormRect::new(r.x + r.w - 0.020, r.y + 0.007, 0.014, 0.023),
+            radius_px: if classic { 0.0 } else { 1.5 },
+            color: if classic {
+                Rgba::rgb(212, 208, 200)
+            } else {
+                Rgba::rgb(244, 249, 255)
+            },
+            gradient_end_color: None,
+            border_color: Some(if classic {
+                Rgba::rgb(64, 64, 64)
+            } else {
+                Rgba::rgb(112, 152, 198)
+            }),
+            border_width: 1.0,
+            shadow_color: None,
+            shadow_blur_px: 0.0,
+            shadow_offset_y: 0.0,
+            clip_rect: clip,
+            scroll_y_start: sy0,
+            scroll_y_end: sy1,
+            visible_start: 0.0,
+            visible_end: 1.0,
+        });
+    }
+    layers.push(scrolled_text_family(
         "×",
-        NormRect::new(r.x + r.w - 0.022, r.y + 0.004, 0.018, 0.026),
-        15.0,
-        Rgba::rgb(96, 122, 156),
+        NormRect::new(r.x + r.w - 0.022, r.y + 0.005, 0.018, 0.026),
+        13.5,
+        if is_xp && classic {
+            Rgba::rgb(20, 20, 20)
+        } else {
+            Rgba::rgb(52, 86, 128)
+        },
         TextAlign::Center,
         true,
+        font,
         clip,
         sy0,
         sy1,
@@ -491,10 +738,10 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
     // Framed Avatar
     layers.push(Layer::RoundedRect {
         rect: NormRect::new(r.x + 0.011, r.y + 0.049, 0.046, 0.082),
-        radius_px: 4.0,
+        radius_px: if is_xp { 1.0 } else { 4.0 },
         color: Rgba::rgb(255, 255, 255),
         gradient_end_color: None,
-        border_color: Some(Rgba::rgb(180, 198, 220)),
+        border_color: Some(Rgba::rgb(156, 182, 210)),
         border_width: 1.2,
         shadow_color: None,
         shadow_blur_px: 0.0,
@@ -516,39 +763,81 @@ fn emit_toast(state: &DesktopState, layers: &mut Vec<Layer>) {
         visible_end: 1.0,
     });
     // Sender + subtle right timestamp + message body
-    layers.push(scrolled_text(
+    layers.push(scrolled_text_family(
         &toast.sender,
         NormRect::new(r.x + 0.065, r.y + 0.050, r.w - 0.118, 0.030),
-        14.0,
-        Rgba::rgb(22, 74, 156),
+        13.5,
+        Rgba::rgb(20, 68, 148),
         TextAlign::Left,
         true,
+        font,
         clip,
         sy0,
         sy1,
     ));
-    layers.push(scrolled_text(
+    layers.push(scrolled_text_family(
         &state.clock,
-        NormRect::new(r.x + r.w - 0.056, r.y + 0.052, 0.046, 0.024),
+        if is_xp {
+            NormRect::new(r.x + r.w - 0.059, r.y + 0.050, 0.050, 0.032)
+        } else {
+            NormRect::new(r.x + r.w - 0.056, r.y + 0.052, 0.046, 0.024)
+        },
         11.0,
-        Rgba::rgb(132, 144, 162),
-        TextAlign::Right,
+        Rgba::rgb(122, 134, 152),
+        if is_xp {
+            TextAlign::Center
+        } else {
+            TextAlign::Right
+        },
         false,
+        font,
         clip,
         sy0,
         sy1,
     ));
-    layers.push(scrolled_text(
+    layers.push(scrolled_text_family(
         &toast.body,
-        NormRect::new(r.x + 0.065, r.y + 0.084, r.w - 0.078, 0.078),
-        13.2,
-        Rgba::rgb(32, 36, 44),
+        NormRect::new(r.x + 0.065, r.y + 0.083, r.w - 0.078, 0.058),
+        12.8,
+        Rgba::rgb(28, 32, 40),
         TextAlign::Left,
         false,
+        font,
         clip,
         sy0,
         sy1,
     ));
+    if is_xp {
+        // Classic 2008 QQ underlined blue action link on popup footer
+        layers.push(scrolled_text_family(
+            "查看消息",
+            NormRect::new(r.x + r.w - 0.064, r.y + r.h - 0.034, 0.056, 0.026),
+            11.5,
+            Rgba::rgb(21, 76, 178),
+            TextAlign::Right,
+            false,
+            font,
+            clip,
+            sy0,
+            sy1,
+        ));
+        layers.push(Layer::RoundedRect {
+            rect: NormRect::new(r.x + r.w - 0.050, r.y + r.h - 0.011, 0.040, 0.0015),
+            radius_px: 0.0,
+            color: Rgba::rgb(21, 76, 178),
+            gradient_end_color: None,
+            border_color: None,
+            border_width: 0.0,
+            shadow_color: None,
+            shadow_blur_px: 0.0,
+            shadow_offset_y: 0.0,
+            clip_rect: clip,
+            scroll_y_start: sy0,
+            scroll_y_end: sy1,
+            visible_start: 0.0,
+            visible_end: 1.0,
+        });
+    }
 }
 
 // ============================================================================
@@ -559,780 +848,653 @@ fn emit_ai_window(
     state: &DesktopState,
     tc: &mut TextCompiler,
     ime: Option<&ImeOverlayState>,
+    track: Option<&InputTrack>,
     layers: &mut Vec<Layer>,
 ) {
+    let draft = state.ai_draft_overlay();
+    let legacy_ime = ime.filter(|i| i.target == "ai");
+    let editor = GeminiInput {
+        ime: legacy_ime.or(draft.as_ref()),
+        track,
+        continuous: track.is_some() || (legacy_ime.is_none() && draft.is_some()),
+    };
     if state.config.ai_skin == AiSkin::Gemini {
-        emit_gemini_agent_window(state, tc, ime, layers);
+        emit_gemini_agent_window(state, tc, editor, layers);
     } else {
-        emit_chatgpt_light_window(state, tc, ime, layers);
+        emit_chatgpt_light_window(state, tc, editor, layers);
     }
+}
+
+const GEMINI_BG: Rgba = Rgba::rgb(15, 15, 15);
+const GEMINI_SURFACE: Rgba = Rgba::rgb(31, 31, 31);
+const GEMINI_INK: Rgba = Rgba::rgb(241, 241, 241);
+const GEMINI_MUTED: Rgba = Rgba::rgb(174, 174, 174);
+const GEMINI_BODY_SIZE: f32 = 14.2;
+const GEMINI_BODY_LINE: f32 = 1.44;
+const SVG_GEMINI_MENU: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18" fill="none" stroke="#e4e4e4" stroke-width="1.6" stroke-linecap="round"/></svg>"##;
+
+#[derive(Clone, Copy, Default)]
+struct GeminiInput<'a> {
+    ime: Option<&'a ImeOverlayState>,
+    track: Option<&'a InputTrack>,
+    continuous: bool,
+}
+
+impl GeminiInput<'_> {
+    fn active(self) -> bool {
+        self.track.is_some() || self.ime.is_some()
+    }
+
+    fn snapshots(
+        self,
+        layers: &mut Vec<Layer>,
+        mut draw: impl FnMut(Option<&ImeOverlayState>, &mut Vec<Layer>),
+    ) {
+        if let Some(track) = self.track {
+            for frame in &track.frames {
+                let start = layers.len();
+                draw(Some(&frame.ime), layers);
+                for layer in &mut layers[start..] {
+                    match layer {
+                        Layer::TextBox {
+                            visible_start,
+                            visible_end,
+                            ..
+                        }
+                        | Layer::RoundedRect {
+                            visible_start,
+                            visible_end,
+                            ..
+                        }
+                        | Layer::SvgInline {
+                            visible_start,
+                            visible_end,
+                            ..
+                        } => {
+                            *visible_start = visible_start.max(frame.start);
+                            *visible_end = visible_end.min(frame.end);
+                        }
+                        _ => unreachable!("editor snapshots contain only timed layers"),
+                    }
+                }
+            }
+        } else {
+            draw(self.ime, layers);
+        }
+    }
+}
+
+fn draft_display(ime: &ImeOverlayState, caret: bool) -> String {
+    let mut text = ime.typed_text.clone();
+    if !ime.animate_typewriter {
+        if let Some(preedit) = &ime.pinyin {
+            text.push_str(preedit);
+        }
+        if caret {
+            text.push('▏');
+        }
+    }
+    text
+}
+
+fn ime_candidates(ime: &ImeOverlayState) -> bool {
+    ime.pinyin.as_deref().is_some_and(|p| !p.is_empty()) && !ime.choices.is_empty()
+}
+
+// Local reference pixels keep icons square and the text baseline independent of window width.
+struct GeminiPane {
+    rect: NormRect,
+    w: f32,
+    h: f32,
+}
+
+impl GeminiPane {
+    fn new(rect: NormRect) -> Self {
+        Self {
+            rect,
+            w: rect.w * REF_W,
+            h: rect.h * REF_H,
+        }
+    }
+
+    fn at(&self, x: f32, y: f32, w: f32, h: f32) -> NormRect {
+        NormRect::new(
+            self.rect.x + x / REF_W,
+            self.rect.y + y / REF_H,
+            w / REF_W,
+            h / REF_H,
+        )
+    }
+
+    fn icon(&self, svg: &str, cx: f32, cy: f32, size: f32) -> Layer {
+        ornament(svg, self.at(cx - size / 2., cy - size / 2., size, size))
+    }
+
+    fn label(&self, text: &str, x: f32, cy: f32, w: f32, size: f32, color: Rgba) -> Layer {
+        simple_text(
+            text,
+            self.at(x, cy - size * 0.675, w, size * 1.35 + 1.),
+            size,
+            color,
+            TextAlign::Left,
+            false,
+            None,
+            None,
+        )
+    }
+
+    fn centered(&self, text: &str, cx: f32, cy: f32, w: f32, size: f32, color: Rgba) -> Layer {
+        simple_text(
+            text,
+            self.at(cx - w / 2., cy - size * 0.675, w, size * 1.35 + 1.),
+            size,
+            color,
+            TextAlign::Center,
+            false,
+            None,
+            None,
+        )
+    }
+}
+
+fn gemini_surface(rect: NormRect, radius: f32, color: Rgba) -> Layer {
+    Layer::RoundedRect {
+        rect,
+        radius_px: radius,
+        color,
+        gradient_end_color: None,
+        border_color: None,
+        border_width: 0.,
+        shadow_color: None,
+        shadow_blur_px: 0.,
+        shadow_offset_y: 0.,
+        clip_rect: None,
+        scroll_y_start: 0.,
+        scroll_y_end: 0.,
+        visible_start: 0.,
+        visible_end: 1.,
+    }
+}
+
+fn gemini_sidebar(state: &DesktopState, rail: &GeminiPane, welcome: bool, layers: &mut Vec<Layer>) {
+    let w = rail.w;
+    let full = w >= 100.;
+    let pad = if w >= 150. { 16. } else { 9. };
+    let icon_x = if full { pad + 8. } else { w / 2. };
+    let text_x = icon_x + 16.;
+    let row = (rail.h / 15.).clamp(22., 32.);
+    let top = row * 0.75;
+    layers.push(gemini_surface(rail.rect, 14., GEMINI_SURFACE));
+    layers.push(Layer::SolidRect {
+        rect: rail.at(w - 11., 0., 11., rail.h),
+        color: GEMINI_SURFACE,
+        border_color: None,
+        border_width: 0.,
+    });
+    if full {
+        layers.push(rail.label(
+            &caption(&state.config.ai_name, ((w - 57.) / 8.) as usize),
+            pad,
+            top,
+            w - 54.,
+            14.,
+            GEMINI_INK,
+        ));
+        layers.push(rail.icon(SVG_GEMINI_SEARCH, w - pad - 28., top, 16.));
+    }
+    layers.push(rail.icon(SVG_GEMINI_SIDEBAR_TOGGLE, w - icon_x, top, 18.));
+    for (idx, (svg, label)) in [
+        (SVG_GEMINI_AGENT, "Agent"),
+        (SVG_GEMINI_NEW_CHAT, "发起新对话"),
+        (SVG_GEMINI_LIBRARY, "库"),
+        (SVG_GEMINI_SCHEDULE, "已安排"),
+        (SVG_GEMINI_CUSTOMIZE, "自定义"),
+        (SVG_GEMINI_MORE, "更多"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cy = top + (idx as f32 + 1.35) * row;
+        if idx == usize::from(welcome) {
+            layers.push(gemini_surface(
+                rail.at(4., cy - row / 2. + 1., w - 8., row - 2.),
+                24.,
+                GEMINI_BG,
+            ));
+        }
+        layers.push(rail.icon(svg, icon_x, cy, 17.));
+        if full {
+            layers.push(rail.label(label, text_x, cy, w - text_x - 4., 12., GEMINI_INK));
+        }
+    }
+    let bottom = rail.h - 26.;
+    if full {
+        let notebook = top + 7.9 * row;
+        let all = notebook + 2.5 * row;
+        if notebook + row < bottom - 32. {
+            layers.push(rail.label("笔记本", pad + 2., notebook, w - pad, 11., GEMINI_MUTED));
+            layers.push(rail.icon(SVG_GEMINI_PLUS, icon_x, notebook + row, 15.));
+            layers.push(rail.label(
+                "新建笔记本",
+                text_x,
+                notebook + row,
+                w - text_x - 4.,
+                12.,
+                GEMINI_INK,
+            ));
+        }
+        if all + row < bottom - 32. {
+            layers.push(rail.label("全部", pad + 2., all, w - pad, 11., GEMINI_MUTED));
+            layers.push(rail.icon(SVG_GEMINI_FILTER, w - icon_x, all, 16.));
+            for (i, title) in [
+                "整理会议笔记",
+                "文档摘要与提纲",
+                "每周工作计划",
+                "旅行清单",
+                "阅读笔记",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let cy = all + (i + 1) as f32 * row;
+                if cy > bottom - 36. {
+                    break;
+                }
+                layers.push(rail.label(title, pad + 2., cy, w - pad - 6., 11.5, GEMINI_INK));
+            }
+        }
+        layers.push(rail.label(
+            &caption(
+                &state.config.user_name,
+                ((w - text_x - pad - 20.) / 6.5) as usize,
+            ),
+            text_x + 2.,
+            bottom - 7.,
+            w - text_x - pad - 17.,
+            11.5,
+            GEMINI_INK,
+        ));
+        layers.push(rail.label("Pro", text_x + 2., bottom + 8., 32., 10., GEMINI_MUTED));
+        layers.push(rail.icon(SVG_GEMINI_GEAR, w - icon_x, bottom, 18.));
+    }
+    let initial = state
+        .config
+        .user_name
+        .chars()
+        .next()
+        .unwrap_or('U')
+        .to_string();
+    layers.push(gemini_surface(
+        rail.at(icon_x - 11., bottom - 12., 24., 24.),
+        18.,
+        Rgba::rgb(58, 84, 161),
+    ));
+    layers.push(rail.centered(&initial, icon_x + 1., bottom, 24., 12., GEMINI_INK));
+}
+
+fn gemini_welcome_hero(
+    state: &DesktopState,
+    pane: &GeminiPane,
+    tc: &mut TextCompiler,
+    compact: bool,
+    layers: &mut Vec<Layer>,
+) -> (f32, f32) {
+    let cx = pane.w / 2.;
+    let cy = pane.h * 0.48;
+    let step = (pane.h * 0.075).max(43.);
+    layers.push(ornament(SVG_GEMINI_WELCOME_GLOW, pane.rect));
+    let pill = Rgba::rgb(39, 39, 39);
+    if !compact {
+        layers.push(gemini_surface(
+            pane.at(pane.w - 119., 12., 76., 26.),
+            20.,
+            pill,
+        ));
+        layers.push(pane.centered("下载应用", pane.w - 81., 25., 72., 11.5, GEMINI_INK));
+        layers.push(pane.icon(SVG_GEMINI_NEW_CHAT, pane.w - 23., 25., 20.));
+    }
+    let greeting = &state.ai.greeting;
+    let size = if pane.w > 600. { 26. } else { 22. };
+    let (gw, _) = tc.measure_text_bounds(greeting, 4096., size, 1.35, Some(SCREENLIFE_SANS), false);
+    let size = (size * ((pane.w - 32.) / gw.max(1.)).min(1.)).max(14.);
+    let heading_y = cy - if compact { 0.8 } else { 2. } * step;
+    layers.push(pane.centered(greeting, cx, heading_y, pane.w - 20., size, GEMINI_INK));
+    let chip = state
+        .config
+        .ai_welcome_chip
+        .as_deref()
+        .unwrap_or("帮我整理今天的计划");
+    let (cw, _) = tc.measure_text_bounds(chip, 4096., 11.5, 1.35, Some(SCREENLIFE_SANS), false);
+    let chip_w = (cw + 26.).min(pane.w - 24.);
+    layers.push(gemini_surface(
+        pane.at(cx - chip_w / 2., heading_y + step - 13., chip_w, 26.),
+        20.,
+        pill,
+    ));
+    layers.push(pane.centered(chip, cx, heading_y + step, chip_w - 10., 11.5, GEMINI_INK));
+    (cy, step)
+}
+
+fn gemini_welcome(
+    state: &DesktopState,
+    pane: &GeminiPane,
+    tc: &mut TextCompiler,
+    layers: &mut Vec<Layer>,
+) {
+    let (cy, step) = gemini_welcome_hero(state, pane, tc, false, layers);
+    let cx = pane.w / 2.;
+    let width = (pane.w * 0.44).max(440.).min(pane.w - 32.);
+    let height = if pane.w > 600. { 48. } else { 44. };
+    let bar = pane.at(cx - width / 2., cy - height / 2., width, height);
+    emit_gemini_capsule_composer(bar, state, tc, GeminiInput::default(), layers);
+    layers.push(gemini_surface(
+        pane.at(cx - 56., cy + step - 13., 54., 26.),
+        20.,
+        Rgba::new(255, 255, 255, 36),
+    ));
+    layers.push(pane.centered("对话", cx - 29., cy + step, 54., 12., GEMINI_INK));
+    layers.push(pane.centered(
+        "任务",
+        cx + 29.,
+        cy + step,
+        54.,
+        12.,
+        Rgba::rgb(201, 205, 220),
+    ));
 }
 
 fn emit_gemini_agent_window(
     state: &DesktopState,
     tc: &mut TextCompiler,
-    ime: Option<&ImeOverlayState>,
+    editor: GeminiInput<'_>,
     layers: &mut Vec<Layer>,
 ) {
     let r = state.ai.rect;
-    let expanded = state.config.ai_sidebar_expanded && r.w >= 0.46;
-
-    // Palette derived directly from user's Gemini Agent dark screenshots
-    let bg = Rgba::rgb(18, 18, 20); // #121214 obsidian
-    let rail_bg = Rgba::rgb(26, 26, 29); // #1A1A1D sidebar
-    let divider = Rgba::rgb(42, 43, 49); // #2A2B31 hairline
-    let border = Rgba::rgb(52, 54, 64); // #343640 subtle dark glass rim
-    let ink = Rgba::rgb(236, 238, 244); // #ECEEF4 primary light text
-    let muted = Rgba::rgb(142, 146, 158); // #8E929E secondary gray
-    let active_pill = Rgba::rgb(39, 41, 49); // #272931 active sidebar pill
-
-    // 1. Outer obsidian dark-glass floating window with smooth 6-ring shadow over bright XP desktop
+    let window = GeminiPane::new(r);
+    let welcome = state.ai.entries.is_empty() && !editor.active();
+    let compact = window.w < 420.;
+    let rail_w = if compact {
+        0.
+    } else if state.config.ai_sidebar_expanded {
+        (window.w * 0.16).max(138.)
+    } else {
+        (window.w * 0.16).max(110.)
+    };
+    let pane = GeminiPane::new(window.at(rail_w, 0., window.w - rail_w, window.h));
     layers.push(Layer::RoundedRect {
         rect: r,
-        radius_px: 14.0,
-        color: bg,
-        gradient_end_color: Some(Rgba::rgb(14, 14, 16)),
-        border_color: Some(border),
-        border_width: 1.4,
+        radius_px: 14.,
+        color: GEMINI_BG,
+        gradient_end_color: None,
+        border_color: None,
+        border_width: 0.,
         shadow_color: Some(Rgba::new(0, 0, 0, 155)),
-        shadow_blur_px: 24.0,
-        shadow_offset_y: 10.0,
+        shadow_blur_px: 24.,
+        shadow_offset_y: 10.,
         clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
+        scroll_y_start: 0.,
+        scroll_y_end: 0.,
+        visible_start: 0.,
+        visible_end: 1.,
     });
-
-    // 2. Left Sidebar (Compact 48px Agent rail by default; expandable to Screenshot 2 full sidebar)
-    let rail_w = if expanded { 0.132 } else { 0.038 };
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(r.x + 0.001, r.y + 0.001, rail_w, r.h - 0.002),
-        radius_px: 13.0,
-        color: rail_bg,
-        gradient_end_color: None,
-        border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    // Square off right inner corners of sidebar
-    layers.push(Layer::SolidRect {
-        rect: NormRect::new(r.x + rail_w - 0.008, r.y + 0.002, 0.009, r.h - 0.004),
-        color: rail_bg,
-        border_color: None,
-        border_width: 0.0,
-    });
-    // Vertical hairline divider
-    layers.push(Layer::SolidRect {
-        rect: NormRect::new(r.x + rail_w, r.y + 0.002, 0.001, r.h - 0.004),
-        color: divider,
-        border_color: None,
-        border_width: 0.0,
-    });
-
-    if expanded {
-        // Full Screenshot 2 sidebar header & navigation
-        layers.push(simple_text(
-            &state.config.ai_name,
-            NormRect::new(r.x + 0.012, r.y + 0.016, 0.080, 0.028),
-            15.0,
-            ink,
-            TextAlign::Left,
-            true,
-            None,
-            None,
-        ));
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_SIDEBAR_TOGGLE.to_string(),
-            rect: NormRect::new(r.x + rail_w - 0.022, r.y + 0.018, 0.014, 0.024),
-            opacity: 0.85,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        // Active "✦ Agent" pill
-        layers.push(Layer::RoundedRect {
-            rect: NormRect::new(r.x + 0.008, r.y + 0.062, rail_w - 0.016, 0.038),
-            radius_px: 14.0,
-            color: active_pill,
-            gradient_end_color: None,
-            border_color: Some(Rgba::rgb(56, 62, 78)),
-            border_width: 1.0,
-            shadow_color: None,
-            shadow_blur_px: 0.0,
-            shadow_offset_y: 0.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_SPARKLE_MINI.to_string(),
-            rect: NormRect::new(r.x + 0.014, r.y + 0.070, 0.013, 0.022),
-            opacity: 1.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        layers.push(simple_text(
-            "Agent",
-            NormRect::new(r.x + 0.032, r.y + 0.070, rail_w - 0.042, 0.024),
-            12.5,
-            ink,
-            TextAlign::Left,
-            true,
-            None,
-            None,
-        ));
-        for (idx, (svg, lbl)) in [
-            (SVG_GEMINI_NEW_CHAT, "发起新对话"),
-            (SVG_GEMINI_LIBRARY, "库"),
-            (SVG_GEMINI_SCHEDULE, "已安排"),
-            (SVG_GEMINI_CUSTOMIZE, "自定义"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let ny = r.y + 0.112 + idx as f32 * 0.038;
-            layers.push(Layer::SvgInline {
-                svg: svg.to_string(),
-                rect: NormRect::new(r.x + 0.014, ny, 0.013, 0.022),
-                opacity: 0.85,
-                clip_rect: None,
-                scroll_y_start: 0.0,
-                scroll_y_end: 0.0,
-                visible_start: 0.0,
-                visible_end: 1.0,
-            });
-            layers.push(simple_text(
-                lbl,
-                NormRect::new(r.x + 0.032, ny, rail_w - 0.042, 0.024),
-                12.0,
-                Rgba::rgb(184, 188, 198),
-                TextAlign::Left,
-                false,
-                None,
-                None,
-            ));
-        }
-    } else {
-        // Compact floating-window Agent rail (mirrors Screenshot 2's exact icon sequence!)
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_SIDEBAR_TOGGLE.to_string(),
-            rect: NormRect::new(r.x + 0.011, r.y + 0.018, 0.016, 0.026),
-            opacity: 0.85,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        // Highlighted active Agent pill (glowing Gemini sparkle!)
-        layers.push(Layer::RoundedRect {
-            rect: NormRect::new(r.x + 0.006, r.y + 0.064, 0.026, 0.042),
-            radius_px: 12.0,
-            color: active_pill,
-            gradient_end_color: None,
-            border_color: Some(Rgba::rgb(64, 74, 98)),
-            border_width: 1.0,
-            shadow_color: None,
-            shadow_blur_px: 0.0,
-            shadow_offset_y: 0.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_SPARKLE_MINI.to_string(),
-            rect: NormRect::new(r.x + 0.011, r.y + 0.072, 0.016, 0.026),
-            opacity: 1.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        for (idx, svg) in [
-            SVG_GEMINI_NEW_CHAT,
-            SVG_GEMINI_LIBRARY,
-            SVG_GEMINI_SCHEDULE,
-            SVG_GEMINI_CUSTOMIZE,
-        ]
-        .iter()
-        .enumerate()
-        {
-            let iy = r.y + 0.122 + idx as f32 * 0.048;
-            layers.push(Layer::SvgInline {
-                svg: svg.to_string(),
-                rect: NormRect::new(r.x + 0.011, iy, 0.016, 0.026),
-                opacity: 0.78,
-                clip_rect: None,
-                scroll_y_start: 0.0,
-                scroll_y_end: 0.0,
-                visible_start: 0.0,
-                visible_end: 1.0,
-            });
-        }
+    if !compact {
+        let rail = GeminiPane::new(window.at(0., 0., rail_w, window.h));
+        gemini_sidebar(state, &rail, welcome, layers);
     }
-
-    // Bottom sidebar user avatar + Pro badge + Gear
-    let user_ch: String = state
-        .config
-        .user_name
-        .chars()
-        .next()
-        .map(|c| c.to_string())
-        .unwrap_or_else(|| "U".into());
-    let av_x = if expanded { r.x + 0.012 } else { r.x + 0.008 };
-    let av_y = r.y + r.h - 0.062;
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(av_x, av_y, 0.022, 0.038),
-        radius_px: 20.0,
-        color: Rgba::rgb(46, 74, 152),
-        gradient_end_color: Some(Rgba::rgb(28, 46, 102)),
-        border_color: Some(Rgba::rgb(106, 146, 238)),
-        border_width: 1.2,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    layers.push(simple_text(
-        &user_ch,
-        NormRect::new(av_x, av_y + 0.005, 0.022, 0.030),
-        12.5,
-        Rgba::rgb(245, 248, 255),
-        TextAlign::Center,
-        true,
-        None,
-        None,
-    ));
-    if expanded {
-        layers.push(simple_text(
-            &state.config.user_name,
-            NormRect::new(av_x + 0.028, av_y + 0.001, 0.066, 0.020),
-            12.0,
-            ink,
-            TextAlign::Left,
-            false,
-            None,
-            None,
-        ));
-        layers.push(simple_text(
-            "Pro",
-            NormRect::new(av_x + 0.028, av_y + 0.020, 0.040, 0.018),
-            10.0,
-            muted,
-            TextAlign::Left,
-            false,
-            None,
-            None,
-        ));
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_GEAR.to_string(),
-            rect: NormRect::new(r.x + rail_w - 0.022, av_y + 0.008, 0.014, 0.024),
-            opacity: 0.8,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-    } else {
-        layers.push(simple_text(
-            "Pro",
-            NormRect::new(r.x + 0.002, r.y + r.h - 0.022, rail_w - 0.004, 0.018),
-            9.2,
-            Rgba::rgb(138, 166, 226),
-            TextAlign::Center,
-            true,
-            None,
-            None,
-        ));
-    }
-
-    // 3. Main Pane Geometry
-    let pane_x = r.x + rail_w + 0.001;
-    let pane_w = r.w - rail_w - 0.002;
-    let content_x = pane_x + 0.018;
-    let content_w = pane_w - 0.036;
-
-    // Minimalist Dark Top Chrome Bar: "Gemini" + "✦ Agent" badge | — □ ×
-    layers.push(simple_text(
-        &state.config.ai_name,
-        NormRect::new(content_x, r.y + 0.014, 0.070, 0.028),
-        14.0,
-        ink,
-        TextAlign::Left,
-        true,
-        None,
-        None,
-    ));
-    // Subtle "✦ Agent" mode pill
-    let badge_x = content_x + 0.056;
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(badge_x, r.y + 0.014, 0.056, 0.026),
-        radius_px: 12.0,
-        color: Rgba::rgb(26, 36, 62),
-        gradient_end_color: None,
-        border_color: Some(Rgba::rgb(52, 76, 128)),
-        border_width: 1.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    layers.push(Layer::SvgInline {
-        svg: SVG_GEMINI_SPARKLE_MINI.to_string(),
-        rect: NormRect::new(badge_x + 0.006, r.y + 0.018, 0.011, 0.018),
-        opacity: 1.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    layers.push(simple_text(
-        "Agent",
-        NormRect::new(badge_x + 0.019, r.y + 0.016, 0.035, 0.022),
-        10.8,
-        Rgba::rgb(154, 192, 255),
-        TextAlign::Left,
-        true,
-        None,
-        None,
-    ));
-    layers.push(simple_text(
-        "—   □   ×",
-        NormRect::new(r.x + r.w - 0.074, r.y + 0.012, 0.062, 0.026),
-        12.5,
-        muted,
-        TextAlign::Right,
-        false,
-        None,
-        None,
-    ));
-
-    let ai_ime = ime.filter(|i| i.target == "ai");
-
-    if state.ai.entries.is_empty() && ai_ime.is_none() {
-        // ====================================================================
-        // STATE A: GEMINI WELCOME SCREEN (Exact Aesthetic of Screenshot 1!)
-        // ====================================================================
-        let glow_rect = NormRect::new(
-            pane_x + pane_w * 0.04,
-            r.y + r.h * 0.14,
-            pane_w * 0.92,
-            r.h * 0.68,
-        );
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_WELCOME_GLOW.to_string(),
-            rect: glow_rect,
-            opacity: 1.0,
-            clip_rect: Some(NormRect::new(pane_x, r.y + 0.044, pane_w, r.h - 0.048)),
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-
-        let center_y = r.y + r.h * 0.34;
-        // Centered greeting
-        layers.push(simple_text(
-            &state.ai.greeting,
-            NormRect::new(content_x, center_y, content_w, 0.060),
-            26.0,
-            Rgba::rgb(242, 244, 248),
-            TextAlign::Center,
-            false,
-            None,
-            None,
-        ));
-
-        // Optional subtle dark pill chip under greeting (like "用图片欢庆佳节")
-        let chip_label = state
-            .config
-            .ai_welcome_chip
-            .as_deref()
-            .unwrap_or("2026 · 离线案卷推演模式");
-        let chip_w = (content_w * 0.46).clamp(0.11, 0.18);
-        let chip_x = pane_x + (pane_w - chip_w) * 0.5;
-        let chip_y = center_y + 0.064;
-        layers.push(Layer::RoundedRect {
-            rect: NormRect::new(chip_x, chip_y, chip_w, 0.036),
-            radius_px: 18.0,
-            color: Rgba::rgb(32, 34, 41),
-            gradient_end_color: None,
-            border_color: Some(Rgba::rgb(52, 56, 68)),
-            border_width: 1.0,
-            shadow_color: None,
-            shadow_blur_px: 0.0,
-            shadow_offset_y: 0.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        layers.push(simple_text(
-            chip_label,
-            NormRect::new(chip_x + 0.006, chip_y + 0.007, chip_w - 0.012, 0.024),
-            11.2,
-            Rgba::rgb(194, 198, 210),
-            TextAlign::Center,
-            false,
-            None,
-            None,
-        ));
-
-        // Centered floating dark capsule composer
-        let comp_h = 0.072;
-        let comp_y = chip_y + 0.060;
-        let comp_rect = NormRect::new(content_x, comp_y, content_w, comp_h);
-        emit_gemini_capsule_composer(comp_rect, state, None, layers);
-
-        // Centered "对话 | 任务" mode pill toggle below composer (Screenshot 1!)
-        let tab_y = comp_y + comp_h + 0.024;
-        let tab_w = 0.096;
-        let tab_x = pane_x + (pane_w - tab_w) * 0.5;
-        layers.push(Layer::RoundedRect {
-            rect: NormRect::new(tab_x, tab_y, 0.046, 0.036),
-            radius_px: 18.0,
-            color: Rgba::rgb(42, 44, 52),
-            gradient_end_color: None,
-            border_color: Some(Rgba::rgb(64, 68, 82)),
-            border_width: 1.0,
-            shadow_color: None,
-            shadow_blur_px: 0.0,
-            shadow_offset_y: 0.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-        layers.push(simple_text(
-            "对话",
-            NormRect::new(tab_x, tab_y + 0.007, 0.046, 0.024),
-            11.5,
-            ink,
-            TextAlign::Center,
-            true,
-            None,
-            None,
-        ));
-        layers.push(simple_text(
-            "任务",
-            NormRect::new(tab_x + 0.050, tab_y + 0.007, 0.046, 0.024),
-            11.5,
-            muted,
-            TextAlign::Center,
-            false,
-            None,
-            None,
-        ));
+    if welcome && !compact {
+        gemini_welcome(state, &pane, tc, layers);
         return;
     }
-
-    // ========================================================================
-    // STATE B: GEMINI AGENT CONVERSATION STREAM (Exact Layout of Screenshot 2!)
-    // ========================================================================
-    let comp_h = if ai_ime.is_some() { 0.118 } else { 0.066 };
-    let comp_y = r.y + r.h - comp_h - 0.024;
-    let comp_rect = NormRect::new(content_x, comp_y, content_w, comp_h);
-
-    let body_top = r.y + 0.048;
-    let body_bottom = comp_y - 0.016;
-    let body_rect = NormRect::new(
-        pane_x + 0.006,
-        body_top,
-        pane_w - 0.012,
-        (body_bottom - body_top).max(0.12),
-    );
-
-    if !state.ai.entries.is_empty() {
-        let mut heights: Vec<f32> = Vec::with_capacity(state.ai.entries.len());
-        for entry in &state.ai.entries {
-            heights.push(measure_gemini_entry_height(entry, content_w, tc));
-        }
-        let gap = 0.015f32;
-        let top_star_pad = 0.062f32;
-        let total_h: f32 =
-            heights.iter().sum::<f32>() + gap * heights.len().saturating_sub(1) as f32 + 0.018;
-
-        // Anchor short chats cleanly toward lower half so Input/Bottom closeups always frame the latest exchange!
-        let avail_h = (body_rect.h - top_star_pad).max(0.10);
-        let mut cur_y = if total_h < avail_h {
-            let slack = avail_h - total_h;
-            body_top + top_star_pad + (slack * 0.72).min(slack)
-        } else {
-            body_top + 0.008 - (total_h - body_rect.h)
-        };
-        let clip = Some(body_rect);
-
-        for (entry, &eh) in state.ai.entries.iter().zip(heights.iter()) {
-            let entry_bottom = cur_y + eh;
-            if entry_bottom >= body_top - 0.04 && cur_y <= body_bottom + 0.04 {
-                emit_gemini_entry(entry, content_x, cur_y, content_w, tc, clip, layers);
-            }
-            cur_y += eh + gap;
-        }
+    if compact && state.ai.entries.is_empty() {
+        // Keep the first prompt's background through focus and typing, until it is sent.
+        gemini_welcome_hero(state, &pane, tc, true, layers);
     }
 
-    // Top dark-fade scrim + centered floating 4-color Gemini Star OVER scrolled messages (Screenshot 2!)
-    layers.push(Layer::SvgInline {
-        svg: SVG_GEMINI_TOP_SCRIM.to_string(),
-        rect: NormRect::new(pane_x + 0.002, body_top - 0.004, pane_w - 0.004, 0.104),
-        opacity: 1.0,
-        clip_rect: Some(NormRect::new(pane_x, r.y + 0.040, pane_w, 0.13)),
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-    let star_w = 0.042;
-    let star_h = 0.072;
-    layers.push(Layer::SvgInline {
-        svg: SVG_GEMINI_SPARKLE.to_string(),
-        rect: NormRect::new(
-            pane_x + (pane_w - star_w) * 0.5,
-            body_top + 0.003,
-            star_w,
-            star_h,
-        ),
-        opacity: 1.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-
-    // Bottom Floating Capsule Composer Bar
-    emit_gemini_capsule_composer(comp_rect, state, ai_ime, layers);
-
-    // Classic 2008 XP Pinyin IME Candidate Box popping over 2026 Dark Gemini!
-    if let Some(active_ime) = ai_ime {
-        if let Some(py) = &active_ime.pinyin {
-            if !py.is_empty() && !active_ime.choices.is_empty() {
-                emit_ime_popup(
-                    NormRect::new(comp_rect.x + 0.020, comp_rect.y + 0.056, 0.272, 0.076),
-                    py,
-                    &active_ime.choices,
-                    active_ime.ime_vis_start,
-                    active_ime.ime_vis_end,
+    let width = (pane.w * 0.52).max(490.).min(pane.w - 24.);
+    let comp_h = if editor.continuous {
+        // Stable between key presses, across a pan and while a candidate list is open.
+        (pane.h * 0.38).clamp(74., 106.)
+    } else if let Some(input) = editor.ime {
+        let text_h = measure_norm_h(
+            tc,
+            &draft_display(input, false),
+            (width - 36.) / REF_W,
+            GEMINI_BODY_SIZE,
+            GEMINI_BODY_LINE,
+            false,
+        ) * REF_H;
+        (text_h + 48.).clamp(82., (pane.h * 0.5).max(82.))
+    } else {
+        44.
+    };
+    let comp_rect = pane.at((pane.w - width) / 2., pane.h - comp_h - 13., width, comp_h);
+    // Hold space even between candidate updates so the conversation doesn't jump up and down.
+    let reserve = if editor.continuous || editor.ime.is_some_and(ime_candidates) {
+        0.084 * REF_H
+    } else {
+        0.
+    };
+    let body_rect = pane.at(
+        5.,
+        7.,
+        pane.w - 10.,
+        (pane.h - comp_h - 30. - reserve).max(1.),
+    );
+    let body_top = body_rect.y;
+    let body_bottom = body_rect.y + body_rect.h;
+    if !state.ai.entries.is_empty() {
+        let heights: Vec<_> = state
+            .ai
+            .entries
+            .iter()
+            .map(|entry| measure_gemini_entry_height(entry, comp_rect.w, tc))
+            .collect();
+        let gap = 0.018;
+        let top_star_pad = 0.084;
+        let total_h = heights.iter().sum::<f32>() + gap * heights.len().saturating_sub(1) as f32;
+        let avail_h = (body_rect.h - top_star_pad).max(0.);
+        let mut cur_y = if total_h < avail_h {
+            body_top + top_star_pad + (avail_h - total_h) * 0.80
+        } else {
+            body_bottom - total_h
+        };
+        let clip = Some(body_rect);
+        for (entry, &eh) in state.ai.entries.iter().zip(&heights) {
+            if cur_y + eh > body_top && cur_y < body_bottom {
+                emit_gemini_entry(
+                    entry,
+                    comp_rect.x,
+                    cur_y,
+                    comp_rect.w,
+                    compact,
                     tc,
+                    clip,
                     layers,
                 );
             }
+            cur_y += eh + gap;
+        }
+        if total_h > avail_h && pane.h > 158. {
+            let track = pane.h - 88.;
+            let thumb = (track * (avail_h / total_h)).clamp(26., 82.);
+            layers.push(gemini_surface(
+                pane.at(pane.w - 5., pane.h - comp_h - 20. - thumb, 2., thumb),
+                3.,
+                Rgba::rgb(79, 79, 79),
+            ));
         }
     }
+    layers.push(ornament(
+        gemini_top_scrim(pane.w - 10., 62.),
+        pane.at(5., 6., pane.w - 10., 62.),
+    ));
+    layers.push(pane.icon(SVG_GEMINI_SPARKLE, pane.w / 2., 29., 36.));
+    if compact {
+        layers.push(pane.icon(SVG_GEMINI_MENU, 20., 26., 19.));
+    }
+    emit_gemini_capsule_composer(comp_rect, state, tc, editor, layers);
 }
 
 fn emit_gemini_capsule_composer(
     comp_rect: NormRect,
     state: &DesktopState,
-    ai_ime: Option<&ImeOverlayState>,
+    tc: &mut TextCompiler,
+    editor: GeminiInput<'_>,
     layers: &mut Vec<Layer>,
 ) {
-    let is_typing = ai_ime.is_some();
-    let radius = if is_typing { 18.0 } else { 28.0 };
-    layers.push(Layer::RoundedRect {
-        rect: comp_rect,
-        radius_px: radius,
-        color: Rgba::rgb(30, 31, 35), // #1E1F23
-        gradient_end_color: None,
-        border_color: Some(if is_typing {
-            Rgba::rgb(78, 108, 186)
-        } else {
-            Rgba::rgb(52, 55, 66)
-        }),
-        border_width: if is_typing { 1.4 } else { 1.1 },
-        shadow_color: Some(Rgba::new(0, 0, 0, 95)),
-        shadow_blur_px: 12.0,
-        shadow_offset_y: 4.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
-    });
-
-    if let Some(active_ime) = ai_ime {
-        // Multi-line typing composer with bottom control row
-        let mut display = active_ime.typed_text.clone();
-        if let Some(py) = &active_ime.pinyin {
-            if !py.is_empty() && !active_ime.animate_typewriter {
-                display.push_str(py);
-            }
+    let bar = GeminiPane::new(comp_rect);
+    let typing = editor.active();
+    let cy = if typing { bar.h - 22. } else { bar.h / 2. };
+    layers.push(gemini_surface(
+        comp_rect,
+        if typing { 23. } else { bar.h },
+        Rgba::rgb(42, 42, 42),
+    ));
+    layers.push(bar.icon(SVG_GEMINI_PLUS, 21., cy, 18.));
+    // Only a selected value is drawn; the rendered film has no interactive menu.
+    let model = fit_screenlife_label(tc, &state.config.ai_model, (bar.w * 0.37).max(1.), 12.);
+    let (model_w, _) =
+        tc.measure_text_bounds(&model, 4096., 12., 1.35, Some(SCREENLIFE_SANS), false);
+    let model_width = model_w + 4.;
+    let model_x = bar.w - 56. - model_width;
+    if !model.is_empty() && model_x >= 28. {
+        let mut label = bar.label(&model, model_x, cy, model_width, 12., GEMINI_INK);
+        if let Layer::TextBox { align, .. } = &mut label {
+            *align = TextAlign::Right;
         }
-        layers.push(Layer::TextBox {
-            text: display,
-            rect: NormRect::new(
-                comp_rect.x + 0.018,
-                comp_rect.y + 0.013,
-                comp_rect.w - 0.036,
-                comp_rect.h - 0.048,
-            ),
-            font_size: 14.2,
-            line_height: 1.42,
-            color: Rgba::rgb(240, 243, 250),
-            font_family: Some("sans".into()),
-            bold: false,
-            align: TextAlign::Left,
-            typewriter: if active_ime.animate_typewriter {
-                Some(TypewriterSpec {
+        layers.push(label);
+        layers.push(bar.icon(SVG_GEMINI_DOWN, bar.w - 44., cy, 12.));
+    }
+
+    if !typing {
+        let hint = format!("问问 {}", state.config.ai_name);
+        let hint_w = (model_x - 48.).max(0.);
+        let hint = fit_screenlife_label(tc, &hint, hint_w, 12.5);
+        if !hint.is_empty() {
+            layers.push(bar.label(&hint, 39., cy, hint_w + 2., 12.5, GEMINI_MUTED));
+        }
+    }
+    editor.snapshots(layers, |ime, layers| {
+        let can_send = ime.is_some_and(|i| !i.typed_text.is_empty() || ime_candidates(i));
+        layers.push(if can_send {
+            bar.icon(SVG_GEMINI_SEND_BLUE, bar.w - 20., cy, 27.)
+        } else {
+            bar.icon(SVG_GEMINI_MIC, bar.w - 20., cy, 20.)
+        });
+        if let Some(ime) = ime {
+            let display = draft_display(ime, editor.continuous);
+            let view = bar.at(17., 9., (bar.w - 34.).max(1.), (bar.h - 46.).max(1.));
+            let (_, text_h) = measure_norm_bounds(
+                tc,
+                &display,
+                view.w,
+                GEMINI_BODY_SIZE,
+                GEMINI_BODY_LINE,
+                false,
+            );
+            let offset = if editor.continuous {
+                (text_h + 0.002 - view.h).max(0.)
+            } else {
+                0.
+            };
+            let mut text = simple_text(
+                &display,
+                NormRect::new(
+                    view.x,
+                    view.y - offset,
+                    view.w,
+                    (text_h + 0.005).max(view.h),
+                ),
+                GEMINI_BODY_SIZE,
+                GEMINI_INK,
+                TextAlign::Left,
+                false,
+                None,
+                None,
+            );
+            if let Layer::TextBox {
+                line_height,
+                clip_rect,
+                typewriter,
+                ..
+            } = &mut text
+            {
+                *line_height = GEMINI_BODY_LINE;
+                *clip_rect = Some(view);
+                *typewriter = ime.animate_typewriter.then_some(TypewriterSpec {
                     start: 0.06,
                     end: 0.82,
                     show_cursor: true,
-                })
-            } else {
-                None
-            },
-            redact_words: vec![],
-            corrupt: None,
-            glow_color: None,
-            glow_radius: 0,
-            shadow_color: None,
-            strikethrough: None,
-            visible_start: 0.0,
-            visible_end: 1.0,
-            clip_rect: Some(comp_rect),
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            highlight_bg: None,
-        });
-        let row_y = comp_rect.y + comp_rect.h - 0.039;
-        layers.push(simple_text(
-            "+",
-            NormRect::new(comp_rect.x + 0.012, row_y - 0.002, 0.022, 0.030),
-            18.5,
-            Rgba::rgb(176, 180, 192),
-            TextAlign::Center,
-            false,
-            None,
-            None,
-        ));
-        layers.push(simple_text(
-            &format!("{} ⌄", state.config.ai_model),
-            NormRect::new(
-                comp_rect.x + comp_rect.w - 0.148,
-                row_y + 0.004,
-                0.108,
-                0.024,
-            ),
-            11.2,
-            Rgba::rgb(154, 160, 174),
-            TextAlign::Right,
-            false,
-            None,
-            None,
-        ));
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_SEND_BLUE.to_string(),
-            rect: NormRect::new(
-                comp_rect.x + comp_rect.w - 0.032,
-                row_y - 0.003,
-                0.023,
-                0.035,
-            ),
-            opacity: 1.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
-    } else {
-        // Sleek single-row pill composer matching Screenshot 1 & 2: `+ | 问问 Gemini   [Model ⌄] 🎙`
-        let mid_y = comp_rect.y + (comp_rect.h - 0.032) * 0.5;
-        layers.push(simple_text(
-            "+",
-            NormRect::new(comp_rect.x + 0.012, mid_y - 0.004, 0.024, 0.034),
-            19.5,
-            Rgba::rgb(184, 188, 198),
-            TextAlign::Center,
-            false,
-            None,
-            None,
-        ));
-        layers.push(simple_text(
-            &format!("问问 {}", state.config.ai_name),
-            NormRect::new(
-                comp_rect.x + 0.038,
-                mid_y + 0.003,
-                comp_rect.w * 0.45,
-                0.028,
-            ),
-            13.8,
-            Rgba::rgb(126, 130, 142),
-            TextAlign::Left,
-            false,
-            None,
-            None,
-        ));
-        layers.push(simple_text(
-            &format!("{} ⌄", state.config.ai_model),
-            NormRect::new(
-                comp_rect.x + comp_rect.w - 0.146,
-                mid_y + 0.005,
-                0.106,
-                0.024,
-            ),
-            11.2,
-            Rgba::rgb(158, 162, 174),
-            TextAlign::Right,
-            false,
-            None,
-            None,
-        ));
-        layers.push(Layer::SvgInline {
-            svg: SVG_GEMINI_MIC.to_string(),
-            rect: NormRect::new(
-                comp_rect.x + comp_rect.w - 0.031,
-                mid_y + 0.001,
-                0.019,
-                0.030,
-            ),
-            opacity: 0.90,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
+                });
+            }
+            layers.push(text);
+            if ime_candidates(ime) {
+                emit_ime_popup(
+                    bar.at(
+                        6.,
+                        -0.084 * REF_H,
+                        (bar.w - 12.).min(0.288 * REF_W),
+                        0.076 * REF_H,
+                    ),
+                    ime.pinyin.as_deref().unwrap_or_default(),
+                    &ime.choices,
+                    ime.ime_vis_start,
+                    ime.ime_vis_end,
+                    tc,
+                    layers,
+                );
+            }
+        }
+    });
+}
+
+// Measure the same family as the rendered layer. Even a long custom model name gets one line.
+pub(crate) fn fit_screenlife_label(tc: &mut TextCompiler, text: &str, w: f32, fs: f32) -> String {
+    let text = text.lines().next().unwrap_or_default();
+    let mut measure = |text: &str| {
+        tc.measure_text_bounds(text, 4096., fs, 1.35, Some(SCREENLIFE_SANS), false)
+            .0
+    };
+    if measure(text) <= w {
+        return text.to_owned();
     }
+    for (end, _) in text.char_indices().rev() {
+        let label = format!("{}…", text[..end].trim_end());
+        if measure(&label) <= w {
+            return label;
+        }
+    }
+    String::new()
+}
+
+fn gemini_user_bubble(text: &str, w: f32, tc: &mut TextCompiler) -> (f32, f32) {
+    let limit = (w * 0.86).max(0.055).min(w);
+    let (tw, _) = measure_norm_bounds(
+        tc,
+        text,
+        (limit - 0.028).max(0.01),
+        GEMINI_BODY_SIZE,
+        GEMINI_BODY_LINE,
+        false,
+    );
+    let bw = (tw + 0.033).max(0.052).min(limit);
+    let th = measure_norm_h(
+        tc,
+        text,
+        (bw - 0.028).max(0.01),
+        GEMINI_BODY_SIZE,
+        GEMINI_BODY_LINE,
+        false,
+    );
+    (bw, (th + 0.026).max(0.048))
 }
 
 fn measure_gemini_entry_height(entry: &AiEntry, content_w: f32, tc: &mut TextCompiler) -> f32 {
     match entry {
         AiEntry::UserMessage { text, timestamp } => {
-            let max_bw = (content_w * 0.78).max(0.12);
-            let (_, th) = measure_norm_bounds(tc, text, max_bw - 0.028, 14.2, 1.42, false);
-            let ts_h = if timestamp.is_some() { 0.028 } else { 0.0 };
-            ts_h + (th + 0.024).max(0.048)
+            let (_, bh) = gemini_user_bubble(text, content_w, tc);
+            let ts_h = if timestamp.is_some() { 0.031 } else { 0.0 };
+            ts_h + bh
         }
         AiEntry::AssistantThink { tools, .. } => {
             let mut h = 0.034;
@@ -1342,16 +1504,23 @@ fn measure_gemini_entry_height(entry: &AiEntry, content_w: f32, tc: &mut TextCom
             h + 0.008
         }
         AiEntry::AssistantReply { segments, card, .. } => {
-            let bubble_w = content_w * 0.86;
+            let bubble_w = content_w * 0.88;
             let mut total = 0.0f32;
             if let Some(c) = card {
                 total += measure_evidence_card_height(c, bubble_w, tc) + 0.012;
             }
             for (i, seg) in segments.iter().enumerate() {
-                let (_, th) = measure_norm_bounds(tc, seg, bubble_w - 0.028, 14.2, 1.46, false);
+                let (_, th) = measure_norm_bounds(
+                    tc,
+                    seg,
+                    bubble_w - 0.028,
+                    GEMINI_BODY_SIZE,
+                    GEMINI_BODY_LINE,
+                    false,
+                );
                 total += (th + 0.026).max(0.048);
                 if i + 1 < segments.len() {
-                    total += 0.010;
+                    total += 0.016;
                 }
             }
             total + 0.006
@@ -1365,11 +1534,12 @@ fn emit_gemini_entry(
     x: f32,
     y: f32,
     w: f32,
+    compact: bool,
     tc: &mut TextCompiler,
     clip: Option<NormRect>,
     layers: &mut Vec<Layer>,
 ) {
-    let ink = Rgba::rgb(234, 237, 243);
+    let ink = GEMINI_INK;
     let muted = Rgba::rgb(138, 144, 158);
 
     match entry {
@@ -1378,44 +1548,30 @@ fn emit_gemini_entry(
             if let Some(ts) = timestamp {
                 layers.push(scrolled_text(
                     ts,
-                    NormRect::new(x, cy, w, 0.022),
+                    NormRect::new(x, cy, w, 0.026),
                     11.0,
-                    Rgba::rgb(118, 122, 134),
+                    GEMINI_MUTED,
                     TextAlign::Center,
                     false,
                     clip,
                     0.0,
                     0.0,
                 ));
-                cy += 0.028;
+                cy += 0.031;
             }
-            // Auto-fit vibrant cobalt-blue pill bubble (exact Screenshot 2 look!)
-            let max_bw = (w * 0.78).max(0.12);
-            let (tw, th) = measure_norm_bounds(tc, text, max_bw - 0.028, 14.2, 1.42, false);
-            let bw = (tw + 0.032).clamp(0.068, max_bw);
-            let bh = (th + 0.024).max(0.048);
+            let (bw, bh) = gemini_user_bubble(text, w, tc);
             let bx = x + w - bw;
 
-            layers.push(Layer::RoundedRect {
-                rect: NormRect::new(bx, cy, bw, bh),
-                radius_px: 18.0,
-                color: Rgba::rgb(42, 76, 178), // #2A4CB2 vibrant cobalt blue
-                gradient_end_color: Some(Rgba::rgb(31, 60, 148)), // #1F3C94
-                border_color: Some(Rgba::rgb(68, 108, 218)),
-                border_width: 1.0,
-                shadow_color: Some(Rgba::new(12, 24, 68, 70)),
-                shadow_blur_px: 8.0,
-                shadow_offset_y: 2.0,
-                clip_rect: clip,
-                scroll_y_start: 0.0,
-                scroll_y_end: 0.0,
-                visible_start: 0.0,
-                visible_end: 1.0,
-            });
+            let mut bubble =
+                gemini_surface(NormRect::new(bx, cy, bw, bh), 21., Rgba::rgb(36, 59, 146));
+            if let Layer::RoundedRect { clip_rect, .. } = &mut bubble {
+                *clip_rect = clip;
+            }
+            layers.push(bubble);
             layers.push(scrolled_text(
                 text,
-                NormRect::new(bx + 0.014, cy + 0.012, bw - 0.028, bh - 0.016),
-                14.2,
+                NormRect::new(bx + 0.014, cy + 0.012, (bw - 0.028).max(0.01), bh - 0.016),
+                GEMINI_BODY_SIZE,
                 Rgba::rgb(245, 248, 255),
                 TextAlign::Left,
                 false,
@@ -1423,6 +1579,15 @@ fn emit_gemini_entry(
                 0.0,
                 0.0,
             ));
+            if let Some(Layer::TextBox {
+                reading_role,
+                line_height,
+                ..
+            }) = layers.last_mut()
+            {
+                *reading_role = Some(vstruc_core::ReadingRole::Bubble);
+                *line_height = GEMINI_BODY_LINE;
+            }
         }
         AiEntry::AssistantThink {
             seconds,
@@ -1456,7 +1621,8 @@ fn emit_gemini_entry(
                 0.0,
             ));
 
-            let card_w = w * 0.88;
+            // Tool status icons consume a fixed inset; keep enough width for the title in split view.
+            let card_w = (w * 0.88).max(340. / REF_W).min(w);
             let mut ty = y + 0.032;
             for (ti, tool) in tools.iter().enumerate() {
                 let th = if tool.detail.is_some() { 0.060 } else { 0.044 };
@@ -1501,6 +1667,7 @@ fn emit_gemini_entry(
                     visible_end: 1.0,
                 });
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: tool.label.clone(),
                     rect: NormRect::new(x + 0.033, ty + 0.009, card_w - 0.064, 0.026),
                     font_size: 12.5,
@@ -1510,7 +1677,7 @@ fn emit_gemini_entry(
                     } else {
                         ink
                     },
-                    font_family: Some("sans".into()),
+                    font_family: Some(SCREENLIFE_SANS.into()),
                     bold: is_alert,
                     align: TextAlign::Left,
                     typewriter: None,
@@ -1529,12 +1696,13 @@ fn emit_gemini_entry(
                 });
                 if let Some(det) = &tool.detail {
                     layers.push(Layer::TextBox {
+                        reading_role: None,
                         text: det.clone(),
                         rect: NormRect::new(x + 0.033, ty + 0.033, card_w - 0.064, 0.022),
                         font_size: 11.0,
                         line_height: 1.3,
                         color: muted,
-                        font_family: Some("sans".into()),
+                        font_family: Some(SCREENLIFE_SANS.into()),
                         bold: false,
                         align: TextAlign::Left,
                         typewriter: None,
@@ -1579,7 +1747,7 @@ fn emit_gemini_entry(
             card,
             animate_stream,
         } => {
-            let bubble_w = w * 0.86;
+            let bubble_w = w * 0.88;
             let mut cy = y;
             if let Some(ev_card) = card {
                 let ch = emit_evidence_card(ev_card, x, cy, bubble_w, true, tc, clip, layers);
@@ -1588,7 +1756,14 @@ fn emit_gemini_entry(
 
             let seg_count = segments.len().max(1);
             for (si, seg) in segments.iter().enumerate() {
-                let (_, th) = measure_norm_bounds(tc, seg, bubble_w - 0.028, 14.2, 1.46, false);
+                let (_, th) = measure_norm_bounds(
+                    tc,
+                    seg,
+                    bubble_w - 0.028,
+                    GEMINI_BODY_SIZE,
+                    GEMINI_BODY_LINE,
+                    false,
+                );
                 let bh = (th + 0.026).max(0.048);
 
                 // Segmented dark-gray Agent message card (Signature look of Screenshot 2!)
@@ -1600,10 +1775,10 @@ fn emit_gemini_entry(
                 layers.push(Layer::RoundedRect {
                     rect: NormRect::new(x, cy, bubble_w, bh),
                     radius_px: 15.0,
-                    color: Rgba::rgb(35, 36, 40), // #232428 Agent bubble
+                    color: GEMINI_SURFACE,
                     gradient_end_color: None,
-                    border_color: Some(Rgba::rgb(49, 51, 59)),
-                    border_width: 1.0,
+                    border_color: None,
+                    border_width: 0.0,
                     shadow_color: None,
                     shadow_blur_px: 0.0,
                     shadow_offset_y: 0.0,
@@ -1615,12 +1790,13 @@ fn emit_gemini_entry(
                 });
                 let is_last = si + 1 == seg_count;
                 layers.push(Layer::TextBox {
+                    reading_role: Some(vstruc_core::ReadingRole::Bubble),
                     text: seg.clone(),
                     rect: NormRect::new(x + 0.014, cy + 0.013, bubble_w - 0.028, bh - 0.016),
-                    font_size: 14.2,
-                    line_height: 1.46,
+                    font_size: GEMINI_BODY_SIZE,
+                    line_height: GEMINI_BODY_LINE,
                     color: ink,
-                    font_family: Some("sans".into()),
+                    font_family: Some(SCREENLIFE_SANS.into()),
                     bold: false,
                     align: TextAlign::Left,
                     typewriter: if *animate_stream && is_last {
@@ -1647,7 +1823,10 @@ fn emit_gemini_entry(
                 });
 
                 // Subtle `↩  ···` quick-action glyphs to the right of the primary card (Screenshot 2!)
-                if is_last || (seg_count >= 2 && si == seg_count / 2) {
+                if !compact
+                    && w - bubble_w >= 0.042
+                    && (is_last || (seg_count >= 2 && si == seg_count / 2))
+                {
                     layers.push(Layer::SvgInline {
                         svg: SVG_GEMINI_REPLY_ACTIONS.to_string(),
                         rect: NormRect::new(
@@ -1664,7 +1843,185 @@ fn emit_gemini_entry(
                         visible_end: 1.0,
                     });
                 }
-                cy += bh + 0.010;
+                cy += bh + 0.016;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod gemini_tests {
+    use super::*;
+
+    #[test]
+    fn welcome_and_chat_follow_the_active_row_and_pane() {
+        let mut tc = TextCompiler::new(None);
+        for width in [0.392, 0.96] {
+            let mut state = DesktopState::new(Default::default(), "19:28".into());
+            state.ai.rect.w = width;
+            for welcome in [true, false] {
+                if !welcome {
+                    state.ai.entries.push(AiEntry::UserMessage {
+                        text: "测试消息".into(),
+                        timestamp: None,
+                    });
+                }
+                let mut layers = vec![];
+                emit_gemini_agent_window(&state, &mut tc, GeminiInput::default(), &mut layers);
+                let active = if welcome { "发起新对话" } else { "Agent" };
+                let row = layers
+                    .iter()
+                    .find_map(|layer| match layer {
+                        Layer::TextBox { text, rect, .. } if text == active => Some(*rect),
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!(layers.iter().any(|l|matches!(l, Layer::RoundedRect {rect,color,..} if *color==GEMINI_BG && rect.w<width*0.3 && rect.y<=row.y && rect.y+rect.h>=row.y+row.h)));
+                let rail = layers
+                    .iter()
+                    .find_map(|l| match l {
+                        Layer::RoundedRect { rect, color, .. } if *color == GEMINI_SURFACE => {
+                            Some(*rect)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                let bar = layers
+                    .iter()
+                    .find_map(|l| match l {
+                        Layer::RoundedRect {
+                            rect,
+                            color,
+                            border_color: None,
+                            ..
+                        } if *color == Rgba::rgb(42, 42, 42) => Some(*rect),
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!((bar.x + bar.w * 0.5 - (rail.x + (width + rail.w) * 0.5)).abs() < 0.0001);
+                assert!(bar.x > rail.x + rail.w && bar.y + bar.h < rail.y + rail.h);
+                assert_eq!(
+                    layers
+                        .iter()
+                        .any(|l| matches!(l,Layer::SvgInline{svg,..} if svg==SVG_GEMINI_SPARKLE)),
+                    !welcome
+                );
+                assert!(!layers
+                    .iter()
+                    .any(|l| matches!(l,Layer::TextBox{text,..} if text.starts_with("今天"))));
+            }
+        }
+    }
+
+    #[test]
+    fn compact_selector_stays_at_the_bottom_through_ime_updates() {
+        use crate::state::InputFrame;
+
+        let mut tc = TextCompiler::new(None);
+        let mut config = crate::schema::DesktopConfig::default();
+        config.ai_model = "氪 高".into();
+        let mut state = DesktopState::new(config, "21:47".into());
+        state.ai.rect.w = 0.325;
+        let edit = |pinyin: &str, start, end| InputFrame {
+            start,
+            end,
+            ime: ImeOverlayState {
+                target: "ai".into(),
+                typed_text: "黑场".into(),
+                animate_typewriter: false,
+                pinyin: Some(pinyin.into()),
+                choices: vec!["1.保留".into(), "2.包留".into()],
+                ime_vis_start: 0.,
+                ime_vis_end: 1.,
+            },
+        };
+        let track = InputTrack {
+            frames: vec![edit("bao", 0., 0.4), edit("baoliu", 0.5, 0.9)],
+        };
+        let mut model_anchor: Option<(f32, f32)> = None;
+        for editor in [
+            GeminiInput::default(),
+            GeminiInput {
+                ime: None,
+                track: Some(&track),
+                continuous: true,
+            },
+            GeminiInput::default(),
+        ] {
+            let mut layers = vec![];
+            emit_gemini_agent_window(&state, &mut tc, editor, &mut layers);
+            assert!(!layers
+                .iter()
+                .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "Agent")));
+            assert!(layers
+                .iter()
+                .any(|l| matches!(l, Layer::SvgInline { svg, .. } if svg == SVG_GEMINI_MENU)));
+            let star = layers
+                .iter()
+                .find_map(|l| match l {
+                    Layer::SvgInline { svg, rect, .. } if svg == SVG_GEMINI_SPARKLE => Some(*rect),
+                    _ => None,
+                })
+                .unwrap();
+            let window = state.ai.rect;
+            assert!((star.x + star.w / 2. - window.x - window.w / 2.).abs() < 1e-5);
+            let selectors = layers
+                .iter()
+                .filter_map(|l| match l {
+                    Layer::TextBox {
+                        text,
+                        rect,
+                        font_family,
+                        ..
+                    } if text == "氪 高" => {
+                        assert_eq!(font_family.as_deref(), Some(SCREENLIFE_SANS));
+                        Some(*rect)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(selectors.len(), 1);
+            let selector = selectors[0];
+            let arrow = layers
+                .iter()
+                .find_map(|l| match l {
+                    Layer::SvgInline { svg, rect, .. } if svg == SVG_GEMINI_DOWN => Some(*rect),
+                    _ => None,
+                })
+                .unwrap();
+            assert!(selector.x + selector.w < arrow.x);
+            assert!(selector.y > window.y + window.h * 0.8);
+            if let Some((x, y)) = model_anchor {
+                assert!((selector.x - x).abs() < 1e-5 && (selector.y - y).abs() < 1e-5);
+            } else {
+                model_anchor = Some((selector.x, selector.y));
+            }
+            if editor.active() {
+                let preedit = |expected: &str| {
+                    layers
+                        .iter()
+                        .find_map(|l| match l {
+                            Layer::TextBox {
+                                text,
+                                rect,
+                                visible_start,
+                                visible_end,
+                                ..
+                            } if text == expected => {
+                                Some((rect.x, rect.y, *visible_start, *visible_end))
+                            }
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                let (x0, y0, s0, e0) = preedit("bao");
+                let (x1, y1, s1, e1) = preedit("baoliu");
+                assert_eq!((x0, y0), (x1, y1));
+                assert_eq!((s0, e0, s1, e1), (0., 0.4, 0.5, 0.9));
+                state.ai.entries.push(AiEntry::UserMessage {
+                    text: "黑场保留".into(),
+                    timestamp: None,
+                });
             }
         }
     }
@@ -1674,7 +2031,7 @@ fn emit_gemini_entry(
 fn emit_chatgpt_light_window(
     state: &DesktopState,
     tc: &mut TextCompiler,
-    ime: Option<&ImeOverlayState>,
+    editor: GeminiInput<'_>,
     layers: &mut Vec<Layer>,
 ) {
     let r = state.ai.rect;
@@ -1760,10 +2117,32 @@ fn emit_chatgpt_light_window(
             None,
         ));
     } else {
-        let mut heights = Vec::with_capacity(state.ai.entries.len());
-        for entry in &state.ai.entries {
-            heights.push(measure_gemini_entry_height(entry, content_w, tc));
-        }
+        let heights: Vec<f32> = state
+            .ai
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                AiEntry::AssistantThink { .. } => 0.034,
+                AiEntry::AssistantReply { segments, card, .. } => {
+                    let card_h = card.as_ref().map_or(0., |c| {
+                        measure_evidence_card_height(c, content_w, tc) + 0.012
+                    });
+                    card_h
+                        + measure_norm_h(
+                            tc,
+                            &segments.join("\n\n"),
+                            content_w - 0.012,
+                            14.5,
+                            1.46,
+                            false,
+                        )
+                        + 0.012
+                }
+                AiEntry::UserMessage { text, .. } => {
+                    measure_norm_h(tc, text, content_w * 0.78 - 0.028, 14.2, 1.42, false) + 0.030
+                }
+            })
+            .collect();
         let gap = 0.014;
         let total_h: f32 =
             heights.iter().sum::<f32>() + gap * heights.len().saturating_sub(1) as f32 + 0.016;
@@ -1867,75 +2246,81 @@ fn emit_chatgpt_light_window(
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    let ai_ime = ime.filter(|i| i.target == "ai");
-    if let Some(active_ime) = ai_ime {
-        layers.push(Layer::TextBox {
-            text: active_ime.typed_text.clone(),
+    editor.snapshots(layers, |ai_ime, layers| {
+        if let Some(active_ime) = ai_ime {
+            layers.push(Layer::TextBox {
+                reading_role: None,
+                text: if editor.continuous {
+                    draft_display(active_ime, true)
+                } else {
+                    active_ime.typed_text.clone()
+                },
+                rect: NormRect::new(
+                    comp_rect.x + 0.014,
+                    comp_rect.y + 0.014,
+                    comp_rect.w - 0.028,
+                    0.068,
+                ),
+                font_size: 14.5,
+                line_height: 1.4,
+                color: ink,
+                font_family: Some(SCREENLIFE_SANS.into()),
+                bold: false,
+                align: TextAlign::Left,
+                typewriter: if active_ime.animate_typewriter {
+                    Some(TypewriterSpec {
+                        start: 0.06,
+                        end: 0.82,
+                        show_cursor: true,
+                    })
+                } else {
+                    None
+                },
+                redact_words: vec![],
+                corrupt: None,
+                glow_color: None,
+                glow_radius: 0,
+                shadow_color: None,
+                strikethrough: None,
+                visible_start: 0.0,
+                visible_end: 1.0,
+                clip_rect: Some(comp_rect),
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                highlight_bg: None,
+            });
+        } else {
+            layers.push(simple_text(
+                "询问任何问题",
+                NormRect::new(
+                    comp_rect.x + 0.014,
+                    comp_rect.y + 0.016,
+                    comp_rect.w - 0.028,
+                    0.032,
+                ),
+                14.0,
+                Rgba::rgb(156, 160, 168),
+                TextAlign::Left,
+                false,
+                None,
+                None,
+            ));
+        }
+        layers.push(Layer::SvgInline {
+            svg: SVG_SEND_ARROW_DARK.to_string(),
             rect: NormRect::new(
-                comp_rect.x + 0.014,
-                comp_rect.y + 0.014,
-                comp_rect.w - 0.028,
-                0.068,
+                comp_rect.x + comp_rect.w - 0.032,
+                comp_rect.y + comp_rect.h - 0.042,
+                0.023,
+                0.035,
             ),
-            font_size: 14.5,
-            line_height: 1.4,
-            color: ink,
-            font_family: Some("sans".into()),
-            bold: false,
-            align: TextAlign::Left,
-            typewriter: if active_ime.animate_typewriter {
-                Some(TypewriterSpec {
-                    start: 0.06,
-                    end: 0.82,
-                    show_cursor: true,
-                })
-            } else {
-                None
-            },
-            redact_words: vec![],
-            corrupt: None,
-            glow_color: None,
-            glow_radius: 0,
-            shadow_color: None,
-            strikethrough: None,
-            visible_start: 0.0,
-            visible_end: 1.0,
-            clip_rect: Some(comp_rect),
+            opacity: if ai_ime.is_some() { 1.0 } else { 0.45 },
+            clip_rect: None,
             scroll_y_start: 0.0,
             scroll_y_end: 0.0,
-            highlight_bg: None,
+            visible_start: 0.0,
+            visible_end: 1.0,
         });
-    } else {
-        layers.push(simple_text(
-            "询问任何问题",
-            NormRect::new(
-                comp_rect.x + 0.014,
-                comp_rect.y + 0.016,
-                comp_rect.w - 0.028,
-                0.032,
-            ),
-            14.0,
-            Rgba::rgb(156, 160, 168),
-            TextAlign::Left,
-            false,
-            None,
-            None,
-        ));
-    }
-    layers.push(Layer::SvgInline {
-        svg: SVG_SEND_ARROW_DARK.to_string(),
-        rect: NormRect::new(
-            comp_rect.x + comp_rect.w - 0.032,
-            comp_rect.y + comp_rect.h - 0.042,
-            0.023,
-            0.035,
-        ),
-        opacity: if ai_ime.is_some() { 1.0 } else { 0.45 },
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: 0.0,
-        visible_end: 1.0,
     });
 }
 
@@ -1954,7 +2339,7 @@ fn measure_evidence_card_height(card: &AiEvidenceCard, w: f32, tc: &mut TextComp
             ch + 0.016
         }
         AiEvidenceCard::PhotoGrid { images, .. } => {
-            let rows = ((images.len() + 2) / 3).max(1) as f32;
+            let rows = (images.len().div_ceil(3)).max(1) as f32;
             0.048 + rows * 0.114
         }
         AiEvidenceCard::AlertBanner { body, .. } => {
@@ -1984,7 +2369,7 @@ fn emit_evidence_card(
     let border = if dark_mode {
         Rgba::rgb(48, 52, 66)
     } else {
-        Rgba::rgb(218, 214, 204)
+        Rgba::rgb(197, 205, 215)
     };
     let ink = if dark_mode {
         Rgba::rgb(236, 239, 246)
@@ -1992,9 +2377,9 @@ fn emit_evidence_card(
         Rgba::rgb(36, 34, 30)
     };
     let muted = if dark_mode {
-        Rgba::rgb(144, 152, 168)
+        Rgba::rgb(178, 188, 205)
     } else {
-        Rgba::rgb(112, 107, 99)
+        Rgba::rgb(81, 83, 89)
     };
 
     match card {
@@ -2219,12 +2604,13 @@ fn emit_evidence_card(
                         None
                     };
                     layers.push(Layer::TextBox {
+                        reading_role: None,
                         text: line.clone(),
                         rect: NormRect::new(x + 0.040, cy, w - 0.060, lh + 0.008),
                         font_size: 13.0,
                         line_height: 1.42,
                         color: line_color,
-                        font_family: Some("sans".into()),
+                        font_family: Some(SCREENLIFE_SANS.into()),
                         bold: e.critical,
                         align: TextAlign::Left,
                         typewriter: None,
@@ -2425,8 +2811,61 @@ fn emit_evidence_card(
     }
 }
 
-/// Classic 2008 Chinese Pinyin IME candidate box: ONLY candidate #1 highlighted orange-red,
-/// candidates #2..N rendered in crisp charcoal with exact width measurement!
+/// Computes an anti-occlusion screen rect for the 2008 Sogou Pinyin candidate popup
+/// anchored to the active typing caret inside `in_rect`, flipping above the input box
+/// whenever placing it below would collide with the XP taskbar (`y >= 0.94`).
+pub(crate) fn sogou_ime_rect(
+    in_rect: NormRect,
+    typed_text: &str,
+    pinyin: &str,
+    choices: &[String],
+    font_family: &str,
+    tc: &mut TextCompiler,
+) -> NormRect {
+    let all_choices = choices.join("  ");
+    let choices_px = tc
+        .measure_text_bounds(&all_choices, 4096.0, 12.6, 1.25, Some(font_family), false)
+        .0;
+    let pinyin_px = tc
+        .measure_text_bounds(pinyin, 4096.0, 12.5, 1.25, Some(font_family), false)
+        .0
+        + 76.0;
+    let w_px = (choices_px + 34.0).max(pinyin_px).clamp(210.0, 420.0);
+    let h_px = 50.0;
+    let w = w_px / REF_W;
+    let h = h_px / REF_H;
+
+    // Follow active line's trailing caret inside the composer
+    let last_line = typed_text.lines().last().unwrap_or("");
+    let line_count = typed_text.lines().count().max(1);
+    let caret_dx_px = if last_line.is_empty() {
+        0.0
+    } else {
+        tc.measure_text_bounds(
+            last_line,
+            (in_rect.w - 0.024) * REF_W,
+            14.5,
+            1.38,
+            Some(font_family),
+            false,
+        )
+        .0
+        .min((in_rect.w - 0.04) * REF_W)
+    };
+    let anchor_x = (in_rect.x + 0.010 + caret_dx_px / REF_W).clamp(0.008, (0.992 - w).max(0.008));
+    let below_y = in_rect.y + 0.010 + (line_count as f32).min(3.0) * 0.028 + 0.008;
+    let y = if below_y + h > 0.935 {
+        (in_rect.y - h - 0.008).clamp(0.012, (0.935 - h).max(0.012))
+    } else {
+        below_y
+    };
+    NormRect::new(anchor_x, y, w, h)
+}
+
+/// Classic 2008 Sogou Pinyin (搜狗拼音输入法 3.6/4.0 默认经典蓝白皮肤) candidate box:
+/// Compact 50px height, crisp 1px blue-gray border + inner white highlight rim + restrained XP shadow,
+/// orange-white "S" badge, pinyin string with apostrophe syllable splits & 1px caret,
+/// boxed blue pagination arrows, vibrant orange-red #1 candidate, and Sogou-blue index + black word for #2..N.
 fn emit_ime_popup(
     rect: NormRect,
     pinyin: &str,
@@ -2436,30 +2875,33 @@ fn emit_ime_popup(
     tc: &mut TextCompiler,
     layers: &mut Vec<Layer>,
 ) {
+    let font = crate::xp::XP_FONT;
+    let header_h = rect.h * 0.46;
+    // Crisp 1px outer frame with restrained XP 1.5px shadow (no modern large soft blur)
     layers.push(Layer::RoundedRect {
         rect,
-        radius_px: 4.0,
+        radius_px: 1.5,
         color: Rgba::rgb(255, 255, 255),
         gradient_end_color: None,
-        border_color: Some(Rgba::rgb(78, 146, 232)),
-        border_width: 1.6,
-        shadow_color: Some(Rgba::new(0, 0, 0, 95)),
-        shadow_blur_px: 12.0,
-        shadow_offset_y: 4.0,
+        border_color: Some(Rgba::rgb(104, 151, 207)),
+        border_width: 1.1,
+        shadow_color: Some(Rgba::new(16, 30, 56, 68)),
+        shadow_blur_px: 3.5,
+        shadow_offset_y: 1.8,
         clip_rect: None,
         scroll_y_start: 0.0,
         scroll_y_end: 0.0,
         visible_start: vis_start,
         visible_end: vis_end,
     });
-    // Subtle light-blue pinyin header tint
+    // Classic 2008 Sogou pale sky-blue header strip with crisp inner white top highlight
     layers.push(Layer::RoundedRect {
-        rect: NormRect::new(rect.x + 0.001, rect.y + 0.001, rect.w - 0.002, 0.033),
-        radius_px: 3.0,
-        color: Rgba::rgb(245, 250, 255),
-        gradient_end_color: None,
-        border_color: None,
-        border_width: 0.0,
+        rect: NormRect::new(rect.x + 0.001, rect.y + 0.001, rect.w - 0.002, header_h),
+        radius_px: 1.0,
+        color: Rgba::rgb(239, 248, 255),
+        gradient_end_color: Some(Rgba::rgb(206, 229, 252)),
+        border_color: Some(Rgba::rgb(255, 255, 255)),
+        border_width: 0.8,
         shadow_color: None,
         shadow_blur_px: 0.0,
         shadow_offset_y: 0.0,
@@ -2469,11 +2911,16 @@ fn emit_ime_popup(
         visible_start: vis_start,
         visible_end: vis_end,
     });
-    // Hairline divider
+    // Crisp 1px separator line between pinyin bar and candidate row
     layers.push(Layer::RoundedRect {
-        rect: NormRect::new(rect.x + 0.004, rect.y + 0.034, rect.w - 0.008, 0.0015),
+        rect: NormRect::new(
+            rect.x + 0.001,
+            rect.y + header_h + 0.001,
+            rect.w - 0.002,
+            0.0014,
+        ),
         radius_px: 0.0,
-        color: Rgba::rgb(212, 226, 244),
+        color: Rgba::rgb(164, 198, 234),
         gradient_end_color: None,
         border_color: None,
         border_width: 0.0,
@@ -2486,14 +2933,26 @@ fn emit_ime_popup(
         visible_start: vis_start,
         visible_end: vis_end,
     });
-    // Pinyin pre-edit string
+    // Compact 2008 Sogou "S" emblem on top-left
+    layers.push(Layer::SvgInline {
+        svg: crate::xp::icon("sogou", 16.),
+        rect: NormRect::new(rect.x + 0.005, rect.y + 0.005, 0.012, 0.022),
+        opacity: 1.0,
+        clip_rect: None,
+        scroll_y_start: 0.0,
+        scroll_y_end: 0.0,
+        visible_start: vis_start,
+        visible_end: vis_end,
+    });
+    // Pinyin pre-edit string + crisp 1px blue Sogou caret bar
     layers.push(Layer::TextBox {
+        reading_role: None,
         text: pinyin.to_string(),
-        rect: NormRect::new(rect.x + 0.010, rect.y + 0.006, rect.w - 0.042, 0.026),
-        font_size: 13.0,
-        line_height: 1.25,
-        color: Rgba::rgb(34, 92, 178),
-        font_family: Some("sans".into()),
+        rect: NormRect::new(rect.x + 0.021, rect.y + 0.005, rect.w - 0.052, header_h),
+        font_size: 12.5,
+        line_height: 1.22,
+        color: Rgba::rgb(18, 68, 148),
+        font_family: Some(font.into()),
         bold: false,
         align: TextAlign::Left,
         typewriter: None,
@@ -2510,41 +2969,65 @@ fn emit_ime_popup(
         scroll_y_end: 0.0,
         highlight_bg: None,
     });
-    // Tiny page arrows "< >" on right of header
-    layers.push(Layer::TextBox {
-        text: "‹ ›".into(),
-        rect: NormRect::new(rect.x + rect.w - 0.032, rect.y + 0.005, 0.026, 0.026),
-        font_size: 13.5,
-        line_height: 1.2,
-        color: Rgba::rgb(132, 156, 188),
-        font_family: Some("sans".into()),
-        bold: false,
-        align: TextAlign::Right,
-        typewriter: None,
-        redact_words: vec![],
-        corrupt: None,
-        glow_color: None,
-        glow_radius: 0,
+    let py_w =
+        tc.measure_text_bounds(
+            pinyin,
+            (rect.w - 0.052) * REF_W,
+            12.5,
+            1.22,
+            Some(font),
+            false,
+        )
+        .0 / REF_W;
+    layers.push(Layer::RoundedRect {
+        rect: NormRect::new(
+            (rect.x + 0.021 + py_w + 0.0012).min(rect.x + rect.w - 0.030),
+            rect.y + 0.006,
+            0.0011,
+            0.019,
+        ),
+        radius_px: 0.0,
+        color: Rgba::rgb(20, 82, 174),
+        gradient_end_color: None,
+        border_color: None,
+        border_width: 0.0,
         shadow_color: None,
-        strikethrough: None,
-        visible_start: vis_start,
-        visible_end: vis_end,
+        shadow_blur_px: 0.0,
+        shadow_offset_y: 0.0,
         clip_rect: None,
         scroll_y_start: 0.0,
         scroll_y_end: 0.0,
-        highlight_bg: None,
+        visible_start: vis_start,
+        visible_end: vis_end,
+    });
+    // Classic 2008 Sogou subtle pagination buttons "◀ ▶" on top-right
+    layers.push(Layer::SvgInline {
+        svg: r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 14"><rect x="1" y="1" width="12" height="12" rx="1.5" fill="#f5faff" stroke="#a6c4e6" stroke-width=".9"/><path d="M8.5 3.5L4.5 7L8.5 10.5Z" fill="#9bb8da"/><rect x="16" y="1" width="12" height="12" rx="1.5" fill="#f5faff" stroke="#85b0e0" stroke-width=".9"/><path d="M20.5 3.5L24.5 7L20.5 10.5Z" fill="#235ea8"/></svg>"##.to_string(),
+        rect: NormRect::new(rect.x + rect.w - 0.027, rect.y + 0.006, 0.023, 0.019),
+        opacity: 1.0,
+        clip_rect: None,
+        scroll_y_start: 0.0,
+        scroll_y_end: 0.0,
+        visible_start: vis_start,
+        visible_end: vis_end,
     });
 
-    // Candidate #1 in vibrant Sogou orange-red, Candidates #2..N in crisp dark charcoal!
+    // Candidate row: #1 in iconic Sogou orange-red, #2..N in crisp Songti (with dark charcoal text)
+    let cand_y = rect.y + header_h + 0.007;
+    let cand_h = (rect.h - header_h - 0.006).max(0.024);
     if let Some((first, rest)) = choices.split_first() {
-        let (first_w, _) = measure_norm_bounds(tc, first, rect.w * 0.5, 13.2, 1.25, true);
+        let first_w = tc
+            .measure_text_bounds(first, (rect.w * 0.55) * REF_W, 12.8, 1.22, Some(font), true)
+            .0
+            / REF_W;
         layers.push(Layer::TextBox {
+            reading_role: None,
             text: first.clone(),
-            rect: NormRect::new(rect.x + 0.010, rect.y + 0.042, first_w + 0.012, 0.030),
-            font_size: 13.2,
-            line_height: 1.25,
-            color: Rgba::rgb(218, 76, 28),
-            font_family: Some("sans".into()),
+            rect: NormRect::new(rect.x + 0.007, cand_y, first_w + 0.012, cand_h),
+            font_size: 12.8,
+            line_height: 1.22,
+            color: Rgba::rgb(217, 62, 18),
+            font_family: Some(font.into()),
             bold: true,
             align: TextAlign::Left,
             typewriter: None,
@@ -2563,15 +3046,16 @@ fn emit_ime_popup(
         });
         if !rest.is_empty() {
             let rest_str = rest.join("  ");
-            let rx = rect.x + 0.010 + first_w + 0.012;
-            let rw = (rect.x + rect.w - 0.008 - rx).max(0.05);
+            let rx = rect.x + 0.007 + first_w + 0.012;
+            let rw = (rect.x + rect.w - 0.006 - rx).max(0.05);
             layers.push(Layer::TextBox {
+                reading_role: None,
                 text: rest_str,
-                rect: NormRect::new(rx, rect.y + 0.042, rw, 0.030),
-                font_size: 13.0,
-                line_height: 1.25,
-                color: Rgba::rgb(38, 42, 48),
-                font_family: Some("sans".into()),
+                rect: NormRect::new(rx, cand_y, rw, cand_h),
+                font_size: 12.6,
+                line_height: 1.22,
+                color: Rgba::rgb(20, 24, 30),
+                font_family: Some(font.into()),
                 bold: false,
                 align: TextAlign::Left,
                 typewriter: None,
@@ -2917,6 +3401,7 @@ fn emit_qq_window(
                     });
                     if let Some(st) = status_text {
                         layers.push(Layer::TextBox {
+                            reading_role: None,
                             text: st.clone(),
                             rect: NormRect::new(
                                 log_rect.x + 0.070,
@@ -2931,7 +3416,7 @@ fn emit_qq_window(
                             } else {
                                 Rgba::rgb(34, 128, 60)
                             },
-                            font_family: Some("sans".into()),
+                            font_family: Some(SCREENLIFE_SANS.into()),
                             bold: *status_error,
                             align: TextAlign::Left,
                             typewriter: None,
@@ -3013,58 +3498,7 @@ fn emit_qq_window(
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    if let Some(active_ime) = ime.filter(|i| i.target == "qq") {
-        layers.push(Layer::TextBox {
-            text: active_ime.typed_text.clone(),
-            rect: NormRect::new(
-                in_rect.x + 0.012,
-                in_rect.y + 0.012,
-                in_rect.w - 0.024,
-                in_rect.h - 0.020,
-            ),
-            font_size: 14.8,
-            line_height: 1.4,
-            color: Rgba::rgb(20, 22, 26),
-            font_family: Some("sans".into()),
-            bold: false,
-            align: TextAlign::Left,
-            typewriter: if active_ime.animate_typewriter {
-                Some(TypewriterSpec {
-                    start: 0.06,
-                    end: 0.82,
-                    show_cursor: true,
-                })
-            } else {
-                None
-            },
-            redact_words: vec![],
-            corrupt: None,
-            glow_color: None,
-            glow_radius: 0,
-            shadow_color: None,
-            strikethrough: None,
-            visible_start: 0.0,
-            visible_end: 1.0,
-            clip_rect: Some(in_rect),
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            highlight_bg: None,
-        });
-        if let Some(py) = &active_ime.pinyin {
-            if !py.is_empty() && !active_ime.choices.is_empty() {
-                emit_ime_popup(
-                    NormRect::new(in_rect.x + 0.020, in_rect.y + 0.064, 0.272, 0.078),
-                    py,
-                    &active_ime.choices,
-                    active_ime.ime_vis_start,
-                    active_ime.ime_vis_end,
-                    tc,
-                    layers,
-                );
-            }
-        }
-    }
-
+    qq_input(ime, None, in_rect, false, tc, layers);
     // Bottom classic XP buttons: left 聊天记录(H)/消息模式(T) + right 关闭(C)/发送(S)▾
     let btn_y = r.y + r.h - 0.038;
     for (bx, bw, label) in [
@@ -3575,150 +4009,7 @@ fn emit_browser_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mut
         layers,
     );
 
-    let inner_w = page.w - 0.014;
-    // Classic 2008 Chinese portal crimson header banner
-    layers.push(Layer::SolidRect {
-        rect: NormRect::new(page.x, page.y, inner_w, 0.064),
-        color: Rgba::rgb(168, 28, 32),
-        border_color: None,
-        border_width: 0.0,
-    });
-    layers.push(simple_text(
-        &state.browser.site_header,
-        NormRect::new(page.x + 0.020, page.y + 0.012, inner_w - 0.040, 0.042),
-        21.5,
-        Rgba::rgb(255, 255, 255),
-        TextAlign::Left,
-        true,
-        None,
-        Some("serif"),
-    ));
-
-    let nav_y = page.y + 0.064;
-    layers.push(Layer::SolidRect {
-        rect: NormRect::new(page.x, nav_y, inner_w, 0.036),
-        color: Rgba::rgb(244, 244, 244),
-        border_color: Some(Rgba::rgb(218, 218, 218)),
-        border_width: 1.0,
-    });
-    let nav_line = state.browser.nav_tabs.join("      ");
-    layers.push(simple_text(
-        &nav_line,
-        NormRect::new(page.x + 0.020, nav_y + 0.004, inner_w - 0.040, 0.032),
-        13.0,
-        Rgba::rgb(46, 46, 46),
-        TextAlign::Left,
-        true,
-        None,
-        None,
-    ));
-
-    let mut cy = nav_y + 0.052;
-    let clip = Some(NormRect::new(page.x, page.y, inner_w, page.h));
-
-    if let Some(sec) = &state.browser.section_title {
-        layers.push(scrolled_text(
-            sec,
-            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.030),
-            16.0,
-            Rgba::rgb(168, 28, 32),
-            TextAlign::Left,
-            true,
-            clip,
-            0.0,
-            0.0,
-        ));
-        cy += 0.034;
-        layers.push(Layer::SolidRect {
-            rect: NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.0025),
-            color: Rgba::rgb(168, 28, 32),
-            border_color: None,
-            border_width: 0.0,
-        });
-        cy += 0.016;
-    }
-
-    for (idx, hl) in state.browser.headlines.iter().enumerate() {
-        let color = if idx == 0 {
-            Rgba::rgb(18, 46, 128)
-        } else {
-            Rgba::rgb(34, 34, 34)
-        };
-        layers.push(scrolled_text(
-            &format!("•  {}", hl),
-            NormRect::new(page.x + 0.024, cy, inner_w - 0.048, 0.034),
-            15.0,
-            color,
-            TextAlign::Left,
-            idx == 0,
-            clip,
-            0.0,
-            0.0,
-        ));
-        cy += 0.045;
-    }
-
-    if let Some(pt) = &state.browser.post_title {
-        layers.push(scrolled_text(
-            pt,
-            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.038),
-            17.0,
-            Rgba::rgb(18, 56, 134),
-            TextAlign::Left,
-            true,
-            clip,
-            0.0,
-            0.0,
-        ));
-        cy += 0.040;
-    }
-    if let Some(pm) = &state.browser.post_meta {
-        layers.push(scrolled_text(
-            pm,
-            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.024),
-            11.8,
-            Rgba::rgb(132, 136, 142),
-            TextAlign::Left,
-            false,
-            clip,
-            0.0,
-            0.0,
-        ));
-        cy += 0.032;
-    }
-    if let Some(pb) = &state.browser.post_body {
-        let bh = measure_norm_h(tc, pb, inner_w - 0.048, 14.5, 1.52, false);
-        layers.push(scrolled_text(
-            pb,
-            NormRect::new(page.x + 0.022, cy, inner_w - 0.048, bh + 0.010),
-            14.5,
-            Rgba::rgb(28, 30, 34),
-            TextAlign::Left,
-            false,
-            clip,
-            0.0,
-            0.0,
-        ));
-        cy += bh + 0.018;
-    }
-    if let Some(img) = &state.browser.post_image {
-        let rem_h = (page.y + page.h - cy - 0.016).clamp(0.10, 0.26);
-        layers.push(Layer::Image {
-            path: img.clone(),
-            rect: NormRect::new(page.x + 0.024, cy, 0.16, rem_h),
-            fit: ImageFit::Cover,
-            opacity: 1.0,
-            opacity_end: None,
-            grayscale: false,
-            contrast: 1.0,
-            zoom_start: 1.0,
-            zoom_end: 1.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-            clip_rect: clip,
-        });
-    }
-
+    browser_page(state, tc, layers, page);
     // Classic IE6 XP bottom status bar ("完毕" | "Internet")
     let sb_y = r.y + r.h - 0.028;
     layers.push(Layer::SolidRect {
@@ -3773,6 +4064,7 @@ fn emit_terminal_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mu
     let clip = Some(body);
     if !state.terminal.command.is_empty() {
         layers.push(Layer::TextBox {
+            reading_role: None,
             text: format!("C:\\> {}", state.terminal.command),
             rect: NormRect::new(body.x + 0.018, cy, body.w - 0.036, 0.032),
             font_size: 13.5,
@@ -3861,6 +4153,7 @@ fn emit_terminal_window(state: &DesktopState, tc: &mut TextCompiler, layers: &mu
 
     for line in &state.terminal.logs {
         layers.push(Layer::TextBox {
+            reading_role: None,
             text: line.clone(),
             rect: NormRect::new(body.x + 0.018, cy, body.w - 0.036, 0.028),
             font_size: 12.2,
@@ -4053,12 +4346,13 @@ fn emit_viewport_subtitle(text: &str, active_cam: (f32, f32, f32), layers: &mut 
         visible_end: 1.0,
     });
     layers.push(Layer::TextBox {
+        reading_role: Some(vstruc_core::ReadingRole::Subtitle),
         text: text.to_string(),
         rect: NormRect::new(ox + 0.145 * vw, bar_y + 0.011 * vh, 0.71 * vw, bar_h),
         font_size: (21.0 / z).max(9.0),
         line_height: 1.35,
         color: Rgba::rgb(248, 248, 246),
-        font_family: Some("sans".into()),
+        font_family: Some(SCREENLIFE_SANS.into()),
         bold: false,
         align: TextAlign::Center,
         typewriter: None,
@@ -4090,7 +4384,7 @@ fn measure_norm_bounds(
         (width_norm * REF_W).max(32.0),
         font_size_720,
         line_height,
-        Some("sans"),
+        Some(SCREENLIFE_SANS),
         bold,
     );
     (
@@ -4111,7 +4405,7 @@ fn measure_norm_h(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn simple_text(
+pub(crate) fn simple_text(
     text: &str,
     rect: NormRect,
     font_size: f32,
@@ -4122,12 +4416,13 @@ fn simple_text(
     family: Option<&str>,
 ) -> Layer {
     Layer::TextBox {
+        reading_role: None,
         text: text.to_string(),
         rect,
         font_size,
         line_height: 1.35,
         color,
-        font_family: Some(family.unwrap_or("sans").to_string()),
+        font_family: Some(family.unwrap_or(SCREENLIFE_SANS).to_string()),
         bold,
         align,
         typewriter: None,
@@ -4147,24 +4442,26 @@ fn simple_text(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scrolled_text(
+fn scrolled_text_family(
     text: &str,
     rect: NormRect,
     font_size: f32,
     color: Rgba,
     align: TextAlign,
     bold: bool,
+    family: &str,
     clip_rect: Option<NormRect>,
     scroll_y_start: f32,
     scroll_y_end: f32,
 ) -> Layer {
     Layer::TextBox {
+        reading_role: None,
         text: text.to_string(),
         rect,
         font_size,
         line_height: 1.44,
         color,
-        font_family: Some("sans".into()),
+        font_family: Some(family.into()),
         bold,
         align,
         typewriter: None,
@@ -4181,6 +4478,31 @@ fn scrolled_text(
         scroll_y_end,
         highlight_bg: None,
     }
+}
+
+fn scrolled_text(
+    text: &str,
+    rect: NormRect,
+    font_size: f32,
+    color: Rgba,
+    align: TextAlign,
+    bold: bool,
+    clip_rect: Option<NormRect>,
+    scroll_y_start: f32,
+    scroll_y_end: f32,
+) -> Layer {
+    scrolled_text_family(
+        text,
+        rect,
+        font_size,
+        color,
+        align,
+        bold,
+        SCREENLIFE_SANS,
+        clip_rect,
+        scroll_y_start,
+        scroll_y_end,
+    )
 }
 
 #[cfg(test)]
@@ -4243,5 +4565,259 @@ mod shell_tests {
             assert_ne!(old[0], new[0]);
             assert_ne!(old[1], new[1]);
         }
+    }
+}
+
+pub(crate) fn browser_page(
+    state: &DesktopState,
+    tc: &mut TextCompiler,
+    layers: &mut Vec<Layer>,
+    page: NormRect,
+) {
+    let inner_w = page.w - 0.014;
+    // Classic 2008 Chinese portal crimson header banner
+    layers.push(Layer::SolidRect {
+        rect: NormRect::new(page.x, page.y, inner_w, 0.064),
+        color: Rgba::rgb(168, 28, 32),
+        border_color: None,
+        border_width: 0.0,
+    });
+    layers.push(simple_text(
+        &state.browser.site_header,
+        NormRect::new(page.x + 0.020, page.y + 0.012, inner_w - 0.040, 0.046),
+        21.5,
+        Rgba::rgb(255, 255, 255),
+        TextAlign::Left,
+        true,
+        None,
+        None,
+    ));
+
+    let nav_y = page.y + 0.064;
+    layers.push(Layer::SolidRect {
+        rect: NormRect::new(page.x, nav_y, inner_w, 0.036),
+        color: Rgba::rgb(244, 244, 244),
+        border_color: Some(Rgba::rgb(218, 218, 218)),
+        border_width: 1.0,
+    });
+    let nav_line = state.browser.nav_tabs.join("      ");
+    layers.push(simple_text(
+        &nav_line,
+        NormRect::new(page.x + 0.020, nav_y + 0.004, inner_w - 0.040, 0.032),
+        13.0,
+        Rgba::rgb(46, 46, 46),
+        TextAlign::Left,
+        true,
+        None,
+        None,
+    ));
+
+    let mut cy = nav_y + 0.052;
+    let clip = Some(NormRect::new(page.x, page.y, inner_w, page.h));
+
+    if let Some(sec) = &state.browser.section_title {
+        layers.push(scrolled_text(
+            sec,
+            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.030),
+            16.0,
+            Rgba::rgb(168, 28, 32),
+            TextAlign::Left,
+            true,
+            clip,
+            0.0,
+            0.0,
+        ));
+        cy += 0.034;
+        layers.push(Layer::SolidRect {
+            rect: NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.0025),
+            color: Rgba::rgb(168, 28, 32),
+            border_color: None,
+            border_width: 0.0,
+        });
+        cy += 0.016;
+    }
+
+    for (idx, hl) in state.browser.headlines.iter().enumerate() {
+        let color = if idx == 0 {
+            Rgba::rgb(18, 46, 128)
+        } else {
+            Rgba::rgb(34, 34, 34)
+        };
+        layers.push(scrolled_text(
+            &format!("•  {}", hl),
+            NormRect::new(page.x + 0.024, cy, inner_w - 0.048, 0.034),
+            15.0,
+            color,
+            TextAlign::Left,
+            idx == 0,
+            clip,
+            0.0,
+            0.0,
+        ));
+        cy += 0.045;
+    }
+
+    if let Some(pt) = &state.browser.post_title {
+        layers.push(scrolled_text(
+            pt,
+            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.038),
+            17.0,
+            Rgba::rgb(18, 56, 134),
+            TextAlign::Left,
+            true,
+            clip,
+            0.0,
+            0.0,
+        ));
+        cy += 0.040;
+    }
+    if let Some(pm) = &state.browser.post_meta {
+        layers.push(scrolled_text(
+            pm,
+            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.024),
+            11.8,
+            Rgba::rgb(132, 136, 142),
+            TextAlign::Left,
+            false,
+            clip,
+            0.0,
+            0.0,
+        ));
+        cy += 0.032;
+    }
+    if let Some(pb) = &state.browser.post_body {
+        let bh = measure_norm_h(tc, pb, inner_w - 0.048, 14.5, 1.52, false);
+        layers.push(scrolled_text(
+            pb,
+            NormRect::new(page.x + 0.022, cy, inner_w - 0.048, bh + 0.010),
+            14.5,
+            Rgba::rgb(28, 30, 34),
+            TextAlign::Left,
+            false,
+            clip,
+            0.0,
+            0.0,
+        ));
+        cy += bh + 0.018;
+    }
+    if let Some(img) = &state.browser.post_image {
+        let rem_h = (page.y + page.h - cy - 0.016).clamp(0.10, 0.26);
+        layers.push(Layer::Image {
+            path: img.clone(),
+            rect: NormRect::new(page.x + 0.024, cy, 0.16, rem_h),
+            fit: ImageFit::Cover,
+            opacity: 1.0,
+            opacity_end: None,
+            grayscale: false,
+            contrast: 1.0,
+            zoom_start: 1.0,
+            zoom_end: 1.0,
+            visible_start: 0.0,
+            visible_end: 1.0,
+            clip_rect: clip,
+        });
+    }
+}
+
+pub(crate) fn qq_input(
+    ime: Option<&ImeOverlayState>,
+    track: Option<&InputTrack>,
+    in_rect: NormRect,
+    is_xp: bool,
+    tc: &mut TextCompiler,
+    layers: &mut Vec<Layer>,
+) {
+    let font = if is_xp {
+        crate::xp::XP_FONT
+    } else {
+        SCREENLIFE_SANS
+    };
+    let emit_frame = |active_ime: &ImeOverlayState,
+                      vis_start: f32,
+                      vis_end: f32,
+                      show_static_caret: bool,
+                      tc: &mut TextCompiler,
+                      layers: &mut Vec<Layer>| {
+        let display_text = if show_static_caret && !active_ime.animate_typewriter {
+            format!("{}|", active_ime.typed_text)
+        } else {
+            active_ime.typed_text.clone()
+        };
+        if !display_text.is_empty() {
+            layers.push(Layer::TextBox {
+                reading_role: None,
+                text: display_text,
+                rect: NormRect::new(
+                    in_rect.x + 0.010,
+                    in_rect.y + 0.010,
+                    in_rect.w - 0.020,
+                    in_rect.h - 0.016,
+                ),
+                font_size: 14.5,
+                line_height: 1.38,
+                color: Rgba::rgb(20, 22, 26),
+                font_family: Some(font.into()),
+                bold: false,
+                align: TextAlign::Left,
+                typewriter: if active_ime.animate_typewriter {
+                    Some(TypewriterSpec {
+                        start: 0.06,
+                        end: 0.82,
+                        show_cursor: true,
+                    })
+                } else {
+                    None
+                },
+                redact_words: vec![],
+                corrupt: None,
+                glow_color: None,
+                glow_radius: 0,
+                shadow_color: None,
+                strikethrough: None,
+                visible_start: vis_start,
+                visible_end: vis_end,
+                clip_rect: Some(in_rect),
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                highlight_bg: None,
+            });
+        }
+        if let Some(py) = &active_ime.pinyin {
+            if !py.is_empty() && !active_ime.choices.is_empty() {
+                let popup_rect = sogou_ime_rect(
+                    in_rect,
+                    &active_ime.typed_text,
+                    py,
+                    &active_ime.choices,
+                    font,
+                    tc,
+                );
+                let ime_s = vis_start.max(active_ime.ime_vis_start);
+                let ime_e = vis_end.min(active_ime.ime_vis_end);
+                if ime_e >= ime_s {
+                    emit_ime_popup(
+                        popup_rect,
+                        py,
+                        &active_ime.choices,
+                        ime_s,
+                        ime_e,
+                        tc,
+                        layers,
+                    );
+                }
+            }
+        }
+    };
+
+    if let Some(t) = track {
+        for frame in &t.frames {
+            if frame.ime.target == "qq" {
+                emit_frame(&frame.ime, frame.start, frame.end, true, tc, layers);
+            }
+        }
+        return;
+    }
+    if let Some(active_ime) = ime.filter(|i| i.target == "qq") {
+        emit_frame(active_ime, 0.0, 1.0, false, tc, layers);
     }
 }

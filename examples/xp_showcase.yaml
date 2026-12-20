@@ -1,0 +1,66 @@
+pack: screenlife
+meta: {title: "收件箱 · 夏末的相片", year: "2008", clock_start: "19:28", seed: 200808}
+video: {width: 1280, height: 720, fps: 15}
+desktop:
+  os: xp_bliss
+  user_name: 许寻
+steps:
+  - action: camera_move
+    camera: {target: desktop, zoom: 1.0}
+    duration: 2
+  - action: toast_popup
+    app: qq
+    sender: 许平
+    title: QQ 提示
+    body: 发来一组文件
+    cursor_click: true
+    duration: 2
+  - action: open_window
+    window: qq
+    rect: {x: 0.13, y: 0.044, w: 0.456, h: 0.848}
+    duration: 0.4
+  - action: qq_message
+    contact: 许平(41526087)
+    sender: 许平
+    signature: 北站照相馆
+    time: "19:28:10"
+    text: 相片洗好了，最后一张是你拍的吗？
+    duration: 1.6
+  - action: qq_file_transfer
+    contact: 许平(41526087)
+    sender: 许平
+    time: "19:28:17"
+    filename: 夏末的相片.zip
+    size_label: 14.8 MB
+    progress_start: 0.12
+    progress_end: 1.0
+    status_text: 已接收
+    status_error: false
+    duration: 2
+  - action: explorer_open
+    title: 北站照相馆
+    address: 'F:\照片\北站照相馆'
+    items:
+      - {name: 北站.jpg}
+      - {name: 留声.wav}
+      - {name: 站台.avi, is_video: true}
+      - {name: 夏末的相片.zip}
+      - {name: 冲印单.txt}
+      - {name: 胶卷.dat}
+    duration: 2
+  - action: browser_open
+    url: http://photo.example/2008/
+    page_title: 北站日报 - Microsoft Internet Explorer
+    site_header: 北站日报
+    nav_tabs: [首页, 要闻, 摄影, 体育, 文化]
+    section_title: 城市摄影
+    headlines: [北站老站台本周停用, 夏季摄影展即将闭幕, 末班列车改点通知]
+    duration: 2
+  - action: terminal_alert
+    title: 照片归档工具
+    command: archive /verify F:\photos
+    logs: ["19:28:28   5 files recovered", "19:28:29   1 unknown file"]
+    alert_title: 发现未识别的底片
+    alert_body: 请保留原始胶卷，等待人工核对。
+    alert_detail: 文件编号 006
+    duration: 2

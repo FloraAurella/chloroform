@@ -30,6 +30,9 @@ fn buffer_plan(
 
 #[derive(Debug, Clone)]
 pub struct RenderOptions {
+    pub frame_cache: Option<std::path::PathBuf>,
+    pub stable_seed: bool,
+    pub range: Option<(u32, u32)>,
     pub hwaccel: HwAccelMode,
     pub draft_mode: bool,
     pub batch_size: Option<usize>,
@@ -41,12 +44,25 @@ impl Default for RenderOptions {
             hwaccel: HwAccelMode::Auto,
             draft_mode: false,
             batch_size: None,
+            range: None,
+            frame_cache: None,
+            stable_seed: false,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RenderStats {
+    #[serde(default)]
+    pub cache_hits: u32,
+    #[serde(default)]
+    pub cache_misses: u32,
+    #[serde(default)]
+    pub cache_bypassed: u32,
+    #[serde(default)]
+    pub cache_write_errors: u32,
+    #[serde(default)]
+    pub source_start_frame: u32,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -72,6 +88,11 @@ pub fn render_timeline_to_mp4(
         bail!("Cannot render empty timeline with 0 frames");
     }
 
+    let (lo, hi) = options.range.unwrap_or((0, resolved.total_frames));
+    anyhow::ensure!(
+        lo < hi && hi <= resolved.total_frames,
+        "invalid frame interval"
+    );
     let t_compile = Instant::now();
     let bank = Arc::new(CompiledSceneBank::compile(resolved, base_dir)?);
 
@@ -101,16 +122,42 @@ pub fn render_timeline_to_mp4(
     // Build flat frame -> (clip_idx, local_frame) lookup table for O(1) parallel indexing
     let mut frame_map: Vec<(usize, u32)> = Vec::with_capacity(resolved.total_frames as usize);
     for (ci, cc) in bank.clips.iter().enumerate() {
-        for lf in 0..cc.resolved.frame_count {
+        for lf in lo.saturating_sub(cc.resolved.start_frame)
+            ..hi.saturating_sub(cc.resolved.start_frame)
+                .min(cc.resolved.frame_count)
+        {
             frame_map.push((ci, lf));
         }
     }
 
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    let hits = AtomicU32::new(0);
+    let misses = AtomicU32::new(0);
+    let errors = AtomicU32::new(0);
+    let cache = options.frame_cache.as_deref().and_then(|d| {
+        crate::frame_cache::FrameCache::new(
+            d,
+            resolved,
+            &bank,
+            options.draft_mode,
+            options.stable_seed,
+        )
+        .map_err(|e| eprintln!("Frame cache disabled: {e}"))
+        .ok()
+    });
     let compile_ms = t_compile.elapsed().as_millis();
     let t_render = Instant::now();
 
-    let mut encoder =
-        FfmpegPipeEncoder::spawn(width, height, fps, audio_wav, output_mp4, options.hwaccel)?;
+    let mut encoder = FfmpegPipeEncoder::spawn(
+        width,
+        height,
+        fps,
+        audio_wav,
+        output_mp4,
+        options.hwaccel,
+        (lo, hi),
+        resolved.total_frames,
+    )?;
     let encoder_name = encoder.encoder_name.clone();
 
     let (batch_size, pool_depth) = buffer_plan(
@@ -168,9 +215,29 @@ pub fn render_timeline_to_mp4(
             .enumerate()
             .zip(scratch_pool.par_iter_mut())
             .for_each(|((bi, frame_buf), scratch)| {
-                let raw_global_frame = (frame_cursor + bi) as u32;
+                let raw_global_frame = lo + (frame_cursor + bi) as u32;
                 let (clip_idx, raw_local_frame) = slice_map[bi];
                 let cc = &bank.clips[clip_idx];
+                let entry = cache
+                    .as_ref()
+                    .and_then(|c| c.entry(clip_idx, raw_local_frame));
+                if let Some(path) = &entry {
+                    if crate::frame_cache::load(path, frame_buf).unwrap_or(false) {
+                        hits.fetch_add(1, Relaxed);
+                        return;
+                    }
+                    misses.fetch_add(1, Relaxed);
+                }
+                let seed = if options.stable_seed {
+                    shot_seed(seed, &cc.resolved.clip.id)
+                } else {
+                    seed
+                };
+                let raw_global_frame = if options.stable_seed {
+                    raw_local_frame
+                } else {
+                    raw_global_frame
+                };
                 let eff_posterize = cc
                     .resolved
                     .clip
@@ -226,6 +293,11 @@ pub fn render_timeline_to_mp4(
                         draft_mode,
                     );
                 }
+                if let Some(path) = entry {
+                    if crate::frame_cache::store(&path, frame_buf).is_err() {
+                        errors.fetch_add(1, Relaxed);
+                    }
+                }
             });
 
         // If last partial batch, truncate before sending (pool won't reuse after loop ends)
@@ -247,15 +319,20 @@ pub fn render_timeline_to_mp4(
 
     let render_and_encode_ms = t_render.elapsed().as_millis();
     let secs = (render_and_encode_ms as f64 / 1000.0).max(0.001);
-    let effective_fps = resolved.total_frames as f64 / secs;
-    let realtime_multiplier = resolved.total_duration_sec as f64 / secs;
+    let effective_fps = total_frames as f64 / secs;
+    let realtime_multiplier = total_frames as f64 / fps as f64 / secs;
 
     Ok(RenderStats {
+        cache_hits: hits.load(Relaxed),
+        cache_misses: misses.load(Relaxed),
+        cache_bypassed: total_frames as u32 - hits.load(Relaxed) - misses.load(Relaxed),
+        cache_write_errors: errors.load(Relaxed),
         width,
         height,
         fps,
-        total_frames: resolved.total_frames,
-        duration_sec: resolved.total_duration_sec,
+        source_start_frame: lo,
+        total_frames: total_frames as u32,
+        duration_sec: total_frames as f32 / fps as f32,
         encoder: encoder_name,
         compile_ms,
         render_and_encode_ms,
@@ -302,4 +379,15 @@ fn fractional_cadence_holds_across_batches() {
 fn posterized_frame(frame: u32, fps: u32, target: u32) -> u32 {
     let bucket = frame as u64 * target as u64 / fps as u64;
     (bucket * fps as u64).div_ceil(target as u64) as u32
+}
+
+fn shot_seed(seed: u64, id: &str) -> u64 {
+    id.bytes().fold(seed ^ 0xcbf29ce484222325, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100000001b3)
+    })
+}
+#[test]
+fn stable_shots() {
+    assert_ne!(shot_seed(12, "aa"), shot_seed(12, "bb"));
+    assert_ne!(shot_seed(12, "aa"), shot_seed(13, "aa"));
 }

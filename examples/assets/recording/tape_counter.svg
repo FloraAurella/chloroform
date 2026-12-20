@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+<defs><linearGradient id="metal" x2=".16" y2="1"><stop stop-color="#f4f7fa"/><stop offset="1" stop-color="#aeb6bf"/></linearGradient><linearGradient id="navy"><stop stop-color="#0b234a"/><stop offset="1" stop-color="#1e5aa8"/></linearGradient></defs>
+<rect x="80" y="68" width="800" height="396" rx="24" fill="#24242a" stroke="#55555a" stroke-width="3"/>
+<rect x="109" y="93" width="742" height="148" rx="6" fill="#e7e1c8" stroke="#272b2c" stroke-width="3"/>
+<path d="M109 118h742" stroke="#af231e" fill="none" stroke-width="16"/>
+<text x="133" y="175" font-family="sans-serif" font-size="37" font-weight="bold" fill="#272b2c">回县电视台　节目留存带</text>
+<text x="133" y="217" font-family="monospace" font-size="24" font-weight="bold" fill="#272b2c">VHS  //  SP     1996.02.18       TAPE  014</text>
+<circle cx="212" cy="342" r="76" fill="#101219" stroke="#696868" stroke-width="3"/><circle cx="212" cy="342" r="48" fill="none" stroke="#dedbd0" stroke-width="22" stroke-dasharray="42 8"/><circle cx="749" cy="342" r="76" fill="#101219" stroke="#696868" stroke-width="3"/><circle cx="749" cy="342" r="48" fill="none" stroke="#dedbd0" stroke-width="22" stroke-dasharray="42 8"/><rect x="317" y="298" width="332" height="84" rx="8" fill="#0d1817" stroke="#555f64" stroke-width="3"/>
+<text x="337" y="352" font-family="monospace" font-size="42" font-weight="bold" fill="#a1edc7">00:12:46:09</text>
+</svg>

@@ -1,0 +1,115 @@
+# 灯亮前的八秒 — original Screenlife short, 1920x1080/30 fps, 54.600 s.
+# From repo root, with Python 3.9+ and FFmpeg (libx264):
+#   python3 projects/screenlife_stage_archive/prepare_assets.py
+# Use a locally built vstruc that includes Screenlife input_edit; FFmpeg/FFprobe and
+# a local Simplified Chinese system font (e.g. PingFang SC or Noto Sans CJK SC).
+#   cargo build --offline -p vstruc-cli
+#   target/debug/vstruc validate projects/screenlife_stage_archive/script.yaml
+#   target/debug/vstruc render projects/screenlife_stage_archive/script.yaml -o projects/screenlife_stage_archive/film.mp4
+# Voice is silent; all illustration, stage footage and room/applause are original.
+# The generated MP4 and WAV are ignored by the repository and can be recreated.
+# Inspect LX-17 at 25.200 and HOUSE UP at 33.200; the first hand lands at 26.320.
+pack: screenlife
+meta:
+  title: '灯亮前的八秒'
+  year: '2026'
+  clock_start: '21:46'
+  seed: 17122026
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+desktop:
+  os: xp_classic
+  wallpaper: assets/wallpaper.svg
+  ai_skin: gemini
+  ai_name: Gemini
+  ai_model: '氪 高'
+  ai_sidebar_expanded: false
+  ai_welcome_chip: 'A-017 · 末场母带'
+  user_name: '林'
+  icons: ['我的电脑', '我的文档', '回收站']
+voice:
+  provider: silent
+beds: []
+# cutaway.video is a visual layer only. The WAV starts at the first blackout
+# frame, i.e. cutaway 23.200 + source 2.000. No bed, caption, or grade over black.
+soundtracks:
+  - id: audience_cam_a
+    start_sec: 25.2
+    gain: 0.88
+    duck_under_speech: false
+    mute_on_dead_air: false
+    source: {kind: file, path: assets/generated/applause.wav}
+steps:
+  # 00.000–06.800 | open on the ordinary handover, hold on the marked instruction.
+  - action: explorer_open
+    title: '01  末场归档交接单'
+    address: 'D:\舞台归档\A-017\01_INTAKE\交接单.svg'
+    rect: {x: 0.077, y: 0.084, w: 0.541, h: 0.783}
+    preview_image: assets/intake.svg
+    camera: {target: explorer, cx: 0.344, cy: 0.46, zoom: 1.70, pan_sec: 0.6}
+    duration: 6.2
+
+  # 06.800–08.600 | establish the split desktop and the 32.5%-wide Gemini pane.
+  - action: open_window
+    window: ai
+    rect: {x: 0.646, y: 0.084, w: 0.325, h: 0.783}
+    greeting: '末场归档'
+    camera: {target: desktop, pan_sec: 0.6}
+    duration: 1.2
+
+  # 08.600–12.800 | the tech drafts the instruction, but does not send it.
+  - action: input_edit
+    camera: {target: ai, focus: input, cx: 0.821, cy: 0.755, zoom: 2.70, pan_sec: 0.6}
+    duration: 3.6
+    ops:
+      - {at: 0.2, op: insert, text: '黑场可删', interval: 0.16}
+
+  # 12.800–20.400 | cut the gaze back to the file, not to an assistant response.
+  - action: explorer_open
+    title: '02  灯光执行单 · REV. C'
+    address: 'D:\舞台归档\A-017\02_CUES\末场灯光.svg'
+    preview_image: assets/cue_sheet.svg
+    camera: {target: explorer, cx: 0.344, cy: 0.525, zoom: 1.78, pan_sec: 0.6}
+    duration: 7.0
+
+  # 20.400–23.200 | source preview. Match the framing into the live tail.
+  - action: explorer_open
+    title: '03  CAM A · 母带片尾预览'
+    address: 'D:\舞台归档\A-017\03_CAPTURE\A-017_CamA_Tail.mp4'
+    preview_image: assets/stage.svg
+    duration: 2.8
+
+  # 23.200–36.000 | 2 s of stage, 8 actual seconds black, 2.8 s of house up.
+  # Source frames 30–149 inclusive = LX-17; HOUSE UP begins on frame 150.
+  - action: cutaway
+    video: assets/generated/stage_tail.mp4
+    vhs_look: false
+    duration: 12.8
+
+  # 36.000–43.600 | return to the same draft; remove only 可删. Let the first
+  # candidate sit, then commit 保留. One plain final bubble, no AI reply.
+  - action: input_edit
+    target: ai
+    camera: {target: ai, focus: input, cx: 0.821, cy: 0.755, zoom: 2.70, pan_sec: 0.6}
+    duration: 7.0
+    ops:
+      - {at: 1.10, op: backspace, count: 2, interval: 0.22}
+      - {at: 2.22, op: ime_type, pinyin: baoliu, interval: 0.16, choices: ['保留', '保流', '宝柳']}
+      - {at: 4.08, op: ime_commit, choice: 1}
+      - {at: 6.20, op: send}
+
+  # 43.600–49.600 | keep the restored black and applause together in the master.
+  - action: explorer_open
+    title: '04  末场归档母带 · A-017'
+    address: 'D:\舞台归档\A-017\04_MASTER\A-017_Master.svg'
+    preview_image: assets/archive_record.svg
+    clock: '21:47'
+    camera: {target: explorer, cx: 0.344, cy: 0.525, zoom: 1.78, pan_sec: 0.6}
+    duration: 5.4
+
+  # 49.600–54.600 | just the desk, archive strip, and the short posted revision.
+  - action: camera_move
+    camera: {target: desktop, pan_sec: 1.0}
+    duration: 4.0

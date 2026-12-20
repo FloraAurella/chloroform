@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linejoin="round" stroke-linecap="round">
+<defs><linearGradient id="green" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#e2ff96"/><stop offset="0.47" stop-color="#66c738"/><stop offset="1" stop-color="#157b31"/></linearGradient>
+<linearGradient id="gold" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#fffbd1"/><stop offset="0.47" stop-color="#ffd457"/><stop offset="1" stop-color="#d78218"/></linearGradient>
+<linearGradient id="paper" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.47" stop-color="#ffffff"/><stop offset="1" stop-color="#bfd5ea"/></linearGradient>
+<linearGradient id="sky" x1="22%" x2="64%" y2="100%"><stop offset="0" stop-color="#fffefb"/><stop offset="0.47" stop-color="#6accff"/><stop offset="1" stop-color="#2376cf"/></linearGradient>
+</defs>
+<g class="polish"><ellipse opacity=".22" cx="33" cy="57" rx="26" ry="4" fill="#243656" stroke="none" stroke-width="1.5"/></g>
+<g transform="rotate(-9 32 32)"><rect x="6" y="10" width="52" height="44" rx="2" fill="url(#paper)" stroke="#4b5b74" stroke-width="1.5"/><rect x="10" y="14" width="44" height="34" rx="2" fill="url(#sky)" stroke="none" stroke-width="1.5"/><ellipse cx="42" cy="22" rx="6" ry="6" fill="url(#gold)" stroke="none" stroke-width="1.5"/><path d="M10 38L24 23L37 37L46 31L54 37V48H10Z" fill="url(#green)" stroke="#357744" stroke-width="1.5"/></g>
+<g class="polish"><path d="M11 19L48 13" fill="none" stroke="#fff" stroke-width="2"/></g>
+<g class="engraving"><path d="M13 42Q27 37 45 40" fill="none" stroke="#d1ed7a" stroke-width="1.4"/></g>
+</svg>

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="684" viewBox="0 0 1120 684" xml:lang="zh-CN" role="img" aria-labelledby="title">
+  <title id="title">末场灯光执行单 · LX-17 至 HOUSE UP +8.0s</title>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fbf3e5"/><stop offset="1" stop-color="#e9decd"/>
+    </linearGradient>
+    <pattern id="stock" width="13" height="10" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".5" fill="#674633" opacity=".21"/><circle cx="6" cy="7" r=".35" fill="#483127" opacity=".20"/></pattern>
+  </defs>
+  <rect width="1120" height="684" fill="#2b202a"/>
+  <path d="M31 36H1095V654H31Z" fill="#100d14" opacity=".5"/>
+  <path d="M25 24H1095V642H25Z" fill="url(#paper)"/>
+  <path d="M25 24H1095V642H25Z" fill="url(#stock)"/>
+  <g font-family="PingFang SC,Hiragino Sans GB,Noto Sans CJK SC,sans-serif" fill="#29212a">
+    <text x="61" y="78" font-size="23" font-weight="600">河湾小剧场 · 舞台监督</text>
+    <text x="62" y="145" font-size="50" font-weight="700">末场灯光执行单</text>
+    <text x="65" y="184" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="20" letter-spacing=".8" fill="#594f4d">A-017   /   SHOW HOLD &amp; HOUSE</text>
+    <rect x="883" y="66" width="175" height="77" rx="2" fill="none" stroke="#626a58" stroke-width="2"/>
+    <text x="969" y="99" text-anchor="middle" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="20" fill="#455442">REV. C</text>
+    <text x="969" y="126" text-anchor="middle" font-size="20" fill="#455442">执行副本</text>
+    <g id="cue-table">
+      <rect x="62" y="209" width="996" height="321" fill="#f4eadb" stroke="#a39380" stroke-width="1.5"/>
+      <rect x="62" y="209" width="996" height="49" fill="#30252a"/>
+      <g fill="#ffefd6" font-size="21" font-weight="600">
+        <text x="92" y="242">灯光号 / CUE</text><text x="336" y="242">执行动作 / CALL</text><text x="798" y="242">触发 / GO</text>
+      </g>
+      <rect x="62" y="327" width="996" height="203" fill="#f0d6a6"/>
+      <rect x="62" y="327" width="9" height="203" fill="#a8652b"/>
+      <path d="M302 258V530M766 258V530M62 327H1058M62 426H1058" stroke="#9c8569" stroke-width="1.5" opacity=".76"/>
+      <text x="91" y="301" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="26" fill="#685a53">LX-16</text>
+      <text x="334" y="301" font-size="26" fill="#685a53">谢幕 · 面光留</text>
+      <text x="796" y="301" font-size="22" fill="#685a53">谢幕定点</text>
+      <text x="90" y="390" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="46" font-weight="700">LX-17</text>
+      <text x="332" y="389" font-size="35" font-weight="600">全黑 · 起计</text>
+      <text x="795" y="386" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="29">GO / 0.0s</text>
+      <path d="M123 407V474H267" fill="none" stroke="#8a5327" stroke-width="2.7"/>
+      <path d="M254 464L267 474L254 484" fill="none" stroke="#8a5327" stroke-width="2.7"/>
+      <text x="331" y="489" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="40" font-weight="700">HOUSE UP</text>
+      <text x="553" y="486" font-size="25">观众灯起</text>
+      <rect x="791" y="446" width="237" height="66" rx="3" fill="#6d3722"/>
+      <text x="909" y="494" text-anchor="middle" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="43" fill="#fff0c4" font-weight="700">+8.0s</text>
+    </g>
+    <text x="64" y="574" font-size="23" fill="#504039">以 LX-17 的 GO 为零点 · 观众灯暖场回升</text>
+    <path d="M62 598H1058" stroke="#ad9a88" stroke-width="1.5"/>
+    <text x="62" y="626" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="15" letter-spacing="1.3" fill="#5a4d44">LX CALL SHEET / END OF SHOW</text>
+    <text x="1058" y="626" text-anchor="end" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="15" letter-spacing="1.3" fill="#5a4d44">CONTROL COPY    02 / 02</text>
+  </g>
+</svg>

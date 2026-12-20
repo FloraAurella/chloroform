@@ -3,16 +3,27 @@ use image::{ImageBuffer, Rgb};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
-const WALLPAPER_FILENAME: &str = "xp_bliss_meadow_v4.png";
+const WALLPAPER_FILENAME: &str = "xp_bliss_meadow_v5.png";
 const WP_W: u32 = 1920;
 const WP_H: u32 = 1080;
 
 /// Ensures a cached, pure-Rust procedurally synthesized photorealistic 2000s sunlit rolling-hill
 /// desktop wallpaper exists on disk, returning its path for crisp high-zoom rendering.
 pub fn ensure_procedural_bliss_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
+    cached_meadow(cache_dir, false)
+}
+
+pub(crate) fn qingchuan(cache_dir: &Path) -> Result<PathBuf> {
+    cached_meadow(cache_dir, true)
+}
+fn cached_meadow(cache_dir: &Path, qc: bool) -> Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)
         .with_context(|| format!("Failed creating cache dir {}", cache_dir.display()))?;
-    let out_path = cache_dir.join(WALLPAPER_FILENAME);
+    let out_path = cache_dir.join(if qc {
+        "qingchuan_summer_v2.png"
+    } else {
+        WALLPAPER_FILENAME
+    });
     if out_path.exists() {
         return Ok(out_path.canonicalize().unwrap_or(out_path));
     }
@@ -26,7 +37,7 @@ pub fn ensure_procedural_bliss_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
             let v = y as f32 / (WP_H - 1) as f32;
             for x in 0..WP_W as usize {
                 let u = x as f32 / (WP_W - 1) as f32;
-                let (r, g, b) = sample_bliss_pixel(u, v, x as u32, y as u32);
+                let (r, g, b) = sample_bliss_pixel(u, v, x as u32, y as u32, qc);
                 let idx = x * 3;
                 row[idx] = r;
                 row[idx + 1] = g;
@@ -42,7 +53,7 @@ pub fn ensure_procedural_bliss_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
 }
 
 #[inline]
-fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
+fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32, qc: bool) -> (u8, u8, u8) {
     // 1. Rolling terrain profile heights (normalized screen Y, smaller = higher)
     let ridge_y =
         0.665 - 0.045 * ((u - 0.86) * 4.5).cos().max(0.0) - 0.052 * fbm2(u * 11.5 + 1.3, 2.7, 7)
@@ -55,6 +66,16 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
     let front_hill_y = 0.524 + 0.162 * smoothstep(0.0, 0.88, u) - 0.032 * (u * 4.2 + 0.5).sin()
         + 0.009 * fbm2(u * 7.0 + 9.2, 3.4, 3);
 
+    let ridge_y = if qc {
+        ridge_y - 0.047 - 0.027 * (u * 19.).sin() - 0.021 * fbm2(u * 32., 1.8, 5)
+    } else {
+        ridge_y
+    };
+    let front_hill_y = if qc {
+        front_hill_y + 0.037 * (u * 6.4 + 1.3).cos() + 0.02
+    } else {
+        front_hill_y
+    };
     let grain = (hash2d(px, py) - 0.5) * 0.010;
 
     // 2. Sky + Perspective Volumetric Cumulus Clouds
@@ -67,11 +88,14 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
         let scale = (1.0 - v).max(0.28);
         let x = (u - 0.5) * 10. / scale;
         let y = v * 5.5 / scale;
+        let x = if qc {
+            x + 0.46 * (y * 2.3).sin() + 3.2
+        } else {
+            x
+        };
         let turbulence = fbm2(x + 1.5, y, 7) - 0.5;
         let detail = fbm2(x * 3.6, y * 4.2, 5) - 0.5;
-        let mut density = -1.0_f32;
-        let mut shade = 0.;
-        for (cx, cy, rx, ry) in [
+        let puffs = [
             (0.09, 0.33, 0.15, 0.065),
             (0.18, 0.30, 0.073, 0.085),
             (0.26, 0.345, 0.097, 0.039),
@@ -85,14 +109,28 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
             (0.49, 0.485, 0.185, 0.041),
             (0.36, 0.46, 0.055, 0.054),
             (0.90, 0.526, 0.19, 0.04),
-        ] {
+        ];
+        let mut max_d = -10.0_f32;
+        let mut ds = [(0.0_f32, 0.0_f32); 13];
+        for (idx, (cx, cy, rx, ry)) in puffs.into_iter().enumerate() {
             let dy = (v - cy) / ry;
             let d = 1. - ((u - cx + (v - cy) * 0.32) / rx).powi(2) - dy * dy;
-            if d > density {
-                density = d;
-                shade = dy;
+            ds[idx] = (d, dy);
+            if d > max_d {
+                max_d = d;
             }
         }
+        // Smooth-max + softmax shading eliminates curved ellipse-boundary seams inside overlapping clouds.
+        let k = 5.5_f32;
+        let mut w_sum = 0.0_f32;
+        let mut shade_sum = 0.0_f32;
+        for &(d, dy) in &ds {
+            let w = ((d - max_d) * k).clamp(-20.0, 0.0).exp();
+            w_sum += w;
+            shade_sum += w * dy;
+        }
+        let density = (max_d + w_sum.max(1e-5).ln() / k - 0.06).max(-1.0);
+        let shade = (shade_sum / w_sum.max(1e-5)).clamp(-1.0, 1.0);
         let billow = turbulence * 3.8 + detail * 1.45;
         let alpha = smoothstep(-0.53, 0.51, density + billow);
         let light = (0.74 - shade * 0.34 - turbulence * 0.58 + detail * 0.38).clamp(0., 1.);
@@ -113,6 +151,15 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
         let patch = smoothstep(0.45, 0.72, ridge_tex);
         rcol = lerp3(rcol, [0.16, 0.29, 0.36], patch * 0.38);
         let edge_aa = smoothstep(ridge_y, ridge_y + 0.0025, v);
+        if qc {
+            let near = ridge_y + 0.036 + 0.028 * (u * 24.).cos() + 0.008 * fbm2(u * 100., 1.5, 4);
+            let mist = lerp3([0.46, 0.60, 0.71], [0.75, 0.86, 0.90], depth);
+            rcol = lerp3(
+                mist,
+                lerp3(rcol, [0.2, 0.47, 0.4], 0.35),
+                smoothstep(near, near + 0.002, v),
+            );
+        }
         col = lerp3(col, rcol, edge_aa);
     }
 
@@ -177,6 +224,13 @@ fn sample_bliss_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
         let crest_haze = (1.0 - smoothstep(0.0, 0.07, h_depth)) * 0.10;
         gcol = lerp3(gcol, [0.55, 0.74, 0.54], crest_haze);
 
+        if qc {
+            let shade = smoothstep(0.36, 0.66, fbm2(3.6 * u + 2.2, 7.1 * v + 0.9 * u, 5));
+            let tuft = value_noise(u * 1700. + v * 370. + contour_stripes * 4., v * 340.);
+            let blades = smoothstep(0.51, 0.97, tuft) * h_depth;
+            gcol = lerp3(gcol, [0.023, 0.20, 0.125], shade * 0.40);
+            gcol = lerp3(gcol, [0.88, 0.9, 0.31], blades * 0.34);
+        }
         // Soft anti-aliased grass crest silhouette
         let edge_aa = smoothstep(front_hill_y, front_hill_y + 0.0022, v);
         col = lerp3(col, gcol, edge_aa);

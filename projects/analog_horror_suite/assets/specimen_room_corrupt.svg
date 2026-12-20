@@ -33,4 +33,8 @@
     <text x="366" y="206">ENTITY (0.8m BEHIND)</text>
     <text x="44" y="476">DO NOT TURN AROUND // KEEP READING THE SCREEN</text>
   </g>
+<path d="M116 75H80V435H116M73 84L86 70M73 442L86 428M164 167L292 168L290 303L165 304ZM171 178L288 177M304 116H330V163H304ZM552 393H605V411H552M580 393V366M553 367H608M372 357H410V391H372ZM562 120L619 120L617 287L562 288ZM565 142H617M565 262H617" fill="none" stroke="#554735" stroke-width="1.8" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M135 421H658M145 90V429M650 90V421" fill="none" stroke="#49372c" stroke-width="1" opacity="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M455 289V254M435 271L455 250L475 271" fill="none" stroke="#a61818" stroke-width="2" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
+
 </svg>

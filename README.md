@@ -33,12 +33,73 @@
 
 ---
 
+### 2008 桌面与午夜资料室
+
+**预设**决定外壳或频道默认样式，**示例**是可运行的完整剧本，**素材**是剧本引用的图像，不会因更换频道自动插入。下图均取自本地渲染。
+
+![同帧 XP：上为 Luna，下为 Classic](docs/images/xp_shells.png)
+
+从仓库根目录运行，示例不需要网络、语音服务或外部视频。`browser_open` 的网址是画面文字，不会发出请求。
+
+```bash
+vstruc render examples/xp_showcase.yaml -o out/xp.mp4
+vstruc render projects/screenlife_2008_case/script.yaml -o out/case.mp4
+vstruc render examples/analog_gallery.yaml -o out/gallery.mp4
+vstruc inspect out/gallery.mp4 --cols 5 --rows 6 -o out/gallery.png
+```
+
+将下段保存为 `desktop.yaml`，运行 `vstruc render desktop.yaml -o out/desktop.mp4`。用 `xp_classic` 替换 `xp_bliss` 即可切换灰色立体外壳；`dark_monitor` 使用独立暗色系统栏。可选的 `desktop.wallpaper` 相对剧本解析，优先于内置壁纸，不改变外壳。
+
+```yaml
+pack: screenlife
+meta: {title: 旧相册, year: "2008", clock_start: "19:28"}
+video: {width: 1280, height: 720, fps: 15}
+desktop:
+  os: xp_bliss
+  # wallpaper: room.jpg
+steps:
+  - {action: camera_move, camera: {target: desktop, zoom: 1.0}, duration: 2}
+  - {action: toast_popup, sender: 许平, body: 上线了, duration: 2}
+  - {action: qq_message, contact: 许平(41526087), sender: 许平, time: "19:28:10", text: 收到了吗？, duration: 2}
+  - action: explorer_open
+    items: [{name: 北站.jpg}, {name: 留声.wav}, {name: 站台.avi}, {name: 相册.zip}, {name: 清单.txt}, {name: 胶卷.dat}]
+    duration: 2
+  - {action: focus_window, window: qq, duration: 2}
+```
+
+资源管理器优先显示 `items[].path` 指向的本地缩略图；没有缩略图时按 `is_video` 与文件扩展名选择图标。`focus_window` 同步改变窗口层级、标题栏和任务按钮，不重排按钮。更多操作见 [XP 展示剧本](examples/xp_showcase.yaml)。
+
+![三十镜 Analog 画廊](docs/images/analog_gallery.png)
+
+| Analog 频道预设 | 可复用素材及项目插图 |
+| --- | --- |
+| `county_tv`、`local_news`、`cable_epg` | [播出包装](examples/assets/broadcast)：署名条、时段表、台标底板；[回县台](projects/huixian_tv/assets)：舞台、台标与兔子双态 |
+| `vhs_archive`、`camcorder_dv` | [录像](examples/assets/recording)：磁带计数器、DV 电池取景框 |
+| `eas_alert`、`retro_os` | [告警](examples/assets/alerts)：警示纹告警牌、系统警告图标 |
+| `scp_dossier`、`clinical_reel`、`peephole_cam` | [档案](examples/assets/archive)：索引签、刻度尺、红外观察框 |
+| `uncanny_archive`、`midnight_signal` | [观测样本](projects/analog_horror_suite/assets)：月面与卧室平面图的正常、异常态 |
+| `noir_sketch` | [妈妈留的纸条](projects/noir_moms_note/assets)：行李箱、冰箱纸条、手写背景、猫眼及门链、座机、镜子、窗帘双态 |
+
+[离线画廊](examples/analog_gallery.yaml) 用同一个 `vhs_archive` 频道和 `style: clean` 展示 30 张素材，便于比较原图。替换其中一个场景即可演示双态切换，路径相对于 `examples/`。
+
+```yaml
+  - type: image_card
+    id: mirror_check
+    image: ../projects/noir_moms_note/assets/bathroom_mirror_normal.svg
+    corrupt_image: ../projects/noir_moms_note/assets/bathroom_mirror_corrupt.svg
+    corrupt_at: 0.65
+    fit: contain
+    duration_sec: 4
+```
+
+**3D 场景图鉴（独立于桌面和频道）**：`rainy_courtyard` 雨夜小区、`dark_corridor` 单元走廊、`bedroom_window` 卧室窗景、`subway_platform` 深夜站台。
+
 ## Core Highlights（核心特性）
 
 - **极致渲染吞吐（Zero-Browser Native Rust）**
   - `tiny-skia` + `cosmic-text`（原生中文字体自动发现与预编译字形）+ `resvg`（1.5× 超采样矢量 SVG）+ `rayon` 多核并行批渲染 + 预计算 CRT LUT + 零拷贝有界管道直推 `ffmpeg`（macOS Apple Silicon 自动启用 `h264_videotoolbox` 硬件编码，自动回退 `libx264`）。
-- **8 大内置频道 + Agent 零编译自建模板**
-  - 内置：`county_tv`、`local_news`、`cable_epg`、`vhs_archive`、`noir_sketch`、`eas_alert`、`scp_dossier`、`retro_os`。
+- **13 大内置频道 + Agent 零编译自建模板**
+  - 内置：`county_tv`、`local_news`、`cable_epg`、`vhs_archive`、`noir_sketch`、`eas_alert`、`scp_dossier`、`retro_os`、`camcorder_dv`、`uncanny_archive`、`midnight_signal`、`clinical_reel`、`peephole_cam`。
   - 通过 `vstruc template create <id> ...` 可一键创建并持久化全新复古风格模板（画幅 `4:3`/`16:9`/`9:16`、调色板、边框、台标、免责声明、底部滚动条、自定义后期滤镜）。
 - **全形态外部媒体接入**
   - **图片 & 矢量图**：`.png` / `.jpg` / `.webp` / `.svg`，支持 Ken Burns 缓动缩放、黑白/对比度调色、透明度淡入淡出、中途 `corrupt_image` 替换。
@@ -58,7 +119,7 @@
 
 ```mermaid
 flowchart LR
-    A["YAML/JSON Script\n(tape.yaml + assets/*)"] --> B["vstruc-pack-analog\n8 Built-in + Custom Templates"]
+    A["YAML/JSON Script\n(tape.yaml + assets/*)"] --> B["vstruc-pack-analog\n13 Built-in + Custom Templates"]
     B --> C["vstruc-core\nUniversal Timeline IR + Validator"]
     C --> D["vstruc-audio\n25 SFX + 11 Beds + 10-Inst Sequencer\n+ 13 DSP + Cached TTS + Auto-Duck"]
     D --> E["AutoAudio Frame Resolver\n(Exact Audio-Driven Timing)"]
@@ -75,7 +136,7 @@ flowchart LR
 | [`crates/vstruc-core`](crates/vstruc-core) | 通用声明式时间轴 IR（`Timeline` / `Layer` / `EffectConfig` / `AudioSource`）、JSON Schema 导出、静态校验器、`AutoAudio` 帧数解析器 |
 | [`crates/vstruc-audio`](crates/vstruc-audio) | 纯 Rust 48kHz 立体声程序化音效、11 种环境底噪、10 种乐器音序器、参数化合成器、13 种 DSP、TTS 缓存与自动闪避混音器 |
 | [`crates/vstruc-render`](crates/vstruc-render) | `cosmic-text` 排版引擎、`resvg` SVG 光栅化、外部视频预解码器、静态底座缓存 + 动态合成器、无除法融合 VHS/CRT 后期特效、FFmpeg 管道编码器 |
-| [`crates/vstruc-pack-analog`](crates/vstruc-pack-analog) | 8 套内置频道模板、自定义模板持久化加载器、17 种高层场景原语编译（含 `tv_broadcast` / `cable_schedule` / `sketch_card` / `waveform_card` / `video_card` 等） |
+| [`crates/vstruc-pack-analog`](crates/vstruc-pack-analog) | 13 套内置频道模板、自定义模板持久化加载器、17 种高层场景原语编译（含 `tv_broadcast` / `cable_schedule` / `sketch_card` / `waveform_card` / `video_card` 等） |
 | [`crates/vstruc-pack-screenlife`](crates/vstruc-pack-screenlife) | 桌面场景、窗口与操作时间轴编译 |
 | [`crates/vstruc-sandbox`](crates/vstruc-sandbox) | Blender 与 Software3D 场景预览、视频渲染与缓存 |
 | [`crates/vstruc-cli`](crates/vstruc-cli) | 统一命令行入口 `vstruc`（`sandbox` / `channels` / `template` / `audio` / `init` / `schema` / `validate` / `assets` / `render` / `inspect`） |
@@ -141,6 +202,27 @@ cargo install --path crates/vstruc-cli
 ---
 
 ## CLI Cheat Sheet（常用命令）
+
+### 按需自动验片
+
+```bash
+vstruc qa out/film.mp4                        # 已有成片，中文摘要
+vstruc qa out/film.mp4 --json
+vstruc render tape.yaml -o out/film.mp4 --qa --json
+```
+
+需要 PATH 中的 FFprobe 和 FFmpeg（支持 `-fps_mode`）。不带 `--qa` 不增加检查，也不改变原渲染报告。带 `--qa` 在编码关闭后对照实际尺寸、帧率、帧数、时长及应有的混音轨，包括草稿和命令行覆盖值；不重新编译剧本或合成语音。独立检查没有剧本预期，不能判断是否漏镜头。检查只读，不修片、不删除失败成片，也不检查画面审美或文字溢出。
+
+| JSON `status` | 退出码 | 处理 |
+|---|---:|---|
+| `pass` 通过 | 0 | 未发现技术问题 |
+| `review` 需复核 | 0 | 试听静音或疑似削波；独立验片缺少音轨时确认创作意图 |
+| `fail` 不通过 | 1 | 损坏、解码失败、无有效画面、明显音画时长差或渲染规格不符，暂停交付 |
+| `incomplete` 未完成 | 2 | 输入不可读或工具异常，修复环境后重查 |
+
+`--json` 的标准输出只有一个对象，独立验片直接读取报告，渲染时读取 `qa` 字段。报告含 `version`、`measured`、`expected`（独立时为 null）和 `issues`（代码、级别、起止秒数、说明与建议）。未知或不适用的时间为 null。`total_wall_ms` 不计验片。
+
+完整解码首条非封面视频和首条音轨，按声道流式分析，不落地 WAV。音画容差为一帧加 2048 个采样及 1 ms 舍入余量；缺少流时长时尝试用帧数/帧率或解码样本数估算。所有声道幅度低于 0.001 持续至少 5 秒或整轨无声会提示；同一声道连续至少 3 个样本幅度达到 0.999 时报告最长疑似削波段。时间从对应流起点计，刻意静音不判失败。
 
 ### 自定义频道模板（Agent 零编译自建风格）
 ```bash
@@ -212,3 +294,23 @@ vstruc audio inspect out/composed_horror.wav --json
 ## License
 
 MIT License — 详见 [LICENSE](LICENSE)。
+
+
+### 镜头验片与局部迭代
+
+```sh
+vstruc render examples/film_qa.yaml -o film.mp4 --hwaccel cpu --qa --report-dir review-01 --screenshots --stable-seed --frame-cache --json
+vstruc render examples/film_qa.yaml -o shot.mp4 --clip warning --qa
+vstruc render examples/film_qa.yaml -o section.mp4 --range 0.5:1.25 --qa
+vstruc qa film.mp4 --report-dir media-01 --screenshots
+```
+
+`--report-dir` 隐含验片，必须是新目录。离线打开 index.html，随附 report.json；`--screenshots` 为前 12 个问题抓取证据帧及可用的相邻帧，文字问题按检测帧定位并附局部放大。可按严重度、镜头筛选并跳转到本地视频。截图可能含敏感内容，默认关闭。独立 qa 不推断脚本信息。导出或抓图失败为 incomplete。
+
+`render --qa` 在当前分辨率复用字形排版，检查 TextBox 溢出、视口裁切及四边 5% 安全区。bounds 为归一化左上右下；层号从 0 开始。IR `reading_role: subtitle | bubble` 启用阅读提示，部分内置字幕及 AI 对话自动标记。按完整显示且未裁切的帧累计，每秒 6 个非空字符（ASCII 半个），最少 0.6 秒。逐镜头估算，不合并重复聊天历史，不检测遮挡、特效后变形或跑马灯。桌面边缘控件可触发 review，不视为硬失败。
+
+`--clip` 用 shots 中的唯一 ID；互斥选项 `--range 起秒:止秒` 取最近帧，左闭右开。保留源帧动画及完整混音后截取音频；仍需准备全片素材、场景和混音。报告使用预览本地时间，源偏移见 render.source_start_frame。
+
+通用 IR `camera.keyframes` 至少两点，at 严增，at/cx/cy 在 0–1，zoom 在 1–6；端点外保持，目标点 ease 覆盖镜头默认值。无关键帧沿用旧镜头。`--stable-seed` 用 spec.seed、镜头 ID 和局部帧驱动画面随机效果，需保持 ID 稳定，不改变外部素材生成或音频。
+
+`--frame-cache` 在缓存目录 frames-v1 下保存带 SHA-256 校验的原始 RGBA 帧，仅复用无动态层的已编译画面（可含镜头和后期特效）。程序、基础像素、画幅、种子、特效、时序、镜头或草稿模式变化会失效。损坏时重绘；JSON 看 cache_hits/misses/bypassed/write_errors（均带 cache_ 前缀）。仍重新编码；无自动清理，每帧约宽×高×4 字节，可在停止渲染后删除 frames-v1。默认关闭。

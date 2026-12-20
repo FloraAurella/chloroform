@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="684" viewBox="0 0 1120 684" xml:lang="zh-CN" role="img" aria-labelledby="title">
+  <title id="title">A-017 归档母带｜声画尾段完整保留</title>
+  <defs>
+    <linearGradient id="board" x1="0" y1="0" x2="0" y2="684" gradientUnits="userSpaceOnUse"><stop stop-color="#27232b"/><stop offset="1" stop-color="#191820"/></linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#c38451"/><stop offset="1" stop-color="#694435"/></linearGradient>
+  </defs>
+  <rect width="1120" height="684" fill="url(#board)"/>
+  <g font-family="PingFang SC,Hiragino Sans GB,Noto Sans CJK SC,sans-serif">
+    <text x="62" y="65" font-size="22" fill="#c2b2a3">河湾小剧场　·　归档母带</text>
+    <text x="59" y="139" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="62" font-weight="700" fill="#f4e4cc">A-017</text>
+    <text x="294" y="136" font-size="32" fill="#e0c7b0">末场 · 固定机位</text>
+    <circle cx="897" cy="110" r="6" fill="#9cbc92"/>
+    <text x="920" y="120" font-size="25" fill="#bbd3ad">已归档</text>
+    <path d="M63 178H1057" stroke="#645761" stroke-width="1.5"/>
+    <g id="signal-strip" font-family="Menlo,DejaVu Sans Mono,monospace">
+      <text x="64" y="223" font-size="19" fill="#c4b4a7" letter-spacing="1.5">CAM A</text>
+      <rect x="64" y="241" width="990" height="91" fill="#121116" stroke="#594e56" stroke-width="1.5"/>
+      <rect x="65" y="242" width="153" height="89" fill="#462638"/>
+      <path d="M78 318V273Q78 255 90 255H193Q205 255 205 273V318M99 258V318M186 258V318" fill="none" stroke="#ab6b61" stroke-width="2.5" opacity=".72"/>
+      <ellipse cx="142" cy="314" rx="32" ry="5" fill="#c28d63" opacity=".52"/>
+      <rect x="218" y="242" width="618" height="89" fill="#0c0b10"/>
+      <rect x="836" y="242" width="217" height="89" fill="url(#amber)"/>
+      <path d="M863 318V274Q863 255 878 255H1010Q1025 255 1025 274V318M883 259V318M1005 259V318M865 311H1023" fill="none" stroke="#eed0a3" stroke-width="2.5" opacity=".68"/>
+      <path d="M218 239V486M836 239V486" stroke="#d6a36e" stroke-width="2"/>
+      <path d="M218 349V361H836V349M295 354V361M372 354V361M450 354V361M527 352V361M604 354V361M681 354V361M759 354V361" fill="none" stroke="#bd945f" stroke-width="1.5"/>
+      <text x="527" y="306" text-anchor="middle" font-size="62" font-weight="700" fill="#ffd290">8.0s</text>
+      <text x="64" y="424" font-size="19" fill="#c4b4a7" letter-spacing="1.5">A1/A2</text>
+      <path d="M159 426H1054" stroke="#574c54" stroke-width="2"/>
+      <path d="M303 425v-17m3 17v15m3-15v-7m100 7v-14m3 14v12m3-12v-8m59 8v-18m3 18v14m3-14v-6m31 6v-12m3 12v10m31-10v-14m3 14v10m26-10v-16m4 16v11m13-11v-15m5 15v13m13-13v-10m5 10v10m7-10v-19m4 19v15m9-15v-16m4 16v17m3-17v-12m10 12v-16m4 16v19m9-19v-21m4 21v18m8-18v-14m4 14v13m9-13v-26m3 26v22m8-22v-19m5 19v25m7-25v-27m5 27v18m10-18v-20m4 20v19m8-19v-26m3 26v22m8-22v-30m4 30v24m9-24v-25m4 25v25m7-25v-24m5 24v24m8-24v-32m4 32v28m8-28v-26m5 26v22m10-22v-32m4 32v23m7-23v-28m3 28v28m8-28v-33m5 33v27m8-27v-25m5 25v24m10-24v-26m4 26v22m11-22v-21m4 21v24m9-24v-25m3 25v20m10-20v-19m4 19v17m9-17v-14m5 14v16m10-16v-12m4 12v13m6-13v-14m3 14v11m10-11v-8m4 8v8m8-8v-5m4 5v6" stroke="#dba872" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+      <text x="218" y="522" font-size="24" fill="#ebc49a">LX-17</text>
+      <text x="836" y="522" font-size="24" fill="#ebc49a">HOUSE UP</text>
+    </g>
+    <path d="M63 568H1057" stroke="#645761" stroke-width="1.5"/>
+    <text x="64" y="615" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="21" fill="#bbaa9d" letter-spacing="1.5">MASTER / PICTURE + LIVE SOUND</text>
+    <text x="1055" y="615" text-anchor="end" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="21" fill="#bbaa9d" letter-spacing="1.5">CAM A   01 / 01</text>
+  </g>
+</svg>

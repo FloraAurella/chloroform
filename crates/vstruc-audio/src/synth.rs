@@ -658,7 +658,10 @@ pub fn synth_preset(
                 cursor += pause;
             }
             if key_times.is_empty() {
-                key_times.push((0.01, 1.0, false));
+                // A one-shot tap starts at its scheduled frame, not after the
+                // lead-in used by the legacy typing stream.
+                let onset = if dur <= 0.03 { 0.0 } else { 0.01 };
+                key_times.push((onset, 1.0, false));
             }
             let mut bp = Biquad::bandpass(sr, 3200.0, 1.8);
             for &(kt, pitch, is_space) in &key_times {
@@ -693,10 +696,76 @@ pub fn synth_preset(
                 }
             }
         }
+        SynthPreset::KeyboardKeyTap => {
+            // Crisp single 2008 membrane/mechanical keystroke starting immediately at t=0
+            let pitch = 0.88 + rng.next_unit() * 0.26;
+            let pan = -0.22 + rng.next_unit() * 0.44;
+            let gl = (1.0 - pan).clamp(0.55, 1.0);
+            let gr = (1.0 + pan).clamp(0.55, 1.0);
+            let amp = 0.68 + rng.next_unit() * 0.20;
+            let body_hz = 235.0 * pitch;
+            let mut bp = Biquad::bandpass(sr, 3300.0 * pitch.sqrt(), 1.9);
+            let len = ((0.062 * sr) as usize).min(frames);
+            for k in 0..len {
+                let lt = k as f32 / sr;
+                let click = (-lt * 490.0).exp() * bp.process(rng.next_bipolar()) * 1.55;
+                let thock = (-lt * 145.0).exp() * (TAU * body_hz * lt).sin() * 0.54;
+                let up = if lt > 0.022 {
+                    let ut = lt - 0.022;
+                    (-ut * 360.0).exp() * rng.next_bipolar() * 0.24
+                } else {
+                    0.0
+                };
+                let s = ((click + thock + up) * amp).clamp(-0.95, 0.95);
+                out[k * 2] = (s * gl).clamp(-0.96, 0.96);
+                out[k * 2 + 1] = (s * gr).clamp(-0.96, 0.96);
+            }
+        }
+        SynthPreset::KeyboardSpace => {
+            // Wider, deeper 2008 spacebar thock (IME candidate commit)
+            let mut bp = Biquad::bandpass(sr, 2150.0, 1.5);
+            let len = ((0.072 * sr) as usize).min(frames);
+            for k in 0..len {
+                let lt = k as f32 / sr;
+                let click = (-lt * 380.0).exp() * bp.process(rng.next_bipolar()) * 1.35;
+                let thock = (-lt * 108.0).exp()
+                    * ((TAU * 138.0 * lt).sin() * 0.70 + (TAU * 276.0 * lt).sin() * 0.22);
+                let up = if lt > 0.028 {
+                    let ut = lt - 0.028;
+                    (-ut * 310.0).exp() * rng.next_bipolar() * 0.26
+                } else {
+                    0.0
+                };
+                let s = ((click + thock + up) * 0.86).clamp(-0.95, 0.95);
+                out[k * 2] = s * 0.96;
+                out[k * 2 + 1] = s * 0.96;
+            }
+        }
+        SynthPreset::KeyboardEnter => {
+            // Distinct crisp Enter keystroke (message send) with resonant double-tap rebound
+            let mut bp = Biquad::bandpass(sr, 2750.0, 1.7);
+            let len = ((0.085 * sr) as usize).min(frames);
+            for k in 0..len {
+                let lt = k as f32 / sr;
+                let hit = (-lt * 420.0).exp() * bp.process(rng.next_bipolar()) * 1.60;
+                let body = (-lt * 120.0).exp()
+                    * ((TAU * 168.0 * lt).sin() * 0.68 + (TAU * 340.0 * lt).sin() * 0.26);
+                let rebound = if lt > 0.032 {
+                    let ut = lt - 0.032;
+                    (-ut * 340.0).exp()
+                        * (rng.next_bipolar() * 0.34 + (TAU * 310.0 * ut).sin() * 0.16)
+                } else {
+                    0.0
+                };
+                let s = ((hit + body + rebound) * 0.90).clamp(-0.95, 0.95);
+                out[k * 2] = s * 0.92;
+                out[k * 2 + 1] = s;
+            }
+        }
         SynthPreset::KeyboardBackspace => {
             // Rapid crisp repeated backspace key taps (hesitation / erase beat)
             let mut bp = Biquad::bandpass(sr, 2600.0, 2.0);
-            let mut cursor = 0.015f32;
+            let mut cursor = if dur <= 0.075 { 0.0 } else { 0.015 };
             let mut idx_k = 0usize;
             while cursor < dur - 0.02 || idx_k == 0 {
                 let start = (cursor * sr) as usize;
@@ -816,6 +885,96 @@ pub fn synth_preset(
                 let s = ((chord * env + punch) * 0.72).tanh() * 0.76;
                 out[i * 2] = s;
                 out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::XpNavigate => {
+            // Classic Windows XP Explorer crisp folder navigation click ("Start.wav" double-tick feel)
+            let mut bp = Biquad::bandpass(sr, 2400.0, 2.2);
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let n = bp.process(rng.next_bipolar());
+                let t1 = (-t * 280.0).exp() * ((TAU * 1320.0 * t).sin() * 0.55 + n * 0.65);
+                let t2 = if t > 0.028 {
+                    let lt = t - 0.028;
+                    (-lt * 340.0).exp() * ((TAU * 1760.0 * lt).sin() * 0.45 + n * 0.40)
+                } else {
+                    0.0
+                };
+                let s = ((t1 + t2) * 0.64).tanh();
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::XpBalloon => {
+            // Soft Windows XP tray balloon notification pop ("Balloon.wav" style hollow woody pop)
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let env = (1.0 - (-t * 400.0).exp()) * (-t * 36.0).exp();
+                let f = 620.0 + 460.0 * (-t * 52.0).exp();
+                let s =
+                    ((TAU * f * t).sin() * 0.68 + (TAU * f * 1.98 * t).sin() * 0.20) * env * 0.72;
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::UsbConnect => {
+            // Iconic Windows XP Hardware Insert ascending two-note "ding-dong" chime
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let n1 = if t < 0.17 {
+                    let env = (1.0 - (-t * 280.0).exp()) * (-t * 16.0).exp();
+                    ((TAU * 523.25 * t).sin() * 0.70 + (TAU * 1046.5 * t).sin() * 0.22) * env
+                } else {
+                    0.0
+                };
+                let n2 = if t >= 0.135 {
+                    let lt = t - 0.135;
+                    let env = (1.0 - (-lt * 260.0).exp()) * (-lt * 10.5).exp();
+                    ((TAU * 783.99 * lt).sin() * 0.72 + (TAU * 1567.98 * lt).sin() * 0.24) * env
+                } else {
+                    0.0
+                };
+                let s = ((n1 + n2) * 0.68).tanh();
+                out[i * 2] = s * 0.96;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::QqNudge => {
+            // Classic 2008 QQ Window Nudge rapid buzzing shake alert
+            for i in 0..frames {
+                let t = i as f32 / sr;
+                let burst = ((t * 22.0 * TAU).sin().max(0.0)).powf(0.6);
+                let env = (1.0 - (-t * 180.0).exp()) * (-t * 4.5).exp() * (0.45 + 0.55 * burst);
+                let f = 410.0 + 95.0 * (TAU * 18.0 * t).sin();
+                let buzz = (TAU * f * t).sin() * 0.55
+                    + (TAU * f * 2.02 * t).sin() * 0.28
+                    + (TAU * 115.0 * t).sin() * 0.35;
+                let s = (buzz * env * 0.78).tanh();
+                out[i * 2] = s;
+                out[i * 2 + 1] = s;
+            }
+        }
+        SynthPreset::HddSeek => {
+            // Subtle vintage 2008 mechanical HDD actuator seek chatter (opening archives/folders)
+            let mut bp = Biquad::bandpass(sr, 1850.0, 2.4);
+            let mut cursor = 0.01f32;
+            while cursor < dur - 0.02 {
+                let start = (cursor * sr) as usize;
+                let len = (0.014 * sr) as usize;
+                let amp = 0.28 + rng.next_unit() * 0.34;
+                for k in 0..len {
+                    let idx = start + k;
+                    if idx >= frames {
+                        break;
+                    }
+                    let lt = k as f32 / sr;
+                    let tick = (-lt * 650.0).exp()
+                        * (bp.process(rng.next_bipolar()) * 1.4 + (TAU * 420.0 * lt).sin() * 0.4);
+                    let s = (tick * amp).clamp(-0.6, 0.6);
+                    out[idx * 2] = (out[idx * 2] + s * 0.9).clamp(-0.95, 0.95);
+                    out[idx * 2 + 1] = (out[idx * 2 + 1] + s).clamp(-0.95, 0.95);
+                }
+                cursor += 0.018 + rng.next_unit() * 0.026;
             }
         }
         SynthPreset::AiThinkPulse => {
@@ -1331,6 +1490,33 @@ fn edge_envelope(i: usize, total: usize, fade: usize) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_input_taps_start_at_the_event_boundary() {
+        let sr = 48_000;
+        let leading_samples = (sr as usize * 5 / 1000) * 2;
+        for preset in [
+            SynthPreset::KeyboardTyping,
+            SynthPreset::KeyboardKeyTap,
+            SynthPreset::KeyboardSpace,
+            SynthPreset::KeyboardEnter,
+            SynthPreset::KeyboardBackspace,
+            SynthPreset::MouseClick,
+        ] {
+            let tap = synth_preset(preset, 0.03, sr, 42);
+            assert!(
+                tap[..leading_samples].iter().any(|s| s.abs() > 0.03),
+                "{preset:?} tap starts late"
+            );
+        }
+        for preset in [SynthPreset::KeyboardTyping, SynthPreset::KeyboardBackspace] {
+            let stream = synth_preset(preset, 0.5, sr, 42);
+            assert!(
+                stream[..leading_samples].iter().all(|s| *s == 0.0),
+                "{preset:?} lost its legacy lead-in"
+            );
+        }
+    }
 
     #[test]
     fn all_25_procedural_presets_generate_finite_non_silent_audio() {

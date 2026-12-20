@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
   <rect x="0" y="0" width="1280" height="720" fill="#080809"/>
   <!-- Faint tilted crumpled paper sheet in upper-left background -->
-  <g transform="rotate(-7 430 340)" opacity="0.28">
-    <rect x="150" y="60" width="540" height="580" fill="#3A352E" stroke="#5A5348" stroke-width="2"/>
-    <g fill="#12100E" font-family="Songti SC, serif" font-size="18">
+  <g transform="rotate(-7 430 340)" opacity="0.62">
+    <rect x="150" y="60" width="540" height="580" fill="#796850" stroke="#5A5348" stroke-width="2"/>
+    <g fill="#16120d" font-family="Songti SC, serif" font-size="18">
       <text x="190" y="128">1. 如果深夜有人敲门，不要去看猫眼，无论门外是谁的声音。</text>
       <text x="190" y="168">2. 晚上家里永远只有你一个人。</text>
       <text x="190" y="208">3. 如果客厅传来奇怪的脚步声，请立刻锁好卧室门。</text>
@@ -14,4 +14,6 @@
       <text x="190" y="408">8. 乖乖待在房间里，不要相信任何人。</text>
     </g>
   </g>
+<g transform="rotate(-7 430 340)" opacity=".4"><path d="M157 80L681 609M204 628L482 343L640 74M179 73L183 626" stroke="#b6966b" stroke-width="2" fill="none"/>
+<path d="M195 103H670M195 143H670M195 183H670M195 223H670M195 263H670M195 303H670M195 343H670M195 383H670M195 423H670" stroke="#d1b793" stroke-width="1"/><path d="M275 334Q432 326 464 332" stroke="#ae221d" stroke-width="4"/></g>
 </svg>

@@ -253,22 +253,7 @@ impl CompiledSceneBank {
             // Dual-track camera strategy:
             // - Static hold camera -> direct ViewTransform into output WxH (100% vector-sharp glyphs, 0 extra RAM)
             // - Moving pan/zoom camera -> supersampled virtual canvas (up to 1.5x) sampled smoothly per frame
-            let (cw, ch, vt, dynamic_camera) = match rc.clip.camera {
-                Some(cam) if cam.is_static() => (
-                    width,
-                    height,
-                    ViewTransform::from_camera(cam.start_cx, cam.start_cy, cam.start_zoom),
-                    None,
-                ),
-                Some(cam) => {
-                    let max_z = cam.start_zoom.max(cam.end_zoom);
-                    let ss = max_z.clamp(1.0, 1.5);
-                    let vw = (((width as f32 * ss).round() as u32) & !1).max(width);
-                    let vh = (((height as f32 * ss).round() as u32) & !1).max(height);
-                    (vw, vh, ViewTransform::IDENTITY, Some(cam))
-                }
-                None => (width, height, ViewTransform::IDENTITY, None),
-            };
+            let (cw, ch, vt, dynamic_camera) = canvas(rc, width, height);
             let px_scale_1080 = (ch as f32 / 1080.0) * vt.zoom;
             let px_scale_720 = (ch as f32 / 720.0) * vt.zoom;
 
@@ -454,6 +439,7 @@ impl CompiledSceneBank {
                         });
                     }
                     Layer::TextBox {
+                        reading_role: _,
                         text,
                         rect,
                         font_size,
@@ -921,7 +907,7 @@ impl CompiledSceneBank {
         let total = clip.resolved.frame_count.max(1);
         let progress = (local_frame as f32) / (total as f32);
 
-        if let Some(cam) = clip.dynamic_camera {
+        if let Some(cam) = &clip.dynamic_camera {
             let vw = clip.virt_width;
             let vh = clip.virt_height;
             let needed = (vw as usize) * (vh as usize) * 4;
@@ -949,7 +935,7 @@ impl CompiledSceneBank {
                     self.width,
                     self.height,
                     cam,
-                    progress,
+                    cam.frame_progress(local_frame, total),
                 );
             });
         } else {
@@ -1353,8 +1339,19 @@ impl CompiledSceneBank {
                         let u = (progress - *move_start) / (*move_end - *move_start).max(0.001);
                         ease_in_out_cubic(u)
                     };
-                    let cx = start_x + (end_x - start_x) * t;
-                    let cy = start_y + (end_y - start_y) * t;
+                    // Subtle human wrist curvature along a gentle quadratic Bézier arc when sweeping > 2.5%
+                    let dx = end_x - start_x;
+                    let dy = end_y - start_y;
+                    let dist = dx.hypot(dy);
+                    let (cx, cy) = if dist > 0.025 {
+                        let bend = (dist * 0.075).clamp(0.0, 0.036);
+                        let nx = -dy / dist;
+                        let ny = dx / dist;
+                        let arc = 4.0 * t * (1.0 - t) * bend;
+                        (start_x + dx * t + nx * arc, start_y + dy * t + ny * arc)
+                    } else {
+                        (start_x + dx * t, start_y + dy * t)
+                    };
                     let click_phase = click_at.and_then(|ca| {
                         let dt = progress - ca;
                         if (0.0..=0.14).contains(&dt) {
@@ -2531,7 +2528,7 @@ fn draw_cursor_into_rgba(
     } else {
         1.0
     };
-    let s = (size_px * press_scale).clamp(12.0, 96.0);
+    let s = (size_px * press_scale).clamp(12.0, 128.0);
     let pad = (s * 0.9).ceil() as i32;
     let bx = tip_x.floor() as i32 - pad;
     let by = tip_y.floor() as i32 - pad;
@@ -2560,7 +2557,7 @@ fn draw_cursor_into_rgba(
     }
 
     match style {
-        CursorStyle::Arrow | CursorStyle::Hand => {
+        CursorStyle::Arrow => {
             // Classic crisp Windows XP arrow polygon
             let pts = [
                 (0.00, 0.00),
@@ -2603,6 +2600,173 @@ fn draw_cursor_into_rgba(
                     ..Stroke::default()
                 };
                 pm.stroke_path(&path, &bp, &stroke, Transform::identity(), None);
+            }
+        }
+        CursorStyle::Hand => {
+            // Classic Windows XP pointing hand cursor (hotspot at index fingertip (ox, oy))
+            let pts = [
+                (-0.07, 0.04),
+                (0.00, -0.02),
+                (0.08, 0.04),
+                (0.08, 0.36),
+                (0.16, 0.33),
+                (0.23, 0.38),
+                (0.23, 0.44),
+                (0.31, 0.37),
+                (0.38, 0.42),
+                (0.38, 0.48),
+                (0.45, 0.43),
+                (0.51, 0.49),
+                (0.51, 0.72),
+                (0.41, 0.90),
+                (0.35, 1.00),
+                (-0.02, 1.00),
+                (-0.08, 0.88),
+                (-0.26, 0.67),
+                (-0.34, 0.56),
+                (-0.27, 0.48),
+                (-0.18, 0.50),
+                (-0.07, 0.60),
+            ];
+            let mut pb = PathBuilder::new();
+            pb.move_to(ox + pts[0].0 * s, oy + pts[0].1 * s);
+            for &(px, py) in &pts[1..] {
+                pb.line_to(ox + px * s, oy + py * s);
+            }
+            pb.close();
+            if let Some(path) = pb.finish() {
+                let mut sp = Paint::default();
+                sp.anti_alias = true;
+                sp.set_color_rgba8(0, 0, 0, 72);
+                pm.fill_path(
+                    &path,
+                    &sp,
+                    FillRule::Winding,
+                    Transform::from_translate(1.8, 2.2),
+                    None,
+                );
+                let mut fp = Paint::default();
+                fp.anti_alias = true;
+                fp.set_color_rgba8(255, 255, 255, 255);
+                pm.fill_path(&path, &fp, FillRule::Winding, Transform::identity(), None);
+                let mut bp = Paint::default();
+                bp.anti_alias = true;
+                bp.set_color_rgba8(14, 14, 14, 255);
+                let stroke = Stroke {
+                    width: (s * 0.062).clamp(1.2, 2.4),
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&path, &bp, &stroke, Transform::identity(), None);
+
+                // Inner finger-separation crease lines
+                let mut creases = PathBuilder::new();
+                for (fx, fy0, fy1) in [(0.10, 0.55, 0.76), (0.23, 0.55, 0.76), (0.36, 0.56, 0.76)] {
+                    creases.move_to(ox + fx * s, oy + fy0 * s);
+                    creases.line_to(ox + fx * s, oy + fy1 * s);
+                }
+                if let Some(cpath) = creases.finish() {
+                    let cstroke = Stroke {
+                        width: (s * 0.048).clamp(1.0, 1.9),
+                        ..Stroke::default()
+                    };
+                    pm.stroke_path(&cpath, &bp, &cstroke, Transform::identity(), None);
+                }
+            }
+        }
+        CursorStyle::Wait => {
+            // Classic Windows XP "AppStarting" cursor: white arrow + miniature blue-glass hourglass beside it
+            let pts = [
+                (0.00, 0.00),
+                (0.00, 0.86),
+                (0.22, 0.65),
+                (0.37, 0.94),
+                (0.49, 0.88),
+                (0.34, 0.60),
+                (0.63, 0.60),
+            ];
+            let mut pb = PathBuilder::new();
+            pb.move_to(ox + pts[0].0 * s, oy + pts[0].1 * s);
+            for &(px, py) in &pts[1..] {
+                pb.line_to(ox + px * s, oy + py * s);
+            }
+            pb.close();
+            if let Some(path) = pb.finish() {
+                let mut sp = Paint::default();
+                sp.anti_alias = true;
+                sp.set_color_rgba8(0, 0, 0, 70);
+                pm.fill_path(
+                    &path,
+                    &sp,
+                    FillRule::Winding,
+                    Transform::from_translate(1.8, 2.2),
+                    None,
+                );
+                let mut fp = Paint::default();
+                fp.anti_alias = true;
+                fp.set_color_rgba8(255, 255, 255, 255);
+                pm.fill_path(&path, &fp, FillRule::Winding, Transform::identity(), None);
+                let mut bp = Paint::default();
+                bp.anti_alias = true;
+                bp.set_color_rgba8(14, 14, 14, 255);
+                let stroke = Stroke {
+                    width: (s * 0.06).clamp(1.2, 2.4),
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&path, &bp, &stroke, Transform::identity(), None);
+            }
+            // Miniature XP hourglass at (ox + 0.56*s, oy + 0.08*s)
+            let hx = ox + 0.56 * s;
+            let hy = oy + 0.06 * s;
+            let hw = 0.34 * s;
+            let hh = 0.48 * s;
+            let mut glass = PathBuilder::new();
+            glass.move_to(hx, hy + hh * 0.12);
+            glass.line_to(hx + hw, hy + hh * 0.12);
+            glass.line_to(hx + hw * 0.56, hy + hh * 0.50);
+            glass.line_to(hx + hw, hy + hh * 0.88);
+            glass.line_to(hx, hy + hh * 0.88);
+            glass.line_to(hx + hw * 0.44, hy + hh * 0.50);
+            glass.close();
+            if let Some(gpath) = glass.finish() {
+                let mut gp = Paint::default();
+                gp.anti_alias = true;
+                gp.set_color_rgba8(218, 238, 255, 245);
+                pm.fill_path(&gpath, &gp, FillRule::Winding, Transform::identity(), None);
+                let mut gstroke_p = Paint::default();
+                gstroke_p.anti_alias = true;
+                gstroke_p.set_color_rgba8(26, 74, 148, 255);
+                let gst = Stroke {
+                    width: (s * 0.052).clamp(1.1, 2.1),
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&gpath, &gstroke_p, &gst, Transform::identity(), None);
+            }
+            // Top & bottom wooden/blue caps + golden sand mound
+            let mut caps = PathBuilder::new();
+            caps.move_to(hx - hw * 0.08, hy + hh * 0.08);
+            caps.line_to(hx + hw * 1.08, hy + hh * 0.08);
+            caps.move_to(hx - hw * 0.08, hy + hh * 0.92);
+            caps.line_to(hx + hw * 1.08, hy + hh * 0.92);
+            if let Some(cpath) = caps.finish() {
+                let mut cp = Paint::default();
+                cp.anti_alias = true;
+                cp.set_color_rgba8(24, 62, 128, 255);
+                let cst = Stroke {
+                    width: (s * 0.07).clamp(1.4, 2.8),
+                    ..Stroke::default()
+                };
+                pm.stroke_path(&cpath, &cp, &cst, Transform::identity(), None);
+            }
+            let mut sand = PathBuilder::new();
+            sand.move_to(hx + hw * 0.22, hy + hh * 0.84);
+            sand.line_to(hx + hw * 0.50, hy + hh * 0.64);
+            sand.line_to(hx + hw * 0.78, hy + hh * 0.84);
+            sand.close();
+            if let Some(spath) = sand.finish() {
+                let mut sp = Paint::default();
+                sp.anti_alias = true;
+                sp.set_color_rgba8(224, 168, 56, 255);
+                pm.fill_path(&spath, &sp, FillRule::Winding, Transform::identity(), None);
             }
         }
         CursorStyle::IBeam => {
@@ -2691,6 +2855,10 @@ fn blit_rgba_slice_clipped(
     };
     let scale = base_scale / zoom.max(0.2);
 
+    // A projected clip can be entirely outside a zoomed viewport.
+    if min_x >= max_x || min_y >= max_y {
+        return;
+    }
     let x0 = rx.clamp(min_x, max_x);
     let y0 = ry.clamp(min_y, max_y);
     let x1 = (rx + rw).clamp(min_x, max_x);
@@ -2755,7 +2923,7 @@ fn sample_camera_bilinear(
     dst: &mut [u8],
     dw: u32,
     dh: u32,
-    cam: Camera2d,
+    cam: &Camera2d,
     progress: f32,
 ) {
     let (cx, cy, zoom) = cam.eval(progress);
@@ -2815,4 +2983,231 @@ fn sample_camera_bilinear(
             dst[di + 3] = 255;
         }
     }
+}
+
+fn canvas(
+    rc: &ResolvedClip,
+    width: u32,
+    height: u32,
+) -> (u32, u32, ViewTransform, Option<Camera2d>) {
+    match rc.clip.camera.clone() {
+        Some(cam) if cam.is_static() => (
+            width,
+            height,
+            ViewTransform::from_camera(cam.start_cx, cam.start_cy, cam.start_zoom),
+            None,
+        ),
+        Some(cam) => {
+            let max_z = cam
+                .keyframes
+                .iter()
+                .fold(cam.start_zoom.max(cam.end_zoom), |z, k| z.max(k.zoom));
+            let ss = max_z.clamp(1.0, 2.2);
+            let vw = (((width as f32 * ss).round() as u32) & !1).max(width);
+            let vh = (((height as f32 * ss).round() as u32) & !1).max(height);
+            (vw, vh, ViewTransform::IDENTITY, Some(cam))
+        }
+        None => (width, height, ViewTransform::IDENTITY, None),
+    }
+}
+
+#[derive(Debug)]
+pub struct LayoutCheck {
+    pub evidence_frame: u32,
+    pub clip: usize,
+    pub layer: usize,
+    pub start: u32,
+    pub end: u32,
+    pub bounds: [f32; 4],
+    pub overflow: bool,
+    pub clipped: bool,
+    pub unsafe_edge: bool,
+    pub reading: Option<(vstruc_core::ReadingRole, f32, f32)>,
+}
+/// Shape without a height limit so the renderer's discarded lines are included.
+pub fn audit_layout(r: &ResolvedTimeline, (lo, hi): (u32, u32)) -> Vec<LayoutCheck> {
+    let spec = &r.timeline.spec;
+    let mut tc = TextCompiler::new(spec.fonts_dir.as_deref());
+    let mut out = vec![];
+    for (clip, rc) in r.clips.iter().enumerate() {
+        let (w, h, vt, cam) = canvas(rc, spec.width, spec.height);
+        let (w, h) = (w as f32, h as f32);
+        for (layer, l) in rc.clip.layers.iter().enumerate() {
+            let Layer::TextBox {
+                text,
+                rect,
+                font_size,
+                line_height,
+                font_family,
+                bold,
+                align,
+                color,
+                clip_rect,
+                visible_start,
+                visible_end,
+                scroll_y_start,
+                scroll_y_end,
+                typewriter,
+                reading_role,
+                ..
+            } = l
+            else {
+                continue;
+            };
+            if text.trim().is_empty() || color.a == 0 {
+                continue;
+            }
+            let b = vt.rect(*rect);
+            let fs = (font_size * h / 720. * vt.zoom).max(8.);
+            let (_, needed) = tc.measure_text_bounds(
+                text,
+                b.w * w,
+                fs,
+                *line_height,
+                font_family.as_deref(),
+                *bold,
+            );
+            let run = tc.compile_text_box(
+                text,
+                b.x * w,
+                b.y * h,
+                b.w * w,
+                needed + fs,
+                fs,
+                *line_height,
+                *color,
+                font_family.as_deref(),
+                *bold,
+                *align,
+                &[],
+            );
+            if run.glyphs.is_empty() {
+                continue;
+            }
+            let [x, y, right, bottom] = run.glyphs.iter().fold(
+                [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+                |[a, b, c, d], g| {
+                    [
+                        a.min(g.x as f32),
+                        b.min(g.y as f32),
+                        c.max(g.x as f32 + g.width as f32),
+                        d.max(g.y as f32 + g.height as f32),
+                    ]
+                },
+            );
+            let n = rc.frame_count;
+            let start = ((*visible_start * n as f32).ceil() as u32).min(n);
+            let end = ((*visible_end * n as f32).floor() as u32)
+                .saturating_add(1)
+                .min(n);
+            let viewport = clip_rect
+                .map(|c| vt.rect(c))
+                .unwrap_or(NormRect::new(0., 0., 1., 1.));
+            let mut visible = 0;
+            let mut first = None;
+            let mut last = 0;
+            let mut worst = None;
+            for f in start.max(lo.saturating_sub(rc.start_frame))
+                ..end.min(hi.saturating_sub(rc.start_frame))
+            {
+                let p = f as f32 / n as f32;
+                if typewriter.as_ref().is_some_and(|t| p <= t.start) {
+                    continue;
+                }
+                let dy = ((scroll_y_start
+                    + (scroll_y_end - scroll_y_start)
+                        * ease_out_cubic(
+                            ((p - visible_start) / (visible_end - visible_start).max(0.001))
+                                .clamp(0., 1.),
+                        ))
+                    * vt.zoom
+                    * h)
+                    .round();
+                let v = cam
+                    .as_ref()
+                    .map(|c| {
+                        let (a, b, z) = c.eval(c.frame_progress(f, n));
+                        ViewTransform::from_camera(a, b, z)
+                    })
+                    .unwrap_or(ViewTransform::IDENTITY);
+                let (a, b) = v.point(x / w, (y + dy) / h);
+                let (c, d) = v.point(right / w, (bottom + dy) / h);
+                let mask = v.rect(viewport);
+                let edges = [
+                    mask.x.max(0.),
+                    mask.y.max(0.),
+                    (mask.x + mask.w).min(1.),
+                    (mask.y + mask.h).min(1.),
+                ];
+                let hidden = c <= edges[0] || d <= edges[1] || a >= edges[2] || b >= edges[3];
+                if hidden && (clip_rect.is_some() || cam.is_some()) {
+                    continue;
+                }
+                first.get_or_insert(f);
+                last = f + 1;
+                let cut = hidden
+                    || a < edges[0] - 0.002
+                    || b < edges[1] - 0.002
+                    || c > edges[2] + 0.002
+                    || d > edges[3] + 0.002;
+                let edge = a < 0.05 || b < 0.05 || c > 0.95 || d > 0.95;
+                if !cut && typewriter.as_ref().is_none_or(|t| p >= t.end) {
+                    visible += 1;
+                }
+                let score = (cut, edge);
+                if worst.as_ref().is_none_or(|(old, _)| score > *old) {
+                    worst = Some((score, ([a, b, c, d], f)));
+                }
+            }
+            if let (Some(f), Some(((clipped, unsafe_edge), (bounds, evidence)))) = (first, worst) {
+                let units = text
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .map(|c| if c.is_ascii() { 0.5 } else { 1. })
+                    .sum::<f32>();
+                out.push(LayoutCheck {
+                    evidence_frame: rc.start_frame + evidence,
+                    clip,
+                    layer,
+                    start: rc.start_frame + f,
+                    end: rc.start_frame + last,
+                    bounds,
+                    overflow: bottom > (b.y + b.h) * h + 1. || right > (b.x + b.w) * w + 1.,
+                    clipped,
+                    unsafe_edge,
+                    reading: reading_role.map(|role| {
+                        (
+                            role,
+                            visible as f32 / spec.fps as f32,
+                            (units / 6.).max(0.6),
+                        )
+                    }),
+                });
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn projected_clip_outside_viewport_is_empty() {
+    let mut pixels = [0u8; 64];
+    for (x, y) in [(-20, 0), (10, 0), (0, -20), (0, 10)] {
+        blit_rgba_slice_clipped(
+            &mut pixels,
+            4,
+            4,
+            &[255; 4],
+            1,
+            1,
+            NormRect::FULL,
+            ImageFit::Contain,
+            1.,
+            false,
+            1.,
+            1.,
+            Some(PixelRect { x, y, w: 4, h: 4 }),
+        );
+    }
+    assert_eq!(pixels, [0; 64]);
 }

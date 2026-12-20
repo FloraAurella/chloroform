@@ -1,0 +1,144 @@
+pack: screenlife
+meta: {title: 青川2008 · XP总编排样片, year: '2008', clock_start: '19:28', seed: 20080808}
+video: {width: 1920, height: 1080, fps: 30}
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  user_name: 许寻
+  monitor_look: true
+steps:
+  # 1. 全景桌面 + 插 U 盘 F: 淡黄尖角气泡提示（叮咚接入音，光标保持普通箭头）
+  - {action: camera_move, camera: {target: desktop, pan_sec: 0.4}, duration: 0.7}
+  - {action: toast_popup, app: usb, title: 发现新硬件, body: '可移动磁盘 (F:) 已安装并可以使用。', cursor_click: false, duration: 1.7}
+
+  # 2. 鼠标弧线点“开始” -> 开始菜单弹出 -> 滑到“我的电脑”并点击确认
+  - {action: xp_shell, show: start_menu, highlight: 我的电脑, duration: 1.6}
+
+  # 3. 打开 F:\北站旧档（呼应 U 盘 F:，蓝色常见任务栏 + XP导航声）
+  - action: explorer_open
+    title: 北站旧档 (F:)
+    address: 'F:\北站旧档'
+    rect: {x: 0.36, y: 0.08, w: 0.58, h: 0.75}
+    items: [{name: '旧照片/'}, {name: '电台录音.wav'}, {name: '排班表.doc'}]
+    duration: 1.4
+
+  # 4. 此时 QQ 尚未打开！右下角弹出 2008 QQ 新消息窗（搜狗条自动左避）-> 小手点选“查看消息”
+  - {action: toast_popup, app: qq, sender: 许平, title: QQ 消息, body: 北站的胶卷洗出来了，上线看一眼。, cursor_click: true, duration: 2.0}
+
+  # 5. 点击“查看消息”后首次弹出 QQ 2008 聊天窗，收到许平来信
+  - action: qq_message
+    contact: '许平(41526087)'
+    signature: 北站照相馆 · 每周三休息
+    sender: 许平
+    time: '19:28:08'
+    text: 北站拆了两年了，你还记得那趟末班车吗？
+    duration: 1.5
+
+  # 6. 推镜 1.82x + IBeam + sogou_type 从首字全拼音连打（每音节满5词+纠错+精准敲键盘音）
+  - action: sogou_type
+    target: qq
+    camera: {target: qq, focus: input, zoom: 1.82, pan_sec: 0.6}
+    phrases:
+      - {py: "zui'hou'yi'zhang", text: "最后一张", alts: ["最后一场", "最后一章", "最后一战", "最后一站"]}
+      - {py: "shi", text: "是", alts: ["时", "事", "市", "实"]}
+      - {py: "bei'zhan", text: "北站", typo: "o", alts: ["备战", "背站", "碑站", "北展"]}
+      - {py: "ma", text: "吗", alts: ["妈", "马", "嘛", "码"]}
+    punct: "？"
+    send: true
+
+  # 7. 许平传回 北站最后一天.zip（XP 标志性翠绿分段进度条实时推进）
+  - action: qq_file_transfer
+    sender: 许平
+    contact: '许平(41526087)'
+    filename: 北站最后一天.zip
+    size_label: 14.8 MB
+    time: '19:28:18'
+    progress_start: 0.04
+    progress_end: 1.0
+    status_text: 已接收
+    status_error: false
+    camera: {target: qq, focus: center, zoom: 1.48, pan_sec: 0.6}
+    duration: 2.3
+
+  # 8. 拉回全景，打开接收后的文件夹 北站最后一天（8项文件 -> XP 沙漏光标 + 硬盘读盘声）
+  - {action: camera_move, camera: {target: desktop, pan_sec: 0.55}, duration: 0.35}
+  - action: explorer_open
+    title: 北站最后一天
+    address: 'D:\我的文档\北站最后一天'
+    rect: {x: 0.34, y: 0.08, w: 0.58, h: 0.78}
+    items:
+      - {name: 候车室.jpg, path: assets/qingchuan/frame_1.svg}
+      - {name: 末班列车.jpg, path: assets/qingchuan/frame_2.svg}
+      - {name: 最后一张底片.jpg, path: assets/qingchuan/frame_3.svg}
+      - {name: 原片.zip}
+      - {name: 报站广播.wav}
+      - {name: 站台录像.avi, is_video: true}
+      - {name: 冲印记录.txt}
+      - {name: 胶卷.dat}
+    duration: 1.4
+
+  # 9. 光标移到文件夹内 冲印记录.txt 真实双击 -> 打开 XP 记事本（QQ 退到后台）
+  - action: notepad_open
+    title: 冲印记录.txt - 记事本
+    from_file: 冲印记录.txt
+    rect: {x: 0.44, y: 0.12, w: 0.45, h: 0.60}
+    lines:
+      - '青川北站照相馆 · 冲印台账'
+      - '----------------------------------------'
+      - '编号 004  候车室.jpg      2008-08-08 19:20'
+      - '编号 005  末班列车.jpg    2008-08-08 19:24'
+      - '编号 006  最后一张底片.jpg [拍摄日期异常，待核对]'
+    highlight_line: 4
+    duration: 1.6
+
+  # 10. 看记事本时后台 QQ 来信（background: true）-> 绝不弹 Toast！仅任务栏 QQ 标签闪亮橙色 + 托盘企鹅亮灯
+  - action: qq_message
+    sender: 许平
+    background: true
+    time: '19:28:24'
+    text: 别光看台账，快核对最后一张底片的拍摄日期！
+    duration: 1.6
+
+  # 11. 光标点任务栏橙色闪烁的 QQ 标签切回前台（熄灭橙闪）-> 许平补发一次经典 QQ 窗口抖动
+  - {action: focus_window, window: qq, click_taskbar: true, duration: 0.6}
+  - {action: qq_nudge, sender: 许平, contact: '许平(41526087)', time: '19:28:26', duration: 1.2}
+
+  # 12. 光标点任务栏切回 北站最后一天 文件夹 -> 选定 最后一张底片.jpg -> 2.05x 推镜右键属性 -> 橙顶属性页 -> 点确定关闭
+  - {action: focus_window, window: explorer, click_taskbar: true, duration: 0.5}
+  - {action: xp_shell, show: select, file: 最后一张底片.jpg, duration: 1.1}
+  - {action: camera_move, camera: {target: custom, cx: 0.76, cy: 0.45, zoom: 2.05, pan_sec: 0.7}, duration: 0.55}
+  - {action: xp_shell, show: context_menu, highlight: 属性, duration: 1.5}
+  - action: xp_shell
+    show: properties
+    file_type: JPEG 图像
+    size: 2.46 MB
+    created: '2008年8月8日 19:28:12'
+    modified: '2008年8月8日 19:28:12'
+    camera: {target: explorer, zoom: 1.82, pan_sec: 0.55}
+    duration: 2.4
+  - {action: xp_shell, show: dismiss, duration: 0.6}
+
+  # 13. 拉回全景 -> 光标双击 最后一张底片.jpg -> 独立弹出 Windows 图片和传真查看器（底层文件夹仍留在任务栏）
+  - {action: camera_move, camera: {target: desktop, pan_sec: 0.55}, duration: 0.35}
+  - action: viewer_open
+    title: 最后一张底片.jpg
+    from_file: 最后一张底片.jpg
+    image: assets/qingchuan/frame_3.svg
+    rect: {x: 0.24, y: 0.06, w: 0.56, h: 0.76}
+    camera: {target: viewer, zoom: 1.36, pan_sec: 0.55}
+    duration: 2.0
+
+  # 14. 拉回全景 -> 点任务栏切回文件夹 -> 光标双击 站台录像.avi -> 弹出 2008 暴风影音 -> 拉回全景收尾
+  - {action: camera_move, camera: {target: desktop, pan_sec: 0.5}, duration: 0.3}
+  - {action: focus_window, window: explorer, click_taskbar: true, duration: 0.45}
+  - action: player_open
+    title: 站台录像.avi - 暴风影音
+    from_file: 站台录像.avi
+    rect: {x: 0.28, y: 0.08, w: 0.54, h: 0.72}
+    media: assets/qingchuan/frame_2.svg
+    timecode: '00:14 / 01:08'
+    progress: 0.34
+    playing: true
+    camera: {target: player, zoom: 1.40, pan_sec: 0.55}
+    duration: 2.2
+  - {action: camera_move, camera: {target: desktop, pan_sec: 0.7}, duration: 0.9}

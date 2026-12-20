@@ -16,4 +16,7 @@
     <line x1="420" y1="196" x2="420" y2="220" stroke-width="2.2" opacity="0.8"/>
     <line x1="432" y1="198" x2="432" y2="218" stroke-width="2.2" opacity="0.8"/>
   </g>
+<g fill="none" stroke="#f2ebdd"><circle cx="400" cy="230" r="164" stroke-width="2"/><circle cx="400" cy="230" r="181" stroke-dasharray="2 5" opacity=".65"/><path d="M275 151Q326 72 425 90M514 313Q467 389 358 365" stroke-width="4"/></g><path d="M332 181Q387 121 456 177M363 224Q400 246 437 223M276 204L320 213L313 295L283 306ZM524 204L480 213L487 295L517 306Z" fill="none" stroke="#efe9dc" stroke-width="1.6" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M369 243l8 -4 M374 243l8 -5 M379 243l8 -6 M384 243l8 -4 M389 243l8 -5 M394 243l8 -6 M399 243l8 -4 M404 243l8 -5 M409 243l8 -6 M414 243l8 -4 M419 243l8 -5 M424 243l8 -6" fill="none" stroke="#efe9dc" stroke-width="1.2" opacity="0.48" stroke-linecap="round" stroke-linejoin="round"/>
+
 </svg>

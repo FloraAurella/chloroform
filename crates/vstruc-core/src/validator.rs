@@ -121,7 +121,10 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
             _ => {}
         }
 
-        if let Some(cam) = clip.camera {
+        if let Some(cam) = &clip.camera {
+            if !cam.valid_keys() {
+                errors.push(Diagnostic{severity:DiagnosticSeverity::Error,code:"INVALID_CAMERA_KEYS".into(),clip_id:Some(clip.id.clone()),message:"Expected >=2 strictly increasing keyframes, at/cx/cy in 0..1 and zoom in 1..6".into(),hint:None});
+            }
             if !cam.start_zoom.is_finite()
                 || !cam.end_zoom.is_finite()
                 || cam.start_zoom < 1.0

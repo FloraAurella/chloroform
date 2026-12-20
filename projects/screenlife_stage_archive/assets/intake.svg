@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="684" viewBox="0 0 1120 684" xml:lang="zh-CN" role="img" aria-labelledby="title">
+  <title id="title">河湾小剧场｜末场归档交接单 A-017</title>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#f8f0e2"/><stop offset="1" stop-color="#eaddc9"/>
+    </linearGradient>
+    <pattern id="stock" width="11" height="11" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r=".52" fill="#8b6a56" opacity=".19"/>
+      <circle cx="7" cy="6" r=".35" fill="#6b4e40" opacity=".18"/>
+    </pattern>
+  </defs>
+  <rect width="1120" height="684" fill="#2b202a"/>
+  <path d="M35 31H1085V658H35Z" fill="#100d14" opacity=".5"/>
+  <path d="M25 24H1095V642H25Z" fill="url(#paper)"/>
+  <path d="M25 24H1095V642H25Z" fill="url(#stock)"/>
+  <g font-family="PingFang SC,Hiragino Sans GB,Noto Sans CJK SC,sans-serif" fill="#282027">
+    <g transform="translate(66 62)">
+      <path d="M0 49V14Q0 1 14 1H37Q51 1 51 14V49H42V15Q42 10 37 10H14Q9 10 9 15V49Z" fill="#673b43"/>
+      <path d="M14 40H37M16 46H35" stroke="#a97451" stroke-width="2.5"/>
+      <text x="71" y="20" font-size="24" font-weight="600">河湾小剧场</text>
+      <text x="72" y="46" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="16" letter-spacing="2.3" fill="#6b524b">RIVERBEND / MEDIA ARCHIVE</text>
+    </g>
+    <path d="M67 132H1053" stroke="#795b58" stroke-width="2"/>
+    <text x="65" y="204" font-size="53" font-weight="700">末场归档交接单</text>
+    <text x="69" y="246" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="23" fill="#5f4c47">A-017  /  CAM A  /  2026.12.19</text>
+    <rect x="867" y="163" width="186" height="49" rx="2" fill="none" stroke="#85483e" stroke-width="2"/>
+    <text x="960" y="197" text-anchor="middle" font-size="24" fill="#6e352d" font-weight="600">待处理</text>
+    <g id="order">
+      <rect x="67" y="296" width="986" height="172" fill="#ead3bd"/>
+      <rect x="67" y="296" width="8" height="172" fill="#a8533d"/>
+      <text x="99" y="346" font-size="25" fill="#6b362c" font-weight="600">值班交接 · 归档指令</text>
+      <text x="94" y="421" font-size="53" fill="#562820" font-weight="700">剪掉末尾黑场</text>
+      <path d="M926 376H1011M980 352L1006 376L980 400" fill="none" stroke="#a8533d" stroke-width="2.5"/>
+    </g>
+    <g id="inspection-fields" fill="#50413e">
+      <path d="M67 514H1053M67 583H1053M586 516V581" stroke="#b2a18f" stroke-width="1.5"/>
+      <text x="67" y="557" font-size="23">归档对象　末场固定机位 · CAM A</text>
+      <text x="614" y="557" font-size="23">交接　夜班整理 / 唐</text>
+      <text x="67" y="620" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="15" letter-spacing="1.4" fill="#6b524b">INTAKE / HANDOVER 01</text>
+      <text x="1053" y="620" text-anchor="end" font-family="Menlo,DejaVu Sans Mono,monospace" font-size="15" letter-spacing="1.4" fill="#6b524b">FORM MA-04   01 / 01</text>
+    </g>
+  </g>
+</svg>

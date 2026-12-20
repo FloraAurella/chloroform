@@ -11,6 +11,10 @@ image.workspace = true
 rayon.workspace = true
 schemars.workspace = true
 serde.workspace = true
+unicode-segmentation = "1"
 vstruc-core.workspace = true
 vstruc-render.workspace = true
 vstruc-sandbox.workspace = true
+
+[dev-dependencies]
+serde_yaml.workspace = true

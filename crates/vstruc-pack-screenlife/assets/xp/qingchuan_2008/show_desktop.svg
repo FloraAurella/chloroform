@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linejoin="round" stroke-linecap="round">
+<defs><linearGradient id="pad" x1="18%" x2="72%" y2="100%"><stop offset="0" stop-color="#9fd4ff"/><stop offset="0.55" stop-color="#458be0"/><stop offset="1" stop-color="#194d9c"/></linearGradient>
+<linearGradient id="pen" x1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#fff4a8"/><stop offset="0.5" stop-color="#f2b82e"/><stop offset="1" stop-color="#b86c12"/></linearGradient>
+</defs>
+<g class="polish"><ellipse opacity=".22" cx="32" cy="56" rx="26" ry="4" fill="#243656" stroke="none" stroke-width="1.5"/></g>
+<path d="M8 28L26 16H56L46 52H12Z" fill="url(#pad)" stroke="#163e7d" stroke-width="1.5"/>
+<path d="M17 30L28 21H50L43 47H18Z" fill="#ffffff" stroke="#5c7fa8" stroke-width="1.5"/>
+<path d="M40 10L51 16L33 44L23 47L24 37Z" fill="url(#pen)" stroke="#8c500e" stroke-width="1.5"/>
+<path d="M23 47L27 42L24 37Z" fill="#2b2b2b" stroke="none"/>
+<g class="polish"><path d="M26 26H45M24 33H39" fill="none" stroke="#99b6d8" stroke-width="1.5"/></g>
+<g class="engraving"><path d="M43 13L48 16" fill="none" stroke="#fff7d1" stroke-width="1.6"/></g>
+</svg>

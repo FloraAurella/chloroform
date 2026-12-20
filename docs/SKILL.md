@@ -62,6 +62,14 @@ Available `--retro-fx` presets: `vhs1996`, `warm_cable_tv`, `aged_vcd`, `noir_fi
    ```
    Open `preview.png`, verify typography/outlines/overlays/corrupt swaps, then render full quality!
 
+6. **Check final delivery**: `vstruc render tape.yaml -o film.mp4 --qa --json` verifies the closed file against the actual render (including overrides). Use `vstruc qa film.mp4 --json` for an existing file without script expectations. Both require FFprobe and FFmpeg. Omit `--json` for a Chinese summary.
+
+   Capture stdout even on nonzero exit. Parse one object: use its `qa` member after render, or the root for standalone QA. Read `status`, not just the exit code:
+   - `pass` (0): technical checks passed; keep the visual inspection above.
+   - `review` (0): present `issues` with `start_sec`, `end_sec` and `suggestion` for human review. Silence or absent audio can be intentional; do not auto-repair.
+   - `fail` (1): block delivery; compare `expected` and `measured` and retain the file for diagnosis.
+   - `incomplete` (2): fix input access or tools and retry. Never treat a missing report (e.g. rendering itself failed) as a pass.
+
 ## Programmatic Audio Generation System (`vstruc audio` + Inline YAML)
 
 `vstruc` includes a 100% code-driven, zero-sample pure-Rust procedural audio engine (`vstruc-audio`) — agents can synthesize diverse foley, retro TV fanfares, generative ambient beds, custom parametric synths, and multi-instrument musical scores directly inside `tape.yaml` OR as standalone `.wav` files!
@@ -186,3 +194,7 @@ In `tape.yaml`, embed 3D scenes directly with `type: scene3d` (optional `camera_
 ```
 
 > **Audio Anti-Overlap Guarantee**: `duration_sec` alongside `narration` acts as a minimum floor (`min_sec`) so TTS never truncates or overlaps across cuts; all clip SFX/reverb tails fade smoothly within clip boundaries by default (`allow_tail_bleed: false`), and `vstruc assets --json` reports exact `audio_audit` metrics (`tts_overlaps`, `clamped_clip_events`).
+
+
+### 局部迭代与交付
+先 `render SCRIPT -o full.mp4 --qa --json`，读 qa.shots 与 issues 的 shot/layer/bounds，再用 `--clip ID` 或 `--range 0.5:1.25` 定位；预览时间从零开始，最终重新验全片。`--report-dir NEW_DIR --screenshots` 生成离线报告及可选敏感截图，交付时保留整个目录。通用 IR 示例见 examples/film_qa.yaml。持续迭代可始终传 `--stable-seed --frame-cache`，保持镜头 ID 不变；按 render.cache_hits、cache_misses、cache_bypassed 核实复用，不推断加速比例。独立 qa 不包含排版审查。

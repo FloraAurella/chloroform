@@ -245,6 +245,7 @@ fn append_video_overlays(
                     border_width: 1.0,
                 });
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: label.clone(),
                     rect: NormRect::new(ov.rect.x + 0.012, ov.rect.y + 0.013, lw - 0.012, lh),
                     font_size: 16.0,
@@ -314,6 +315,7 @@ fn append_persistent_tv_overlays(layers: &mut Vec<Layer>, overlays: &EffectiveTv
         if !bug.text.trim().is_empty() {
             let ty = if has_logo { 0.142 } else { 0.036 };
             layers.push(Layer::TextBox {
+                reading_role: None,
                 text: bug.text.clone(),
                 rect: NormRect::new(0.028, ty, 0.34, 0.065),
                 font_size: 24.0,
@@ -341,6 +343,7 @@ fn append_persistent_tv_overlays(layers: &mut Vec<Layer>, overlays: &EffectiveTv
 
     if let Some(disc) = &overlays.disclaimer_tag {
         layers.push(Layer::TextBox {
+            reading_role: None,
             text: disc.text.clone(),
             rect: NormRect::new(0.36, 0.042, 0.60, 0.06),
             font_size: 21.0,
@@ -745,6 +748,7 @@ fn text_box_basic(
     align: TextAlign,
 ) -> Layer {
     Layer::TextBox {
+        reading_role: None,
         text,
         rect,
         font_size,
@@ -781,6 +785,7 @@ fn text_box_outlined(
     align: TextAlign,
 ) -> Layer {
     Layer::TextBox {
+        reading_role: None,
         text,
         rect,
         font_size,
@@ -1116,6 +1121,7 @@ fn compile_scene(
 
                 if let Some(hl) = headline {
                     layers.push(Layer::TextBox {
+                        reading_role: None,
                         text: hl.clone(),
                         rect: NormRect::new(text_x, bar_y + 0.022, text_w, 0.075),
                         font_size: 30.0,
@@ -1349,6 +1355,7 @@ fn compile_scene(
                 ));
 
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: row.title.clone(),
                     rect: NormRect::new(0.24, ry + 0.022, 0.50, 0.055),
                     font_size: 25.0,
@@ -1531,6 +1538,7 @@ fn compile_scene(
                 }
                 let hy = if logo.is_some() { 0.43 } else { 0.37 };
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: heading.clone(),
                     rect: NormRect::new(0.08, hy, 0.84, 0.20),
                     font_size: 62.0,
@@ -1678,6 +1686,7 @@ fn compile_scene(
                 };
 
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: format!(
                         "{}  ·  {}  ·  {}",
                         script.meta.organization, script.meta.year, script.meta.tape_id
@@ -1732,6 +1741,7 @@ fn compile_scene(
                 let sub_y = if has_logo { 0.62 } else { 0.56 };
 
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: heading.clone(),
                     rect: NormRect::new(0.10, heading_y, 0.80, 0.20),
                     font_size: if has_logo { 44.0 } else { 50.0 },
@@ -1761,6 +1771,7 @@ fn compile_scene(
 
                 if let Some(sub) = subheading {
                     layers.push(Layer::TextBox {
+                        reading_role: Some(vstruc_core::ReadingRole::Subtitle),
                         text: sub.clone(),
                         rect: NormRect::new(0.12, sub_y, 0.76, 0.12),
                         font_size: 26.0,
@@ -1787,6 +1798,7 @@ fn compile_scene(
 
                 if let Some(foot) = warning_footer {
                     layers.push(Layer::TextBox {
+                        reading_role: None,
                         text: foot.clone(),
                         rect: NormRect::new(0.10, 0.775, 0.80, 0.09),
                         font_size: 20.0,
@@ -2082,6 +2094,7 @@ fn compile_scene(
             }
 
             layers.push(Layer::TextBox {
+                reading_role: None,
                 text: body.clone(),
                 rect: text_rect,
                 font_size: text_font_size,
@@ -2312,6 +2325,7 @@ fn compile_scene(
                 }
             });
             layers.push(Layer::TextBox {
+                reading_role: Some(vstruc_core::ReadingRole::Subtitle),
                 text: caption.clone(),
                 rect: NormRect::new(0.10, 0.785, 0.80, 0.14),
                 font_size: 29.0,
@@ -2459,6 +2473,7 @@ fn compile_scene(
             });
 
             layers.push(Layer::TextBox {
+                reading_role: Some(vstruc_core::ReadingRole::Subtitle),
                 text: caption.clone(),
                 rect: NormRect::new(0.10, 0.785, 0.80, 0.14),
                 font_size: 29.0,
@@ -2570,6 +2585,7 @@ fn compile_scene(
 
             if let Some(wm) = watermark_text {
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: wm.clone(),
                     rect: NormRect::new(0.10, 0.08, 0.80, 0.84),
                     font_size: 290.0,
@@ -2741,6 +2757,7 @@ fn compile_scene(
                     border_width: 0.0,
                 },
                 Layer::TextBox {
+                    reading_role: None,
                     text: headline.clone(),
                     rect: NormRect::new(0.08, 0.34, 0.84, 0.16),
                     font_size: 50.0,
@@ -2913,6 +2930,7 @@ fn compile_scene(
                     .clone()
                     .unwrap_or_else(|| "致命错误：不要关闭此窗口。它已经在桌面外了。".into());
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: msg,
                     rect: NormRect::new(0.18, 0.74, 0.64, 0.14),
                     font_size: 28.0,
@@ -3936,6 +3954,7 @@ fn compile_scene(
             }
             if let Some(t) = text {
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: t.clone(),
                     rect: NormRect::new(0.08, 0.34, 0.84, 0.32),
                     font_size: 56.0,
@@ -4036,6 +4055,7 @@ fn compile_scene(
                 monochrome: false,
             });
             layers.push(Layer::TextBox {
+                reading_role: None,
                 text: headline.clone(),
                 rect: NormRect::new(0.06, 0.16, 0.88, 0.24),
                 font_size: 54.0,
@@ -4061,6 +4081,7 @@ fn compile_scene(
 
             if let Some(rep) = repeated_lines {
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: rep.clone(),
                     rect: NormRect::new(0.08, 0.44, 0.84, 0.44),
                     font_size: 32.0,
@@ -4180,6 +4201,7 @@ fn compile_scene(
 
             if let Some(wt) = whisper_text {
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: wt.clone(),
                     rect: NormRect::new(0.10, 0.34, 0.80, 0.34),
                     font_size: 32.0,
@@ -4459,6 +4481,7 @@ fn compile_scene(
                     strike_original: false,
                 });
                 layers.push(Layer::TextBox {
+                    reading_role: Some(vstruc_core::ReadingRole::Subtitle),
                     text: cap.clone(),
                     rect: NormRect::new(0.08, 0.78, 0.84, 0.10),
                     font_size: 24.0,
@@ -4612,6 +4635,7 @@ fn compile_scene(
                     strike_original: false,
                 });
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: pt.clone(),
                     rect: NormRect::new(0.09, 0.74, 0.82, 0.19),
                     font_size: 30.0,
@@ -4636,6 +4660,7 @@ fn compile_scene(
                 });
             } else if let Some(ct) = corrupt_text {
                 layers.push(Layer::TextBox {
+                    reading_role: None,
                     text: ct.clone(),
                     rect: NormRect::new(0.09, 0.74, 0.82, 0.19),
                     font_size: 32.0,
@@ -4829,6 +4854,7 @@ fn compile_scene(
                 strike_original: false,
             });
             layers.push(Layer::TextBox {
+                reading_role: None,
                 text: question.clone(),
                 rect: NormRect::new(0.09, q_y, 0.82, 0.14),
                 font_size: if has_specimen { 27.0 } else { 34.0 },

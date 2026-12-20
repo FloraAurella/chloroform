@@ -1,0 +1,20 @@
+spec: {width: 480, height: 270, fps: 20, seed: 43}
+clips:
+  - id: signal
+    camera:
+      keyframes:
+        - {at: 0, cx: 0.5, cy: 0.5, zoom: 1}
+        - {at: 0.5, cx: 0.3, cy: 0.5, zoom: 2, ease: linear}
+        - {at: 1, cx: 0.7, cy: 0.5, zoom: 1.6}
+    duration: {mode: fixed, seconds: 1}
+    layers:
+      - type: color_bars
+  - id: warning
+    duration: {mode: fixed, seconds: 1}
+    layers:
+      - type: text_box
+        reading_role: subtitle
+        rect: {x: 0.02, y: 0.75, w: 0.6, h: 0.1}
+        clip_rect: {x: 0.01, y: 0.7, w: 0.4, h: 0.2}
+        font_size: 50
+        text: '请核对这行被裁切且阅读时间不足的字幕'

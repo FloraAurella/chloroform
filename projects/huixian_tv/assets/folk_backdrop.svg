@@ -30,7 +30,26 @@
     <circle cx="580" cy="390" r="70"/>
   </g>
   <!-- Retro folk golden banner title on right half -->
-  <text x="680" y="255" fill="#FFE66E" stroke="#6E0E06" stroke-width="3" font-family="Songti SC, serif" font-size="68" font-weight="bold" text-anchor="middle">回县好滋味</text>
+  <defs>
+<linearGradient id="silk" x2="1" y2="0"><stop stop-color="#620808"/><stop offset=".4" stop-color="#e43515"/><stop offset="1" stop-color="#8d110e"/></linearGradient>
+<g id="lantern"><path d="M0 0V55M0 146V203M-7 155V196M7 155V196" stroke="#ffcd42" stroke-width="4"/><ellipse cy="100" rx="62" ry="46" fill="url(#silk)" stroke="#ffcd42" stroke-width="4"/><g fill="none" stroke="#ffcd42" stroke-width="2"><ellipse cy="100" rx="41" ry="46"/><ellipse cy="100" rx="18" ry="46"/></g><path d="M-29 56H29M-29 144H29" stroke="#ffdc64" stroke-width="9"/></g>
+<g id="footlight"><ellipse cx="40" cy="610" rx="15" ry="8" fill="#8f370d"/><ellipse cx="40" cy="608" rx="11" ry="5" fill="#fff8aa"/></g></defs>
+<path fill="url(#silk)" stroke="#ffbd34" stroke-width="5" d="M0 0H960Q768 148 634 50Q470 160 307 50Q154 128 0 0Z"/>
+<use href="#lantern" x="123"/><use href="#lantern" x="852"/>
+<path fill="#8b160d" d="M0 631H960V720H0Z"/><path d="M0 638H960M0 686H960" stroke="#f9b839" stroke-width="6"/><use href="#footlight" x="0" y="0"/>
+<use href="#footlight" x="80" y="0"/>
+<use href="#footlight" x="160" y="0"/>
+<use href="#footlight" x="240" y="0"/>
+<use href="#footlight" x="320" y="0"/>
+<use href="#footlight" x="400" y="0"/>
+<use href="#footlight" x="480" y="0"/>
+<use href="#footlight" x="560" y="0"/>
+<use href="#footlight" x="640" y="0"/>
+<use href="#footlight" x="720" y="0"/>
+<use href="#footlight" x="800" y="0"/>
+<use href="#footlight" x="880" y="0"/>
+
+<text x="680" y="255" fill="#FFE66E" stroke="#6E0E06" stroke-width="3" font-family="Songti SC, serif" font-size="68" font-weight="bold" text-anchor="middle">回县好滋味</text>
   <text x="680" y="325" fill="#FFF7D6" font-family="Songti SC, serif" font-size="28" font-weight="bold" text-anchor="middle">· 迎春特辑  百年老汤 ·</text>
   <rect x="520" y="365" width="320" height="4" fill="#FFE66E"/>
   <text x="680" y="420" fill="#FFE8A8" font-family="Songti SC, serif" font-size="24" text-anchor="middle">欢迎各位居民朋友准时收看</text>
