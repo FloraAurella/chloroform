@@ -38,9 +38,9 @@ use vstruc_sandbox::Scene3dSpec;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "vstruc",
+    name = "chl",
     version,
-    about = "High-performance multi-channel structured video rendering engine CLI for AI agents"
+    about = "Chloroform (氯仿) — High-performance multi-channel structured video & procedural audio engine CLI for AI agents"
 )]
 struct Cli {
     #[command(subcommand)]

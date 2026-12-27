@@ -1,19 +1,34 @@
-# `vstruc` — High-Performance Structured Video & Procedural Audio Engine for AI Agents
+<p align="center">
+  <img src="docs/images/chloroform_icon.svg" alt="Chloroform Icon" width="128" height="128" />
+</p>
 
-[![Rust](https://img.shields.io/badge/Rust-2021%20Edition-orange?logo=rust)](https://www.rust-lang.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Throughput](https://img.shields.io/badge/720p30%20Render-196--275%20fps%20(6.6x--9.2x%20RT)-brightgreen)](#performance-benchmarks)
-[![Audio](https://img.shields.io/badge/Audio-Pure%20Rust%20Procedural%20Synth%20%2B%20Music-purple)](#programmatic-audio-generation-system)
+<h1 align="center">Chloroform（氯仿）</h1>
 
-**`vstruc`** 是一个专为 **AI Agent（Antigravity / Codex / Claude Code 等）** 打造的**高性能纯 Rust 声明式视频渲染与程序化音频合成引擎 CLI**。
+<p align="center">
+  <strong>High-Performance Structured Video &amp; Procedural Audio Engine for AI Agents</strong><br/>
+  CLI 命令：<code>chl</code>
+</p>
 
-无需浏览器（Headless Chrome / Remotion）、无需外部版权音效包，Agent 只需编写一份结构化 YAML/JSON 剧本，即可在数秒内以 **6×–9× 实时速度** 渲染出自带 **复古电视台包装、模拟恐怖规则怪谈、黑底手绘简笔画、外部图片/SVG/视频画中画排布、TTS 自动对轨与纯代码合成配乐/拟音** 的高质量 MP4 视频。
+<p align="center">
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-2021%20Edition-orange?logo=rust" alt="Rust"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="#performance-benchmarks"><img src="https://img.shields.io/badge/Render-120--275%20fps-brightgreen" alt="Throughput"></a>
+  <a href="#programmatic-audio-generation-system"><img src="https://img.shields.io/badge/Audio-Pure%20Rust%20Procedural%20Synth%20%2B%20BGM-purple" alt="Audio"></a>
+</p>
+
+**Chloroform（氯仿，CLI 命令 `chl`）** 是一个专为 **AI Agent（Antigravity / Codex / Claude Code 等）** 打造的**高性能 Rust 声明式视频渲染与程序化音频合成引擎**。
+
+Agent 只需编写一份结构化 YAML/JSON 剧本，即可在数秒内以数倍实时速度渲染出自带 **2008 复古桌面与现代 AI 界面（Gemini / Claude / ChatGPT 2026 + 自研纯 Rust 中文分词搜狗输入法）、复古电视台包装、模拟恐怖规则怪谈、黑底手绘简笔画、外部图片/SVG/视频画中画排布、TTS 自动对轨与纯代码合成配乐/高清晰键鼠拟音** 的高质量 MP4 视频。
 
 ---
 
 ## Visual Showcase（实测渲染画廊）
 
-> 以下均为 `vstruc` 引擎真实渲染出的 MP4 通过 `vstruc inspect` 自动抽帧生成的联系表预览：
+> 以下均为 **Chloroform（`chl`）** 引擎真实渲染出的成片与高分辨率静帧抽样：
+
+### 0. 2008 复古桌面 × 现代 AI 多场景组合展示（原创题材：《星港气象站 · 2008 异常回波》）
+实机渲染展示 **Windows XP Bliss + 窄屏 Gemini 氪·高（搜狗拼音 3.6/4.0 自研大词库分词 + 鼠标先点后打）**、**macOS Snow Leopard Aqua + Claude Desktop 2026**、**XP 桌面 + ChatGPT 2026 代码沙盒** 以及 **2008 复古多应用桌面生态（QQ / 记事本 / 资源管理器）**：
+![Chloroform Original 2008 + AI Multi-Scene Showcase](docs/images/chloroform_screenlife_showcase.png)
 
 ### 1. 90 年代中式县城电视台 & Agent 自建自定义模板（《回县好滋味 / 回县新闻 / 回县点播台》）
 支持暖色有线电视色偏、大红金框民俗画风、常驻左上台标与免责声明、底部滚动热线、新闻下三栏与中途诡异突变；内置 **Karplus-Strong 古筝拨弦配乐 + 90 年代电钢 Muzak + 新闻铜管片头 + 电视关机啸叫**。
@@ -42,13 +57,13 @@
 从仓库根目录运行，示例不需要网络、语音服务或外部视频。`browser_open` 的网址是画面文字，不会发出请求。
 
 ```bash
-vstruc render examples/xp_showcase.yaml -o out/xp.mp4
-vstruc render projects/screenlife_2008_case/script.yaml -o out/case.mp4
-vstruc render examples/analog_gallery.yaml -o out/gallery.mp4
-vstruc inspect out/gallery.mp4 --cols 5 --rows 6 -o out/gallery.png
+chl render examples/xp_showcase.yaml -o out/xp.mp4
+chl render examples/chloroform_original_showcase.yaml
+chl render examples/analog_gallery.yaml -o out/gallery.mp4
+chl inspect out/gallery.mp4 --cols 5 --rows 6 -o out/gallery.png
 ```
 
-将下段保存为 `desktop.yaml`，运行 `vstruc render desktop.yaml -o out/desktop.mp4`。用 `xp_classic` 替换 `xp_bliss` 即可切换灰色立体外壳；`dark_monitor` 使用独立暗色系统栏。可选的 `desktop.wallpaper` 相对剧本解析，优先于内置壁纸，不改变外壳。
+将下段保存为 `desktop.yaml`，运行 `chl render desktop.yaml -o out/desktop.mp4`。用 `xp_classic` 替换 `xp_bliss` 即可切换灰色立体外壳；`dark_monitor` 使用独立暗色系统栏。可选的 `desktop.wallpaper` 相对剧本解析，优先于内置壁纸，不改变外壳。
 
 ```yaml
 pack: screenlife
@@ -100,18 +115,18 @@ steps:
   - `tiny-skia` + `cosmic-text`（原生中文字体自动发现与预编译字形）+ `resvg`（1.5× 超采样矢量 SVG）+ `rayon` 多核并行批渲染 + 预计算 CRT LUT + 零拷贝有界管道直推 `ffmpeg`（macOS Apple Silicon 自动启用 `h264_videotoolbox` 硬件编码，自动回退 `libx264`）。
 - **13 大内置频道 + Agent 零编译自建模板**
   - 内置：`county_tv`、`local_news`、`cable_epg`、`vhs_archive`、`noir_sketch`、`eas_alert`、`scp_dossier`、`retro_os`、`camcorder_dv`、`uncanny_archive`、`midnight_signal`、`clinical_reel`、`peephole_cam`。
-  - 通过 `vstruc template create <id> ...` 可一键创建并持久化全新复古风格模板（画幅 `4:3`/`16:9`/`9:16`、调色板、边框、台标、免责声明、底部滚动条、自定义后期滤镜）。
+  - 通过 `chl template create <id> ...` 可一键创建并持久化全新复古风格模板（画幅 `4:3`/`16:9`/`9:16`、调色板、边框、台标、免责声明、底部滚动条、自定义后期滤镜）。
 - **全形态外部媒体接入**
   - **图片 & 矢量图**：`.png` / `.jpg` / `.webp` / `.svg`，支持 Ken Burns 缓动缩放、黑白/对比度调色、透明度淡入淡出、中途 `corrupt_image` 替换。
   - **外部视频**：`.mp4` / `.mov` / `.webm` / `.mkv` / `.avi` / `.gif`，支持任意画中画 `video_overlays` 坐标排布、`video_card`、`tv_broadcast.background_video`、`cctv_feed.video`、起播裁剪、变速、循环、角标边框与可选原声提取混音。
-- **纯代码程序化音频生成系统（`vstruc-audio` + `vstruc audio` CLI）**
+- **纯代码程序化音频生成系统（`vstruc-audio` + `chl audio` CLI）**
   - **25 种内置程序化音效（SFX）**：广播彩条、EAS 双音警报、CRT 关机啸叫、机械换台、座机振铃、短波调频、新闻铜管片头、广告五声片头、双拍心跳、挂钟滴答、走廊三声敲门、粉笔书写、回声脚步、防空警报、拨号调制解调器、Win95 报错和弦、恐怖上升音、空旷水滴、青铜钟鸣、门缝寒风等。
   - **11 种连续生成式环境/BGM 底噪**：暗黑无人机、磁带底噪、60Hz 电流、立体声夜雨、CRT 行频嗡鸣、地铁铁轨轰鸣、走音八音盒摇篮曲、90 年代有线电视五声电钢 Muzak、暗黑氛围铺底、午夜虫鸣、持续心跳。
   - **代码编曲音序器（10 种合成乐器）**：`guzheng_pluck`（Karplus-Strong 物理建模古筝）、`music_box`、`detuned_piano`、`fm_epiano`、`retro_brass`、`dark_pad`、`chiptune_square`、`sub_bass`、`bell`、`lofi_drum`，支持简写音符与和弦（`"C5:0.5"`, `"A3+C4+E4:2.0"`）。
   - **参数化合成器（9 种波形）**：Sine / Triangle / Saw / Square / Pulse / FM / White / Pink / Brown Noise，带频率滑音、ADSR、LFO 与低通滤波。
   - **13 种纯 Rust 实时音频 DSP**：Schroeder 立体声混响、VHS 磁带抖晃（Wow & Flutter）、300–3300Hz 广播滤波、倒放、音高变速、卡顿结巴、Bitcrush/降采样、回声延迟、左右声道空间定位（Pan）及旁白自动闪避（Auto-Ducking）。
 - **AI Agent 闭环友好设计**
-  - 全链路支持 `--json` 机器可读输出、`vstruc schema` 导出 JSON Schema、`vstruc validate` 静态校验（路径/SVG/视频/文字溢出预警）、`--draft` 亚秒级草稿迭代、`vstruc inspect` 自动抽帧联系表视觉自检，并附带开箱即用的 Agent 操作手册 [docs/SKILL.md](docs/SKILL.md)。
+  - 全链路支持 `--json` 机器可读输出、`chl schema` 导出 JSON Schema、`chl validate` 静态校验（路径/SVG/视频/文字溢出预警）、`--draft` 亚秒级草稿迭代、`chl inspect` 自动抽帧联系表视觉自检，并附带开箱即用的 Agent 操作手册 [docs/SKILL.md](docs/SKILL.md)。
 
 ---
 
@@ -126,7 +141,7 @@ flowchart LR
     C --> E
     E --> F["vstruc-render\nStatic Base Cache + resvg SVG +\nFFmpeg Video PIP + Rayon Parallel FX"]
     F -->|"Bounded Zero-Copy RGBA Pipe"| G["FFmpeg Encoder\n(h264_videotoolbox / libx264 + AAC)"]
-    G --> H["Final MP4 + vstruc inspect QA"]
+    G --> H["Final MP4 + chl inspect QA"]
 ```
 
 ### Workspace Crates
@@ -139,7 +154,7 @@ flowchart LR
 | [`crates/vstruc-pack-analog`](crates/vstruc-pack-analog) | 13 套内置频道模板、自定义模板持久化加载器、17 种高层场景原语编译（含 `tv_broadcast` / `cable_schedule` / `sketch_card` / `waveform_card` / `video_card` 等） |
 | [`crates/vstruc-pack-screenlife`](crates/vstruc-pack-screenlife) | 桌面场景、窗口与操作时间轴编译 |
 | [`crates/vstruc-sandbox`](crates/vstruc-sandbox) | Blender 与 Software3D 场景预览、视频渲染与缓存 |
-| [`crates/vstruc-cli`](crates/vstruc-cli) | 统一命令行入口 `vstruc`（`sandbox` / `channels` / `template` / `audio` / `init` / `schema` / `validate` / `assets` / `render` / `inspect`） |
+| [`crates/vstruc-cli`](crates/vstruc-cli) | Chloroform 统一命令行入口 `chl`（`sandbox` / `channels` / `template` / `preset` / `lib` / `audio` / `init` / `schema` / `validate` / `assets` / `render` / `inspect` / `qa` / `out`） |
 
 ---
 
@@ -171,7 +186,7 @@ cd video-struc
 # 运行工作区测试
 cargo test --workspace --locked
 
-# 编译发布版二进制（位于 ./target/release/vstruc）
+# 编译发布版二进制（位于 ./target/release/chl）
 cargo build --release
 
 # 可选：安装到全局 PATH，供 Codex / Antigravity 直接调用
@@ -181,22 +196,22 @@ cargo install --path crates/vstruc-cli
 ### 3. 渲染内置演示项目
 ```bash
 # 查看所有内置频道与自定义模板
-./target/release/vstruc channels
+./target/release/chl channels
 
-# 1) 复古县城电视台《回县好滋味》（含程序化古筝/Muzak/广播音效）
-./target/release/vstruc render projects/huixian_tv/tape.yaml -o out/huixian_tv_audio.mp4 --benchmark
+# 1) 2008 复古桌面 + 现代 AI 原创多场景演示
+./target/release/chl render examples/chloroform_original_showcase.yaml --benchmark
 
-# 2) 16:9 黑底手绘规则怪谈《妈妈留的纸条》（含夜雨/八音盒/敲门混响）
-./target/release/vstruc render projects/noir_moms_note/tape.yaml -o out/noir_moms_note_audio.mp4 --benchmark
+# 2) 复古县城电视台《回县好滋味》（含程序化古筝/Muzak/广播音效）
+./target/release/chl render projects/huixian_tv/tape.yaml -o out/huixian_tv_audio.mp4 --benchmark
 
-# 3) 90 年代模拟恐怖录像带《地铁四号线》
-./target/release/vstruc render projects/subway_line4/tape.yaml -o out/subway_line4.mp4 --benchmark
+# 3) 16:9 黑底手绘规则怪谈《妈妈留的纸条》（含夜雨/八音盒/敲门混响）
+./target/release/chl render projects/noir_moms_note/tape.yaml -o out/noir_moms_note_audio.mp4 --benchmark
 
-# 4) 外部 MP4 视频导入与双路新闻画中画演示（依赖上面生成的 3 个演示 MP4，或替换为你自己的视频路径）
-./target/release/vstruc render projects/video_pip_demo/tape.yaml -o out/video_pip_demo.mp4 --benchmark
+# 4) 90 年代模拟恐怖录像带《地铁四号线》
+./target/release/chl render projects/subway_line4/tape.yaml -o out/subway_line4.mp4 --benchmark
 
 # 自动生成 4x3 联系表预览图用于视觉 QA
-./target/release/vstruc inspect out/huixian_tv_audio.mp4 -o out/preview.png --cols 4 --rows 3 --json
+./target/release/chl inspect out/huixian_tv_audio.mp4 -o out/preview.png --cols 4 --rows 3 --json
 ```
 
 ---
@@ -206,9 +221,9 @@ cargo install --path crates/vstruc-cli
 ### 按需自动验片
 
 ```bash
-vstruc qa out/film.mp4                        # 已有成片，中文摘要
-vstruc qa out/film.mp4 --json
-vstruc render tape.yaml -o out/film.mp4 --qa --json
+chl qa out/film.mp4                        # 已有成片，中文摘要
+chl qa out/film.mp4 --json
+chl render tape.yaml -o out/film.mp4 --qa --json
 ```
 
 需要 PATH 中的 FFprobe 和 FFmpeg（支持 `-fps_mode`）。不带 `--qa` 不增加检查，也不改变原渲染报告。带 `--qa` 在编码关闭后对照实际尺寸、帧率、帧数、时长及应有的混音轨，包括草稿和命令行覆盖值；不重新编译剧本或合成语音。独立检查没有剧本预期，不能判断是否漏镜头。检查只读，不修片、不删除失败成片，也不检查画面审美或文字溢出。
@@ -226,7 +241,7 @@ vstruc render tape.yaml -o out/film.mp4 --qa --json
 
 ### 自定义频道模板（Agent 零编译自建风格）
 ```bash
-vstruc template create campus_radio \
+chl template create campus_radio \
   --name "午夜校园广播台" \
   --aspect 4:3 \
   --retro-fx aged_vcd \
@@ -236,27 +251,27 @@ vstruc template create campus_radio \
   --disclaimer "晚间自习提示 · 请勿滞留教学楼" \
   --ticker "【校园通知】22:30 教学楼断电，若听到二楼广播声请立刻离开……"
 
-vstruc template list --json
-vstruc init ./my_tape --channel campus_radio
+chl template list --json
+chl init ./my_tape --channel campus_radio
 ```
 
 ### Programmatic Audio Generation System（纯代码音频生成 CLI）
 ```bash
 # 查看 25 种 SFX、11 种底噪、10 种乐器、9 种波形与 13 种 DSP
-vstruc audio presets
+chl audio presets
 
 # 生成单个程序化音效（叠加混响/VHS抖晃/广播滤波/空间声像）
-vstruc audio synth --preset door_knock --duration 1.4 -o knock.wav --reverb 0.45 --pan -0.65
-vstruc audio synth --preset news_stinger --duration 2.2 -o stinger.wav --wow-flutter 0.2 --broadcast
+chl audio synth --preset door_knock --duration 1.4 -o knock.wav --reverb 0.45 --pan -0.65
+chl audio synth --preset news_stinger --duration 2.2 -o stinger.wav --wow-flutter 0.2 --broadcast
 
 # 生成连续环境音 / 复古配乐底噪
-vstruc audio bed --kind retro_tv_muzak --duration 10.0 -o muzak.wav
+chl audio bed --kind retro_tv_muzak --duration 10.0 -o muzak.wav
 
 # 编译独立多轨程序化配乐脚本（YAML -> 48kHz 立体声 WAV）
-vstruc audio compose examples/horror_soundtrack.yaml -o out/composed_horror.wav --json
+chl audio compose examples/horror_soundtrack.yaml -o out/composed_horror.wav --json
 
 # 音频响度与削波质检
-vstruc audio inspect out/composed_horror.wav --json
+chl audio inspect out/composed_horror.wav --json
 ```
 
 ### 外部视频画中画排布示例（YAML 片段）
@@ -282,31 +297,31 @@ vstruc audio inspect out/composed_horror.wav --json
 
 ## Using with AI Agents（接入 AI Agent）
 
-本仓库内置了面向 AI Coding Agent 的完整技能规范文档 **[docs/SKILL.md](docs/SKILL.md)** 与视听导演规范 **[docs/NARRATION_GUIDE.md](docs/NARRATION_GUIDE.md)**（明确约束 Agent **遵循画面驱动、严禁旁白概括情节、善用留白与画内拟音**）。你只需将 `vstruc` 加入 `PATH` 并把这两份文档挂载给 Antigravity / Codex / Claude Code，Agent 即可按以下闭环全自动出片：
+本仓库内置了面向 AI Coding Agent 的完整技能规范文档 **[docs/SKILL.md](docs/SKILL.md)** 与视听导演规范 **[docs/NARRATION_GUIDE.md](docs/NARRATION_GUIDE.md)**（明确约束 Agent **遵循画面驱动、严禁旁白概括情节、善用留白与画内拟音**）。你只需将 `chl` 加入 `PATH` 并把这两份文档挂载给 Antigravity / Codex / Claude Code，Agent 即可按以下闭环全自动出片：
 
-1. `vstruc channels --json` / `vstruc preset list` 选定频道与预设，或用 `vstruc preset export/import` 跨项目迁移模块化预设包。
-2. `vstruc lib init ./projects/<name>` 创建同权项目素材库（图标/壁纸/纯音乐/模板与内置库同权覆盖），按需在剧本中选用 `desktop.icons` 与 `desktop.dock_apps`。
+1. `chl channels --json` / `chl preset list` 选定频道与预设，或用 `chl preset export/import` 跨项目迁移模块化预设包。
+2. `chl lib init ./projects/<name>` 创建同权项目素材库（图标/壁纸/纯音乐/模板与内置库同权覆盖），按需在剧本中选用 `desktop.icons` 与 `desktop.dock_apps`。
 3. 编写 `script.yaml` / `tape.yaml`（Screenlife 推荐使用 `macos_aqua` / `xp_bliss`、`claude` / `chat_gpt` / `gemini` 官方皮肤、自动查词表打字事件 `typing`、强类型 AI 工具事件 `ai_event` 与 `bgm:` 纯音乐曲库）。
-4. `vstruc validate script.yaml --json` 静态体检 → `vstruc render script.yaml --draft`（自动落盘 `out/<project>/drafts/`）→ `vstruc inspect`（自动落盘 `out/<project>/inspect/`）视觉自检 → `vstruc render script.yaml --qa --save-qa` 全高清交付至 `out/<project>/renders/`。
+4. `chl validate script.yaml --json` 静态体检 → `chl render script.yaml --draft`（自动落盘 `out/<project>/drafts/`）→ `chl inspect`（自动落盘 `out/<project>/inspect/`）视觉自检 → `chl render script.yaml --qa --save-qa` 全高清交付至 `out/<project>/renders/`。
 
-### V2.5 常用新命令速查
+### Chloroform 常用新命令速查
 ```bash
 # 分项目输出管理与整理
-vstruc render examples/v25_showcase.yaml --qa --json         # 省略 -o 自动落盘 out/v25_showcase/renders/
-vstruc inspect out/v25_showcase/renders/v25_showcase.mp4     # 省略 -o 自动落盘 out/v25_showcase/inspect/
-vstruc out list
-vstruc out organize --apply
+chl render examples/v25_showcase.yaml --qa --json         # 省略 -o 自动落盘 out/v25_showcase/renders/
+chl inspect out/v25_showcase/renders/v25_showcase.mp4     # 省略 -o 自动落盘 out/v25_showcase/inspect/
+chl out list
+chl out organize --apply
 
 # 模块化预设导入导出 & 同权项目素材库
-vstruc preset export county_tv -o out/county_tv.vspreset.tar.gz
-vstruc preset import out/county_tv.vspreset.tar.gz --project projects/my_film
-vstruc lib init projects/my_film
-vstruc lib list --project projects/my_film --json
+chl preset export county_tv -o out/county_tv.vspreset.tar.gz
+chl preset import out/county_tv.vspreset.tar.gz --project projects/my_film
+chl lib init projects/my_film
+chl lib list --project projects/my_film --json
 
 # 双轨纯音乐背景曲库（16 首内置多轨纯音乐 + 外部 mp3/wav 热插拔）
-vstruc audio bgm list
-vstruc audio bgm preview cold_case_piano --duration 12 --project v25_showcase
-vstruc audio bgm add my_piano.mp3 --name campus_theme --project projects/my_film
+chl audio bgm list
+chl audio bgm preview cold_case_piano --duration 12 --project v25_showcase
+chl audio bgm add my_piano.mp3 --name campus_theme --project projects/my_film
 ```
 
 ---
@@ -319,10 +334,10 @@ MIT License — 详见 [LICENSE](LICENSE)。
 ### 镜头验片与局部迭代
 
 ```sh
-vstruc render examples/film_qa.yaml -o film.mp4 --hwaccel cpu --qa --report-dir review-01 --screenshots --stable-seed --frame-cache --json
-vstruc render examples/film_qa.yaml -o shot.mp4 --clip warning --qa
-vstruc render examples/film_qa.yaml -o section.mp4 --range 0.5:1.25 --qa
-vstruc qa film.mp4 --report-dir media-01 --screenshots
+chl render examples/film_qa.yaml -o film.mp4 --hwaccel cpu --qa --report-dir review-01 --screenshots --stable-seed --frame-cache --json
+chl render examples/film_qa.yaml -o shot.mp4 --clip warning --qa
+chl render examples/film_qa.yaml -o section.mp4 --range 0.5:1.25 --qa
+chl qa film.mp4 --report-dir media-01 --screenshots
 ```
 
 `--report-dir` 隐含验片，必须是新目录。离线打开 index.html，随附 report.json；`--screenshots` 为前 12 个问题抓取证据帧及可用的相邻帧，文字问题按检测帧定位并附局部放大。可按严重度、镜头筛选并跳转到本地视频。截图可能含敏感内容，默认关闭。独立 qa 不推断脚本信息。导出或抓图失败为 incomplete。

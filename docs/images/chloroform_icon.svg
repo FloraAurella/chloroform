@@ -1,0 +1,225 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <title>Chloroform</title>
+  <defs>
+    <!-- Continuous macOS-grade squircle clip -->
+    <clipPath id="squircle-clip">
+      <rect x="18" y="18" width="476" height="476" rx="110" ry="110"/>
+    </clipPath>
+
+    <!-- Sculpted optical crystal droplet clip (optically centered for teardrop weight) -->
+    <clipPath id="drop-clip">
+      <path d="M256 80 C256 80, 378 218, 378 304 C378 372, 323.4 424, 256 424 C188.6 424, 134 372, 134 304 C134 218, 256 80, 256 80 Z"/>
+    </clipPath>
+
+    <!-- Deep nocturnal obsidian glass canvas -->
+    <linearGradient id="bg-grad" x1="80" y1="18" x2="432" y2="494" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14222C"/>
+      <stop offset="46%" stop-color="#0A131A"/>
+      <stop offset="100%" stop-color="#05090E"/>
+    </linearGradient>
+
+    <!-- Ambient teal-indigo optical glow behind vessel -->
+    <radialGradient id="ambient-glow" cx="256" cy="296" r="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3BD8CB" stop-opacity="0.34"/>
+      <stop offset="42%" stop-color="#1C6886" stop-opacity="0.16"/>
+      <stop offset="78%" stop-color="#22254E" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#05090E" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Studio overhead sheen across upper squircle -->
+    <linearGradient id="top-sheen" x1="256" y1="18" x2="256" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2FBF9" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#E2FBF9" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Precision outer glass bevel -->
+    <linearGradient id="rim-grad" x1="110" y1="18" x2="402" y2="494" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C6F7F2" stop-opacity="0.46"/>
+      <stop offset="30%" stop-color="#4A94A0" stop-opacity="0.20"/>
+      <stop offset="70%" stop-color="#1B3042" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#7EE4DA" stop-opacity="0.30"/>
+    </linearGradient>
+
+    <!-- Blown optical glass chamber body -->
+    <linearGradient id="glass-body" x1="168" y1="98" x2="354" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EEFFFD" stop-opacity="0.26"/>
+      <stop offset="32%" stop-color="#76DED5" stop-opacity="0.12"/>
+      <stop offset="70%" stop-color="#0D394A" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#071C27" stop-opacity="0.62"/>
+    </linearGradient>
+
+    <!-- High-refractive-index volatile liquid (chloroform crystal teal-jade) -->
+    <linearGradient id="liquid-main" x1="256" y1="250" x2="256" y2="426" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A6F8F0" stop-opacity="0.90"/>
+      <stop offset="20%" stop-color="#4CD2C6" stop-opacity="0.93"/>
+      <stop offset="58%" stop-color="#147585" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#0A2B3D" stop-opacity="0.99"/>
+    </linearGradient>
+
+    <!-- Rear fluid depth wave with subtle moonstone-indigo dispersion -->
+    <linearGradient id="liquid-back" x1="138" y1="260" x2="374" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8FA8FF" stop-opacity="0.52"/>
+      <stop offset="48%" stop-color="#35B2B3" stop-opacity="0.60"/>
+      <stop offset="100%" stop-color="#114C62" stop-opacity="0.76"/>
+    </linearGradient>
+
+    <!-- Chromatic dispersion rim along meniscus (optical n=1.446 prism hint) -->
+    <linearGradient id="meniscus-dispersion" x1="138" y1="286" x2="374" y2="286" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9E9BFF" stop-opacity="0.20"/>
+      <stop offset="24%" stop-color="#A5D8FF" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="76%" stop-color="#8DF5EA" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#8EA8FF" stop-opacity="0.22"/>
+    </linearGradient>
+
+    <!-- Concentrated caustic light pool at base of droplet -->
+    <radialGradient id="caustic-pool" cx="256" cy="400" r="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EEFFFE" stop-opacity="0.95"/>
+      <stop offset="28%" stop-color="#7AF3E8" stop-opacity="0.62"/>
+      <stop offset="65%" stop-color="#39A5C2" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0A2B3D" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Ethereal volatile vapor wisp rising in upper chamber -->
+    <linearGradient id="vapor-grad" x1="256" y1="120" x2="256" y2="284" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ECFFFE" stop-opacity="0"/>
+      <stop offset="38%" stop-color="#C8F7F4" stop-opacity="0.34"/>
+      <stop offset="76%" stop-color="#9CC8FF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#6DD8CE" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Internal tetrahedral crystal prism facets (subtle CHCl3 3-fold geometry) -->
+    <linearGradient id="facet-left" x1="186" y1="180" x2="256" y2="386" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="55%" stop-color="#B9F5F0" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#6CD6CE" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="facet-right" x1="326" y1="210" x2="256" y2="386" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9EB8FF" stop-opacity="0.14"/>
+      <stop offset="60%" stop-color="#22687A" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#061924" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="facet-base" x1="256" y1="312" x2="256" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DDFBF9" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#EEFFFE" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <!-- Crisp outer glass edge stroke -->
+    <linearGradient id="drop-stroke" x1="164" y1="86" x2="352" y2="422" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6FFFE" stop-opacity="0.92"/>
+      <stop offset="28%" stop-color="#8DF0E7" stop-opacity="0.62"/>
+      <stop offset="64%" stop-color="#2C8294" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#C4F7F4" stop-opacity="0.78"/>
+    </linearGradient>
+
+    <!-- Curved left studio lens specular -->
+    <linearGradient id="left-spec" x1="158" y1="146" x2="206" y2="356" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88"/>
+      <stop offset="46%" stop-color="#DDFBF8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#DDFBF8" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Precision instrument reticle ring -->
+    <linearGradient id="reticle-grad" x1="82" y1="82" x2="430" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B0F4EE" stop-opacity="0.30"/>
+      <stop offset="50%" stop-color="#76A9CE" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#A2EFE8" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <!-- Optical blur & depth filters -->
+    <filter id="soft-blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="15"/>
+    </filter>
+    <filter id="micro-blur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4.5"/>
+    </filter>
+    <filter id="drop-shadow" x="-25%" y="-20%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#02080D" flood-opacity="0.76"/>
+    </filter>
+  </defs>
+
+  <!-- Main Squircle Canvas -->
+  <g clip-path="url(#squircle-clip)">
+    <rect x="18" y="18" width="476" height="476" fill="url(#bg-grad)"/>
+    <rect x="18" y="18" width="476" height="226" fill="url(#top-sheen)"/>
+    <circle cx="256" cy="296" r="212" fill="url(#ambient-glow)"/>
+
+    <!-- Engraved optical reticle & 120-degree trigonal calibration ticks -->
+    <g>
+      <circle cx="256" cy="278" r="176" stroke="url(#reticle-grad)" stroke-width="1.25"/>
+      <circle cx="256" cy="278" r="150" stroke="#8CE4DC" stroke-opacity="0.11" stroke-width="1" stroke-dasharray="2.5 9"/>
+      <!-- 3 trigonal graduation marks (90, 210, 330 deg) -->
+      <line x1="256" y1="90" x2="256" y2="103" stroke="#B0F4EE" stroke-opacity="0.34" stroke-width="1.5" stroke-linecap="round"/>
+      <line x1="93.2" y1="372" x2="104.5" y2="365.5" stroke="#B0F4EE" stroke-opacity="0.32" stroke-width="1.5" stroke-linecap="round"/>
+      <line x1="418.8" y1="372" x2="407.5" y2="365.5" stroke="#B0F4EE" stroke-opacity="0.32" stroke-width="1.5" stroke-linecap="round"/>
+    </g>
+
+    <!-- Caustic light spill onto obsidian base beneath droplet -->
+    <ellipse cx="256" cy="428" rx="92" ry="18" fill="#4ADFD2" fill-opacity="0.30" filter="url(#soft-blur)"/>
+
+    <!-- Central Crystal Droplet / Volatile Vessel -->
+    <g filter="url(#drop-shadow)">
+      <!-- Translucent blown crystal body -->
+      <path d="M256 80 C256 80, 378 218, 378 304 C378 372, 323.4 424, 256 424 C188.6 424, 134 372, 134 304 C134 218, 256 80, 256 80 Z" fill="url(#glass-body)"/>
+
+      <!-- Clipped interior optics -->
+      <g clip-path="url(#drop-clip)">
+        <!-- Rising ethereal vapor veil inside upper chamber -->
+        <path d="M232 284 C208 242, 222 194, 248 152 C256 138, 260 124, 256 108 C276 142, 300 188, 286 244 C280 264, 290 278, 302 290 Z" fill="url(#vapor-grad)" filter="url(#micro-blur)"/>
+        <path d="M270 280 C292 246, 294 210, 268 172 C282 204, 266 238, 242 276 Z" fill="#E4FBFC" fill-opacity="0.20" filter="url(#micro-blur)"/>
+
+        <!-- Rear wave (cool indigo-teal refractive depth) -->
+        <path d="M124 278 C172 254, 224 304, 278 282 C322 264, 354 264, 388 282 L388 432 L124 432 Z" fill="url(#liquid-back)"/>
+
+        <!-- Primary dense crystal liquid -->
+        <path d="M124 288 C174 314, 230 266, 286 286 C328 300, 356 292, 388 274 L388 432 L124 432 Z" fill="url(#liquid-main)"/>
+
+        <!-- Sculpted internal tetrahedral crystal prism (3-fold optical symmetry) -->
+        <g>
+          <path d="M256 154 L182 324 L256 302 Z" fill="url(#facet-left)"/>
+          <path d="M256 154 L330 324 L256 302 Z" fill="url(#facet-right)"/>
+          <path d="M182 324 L330 324 L256 394 Z" fill="url(#facet-base)"/>
+          <!-- Crisp razor-thin internal facet edges -->
+          <path d="M256 154 L182 324 L256 394 L330 324 Z" stroke="#E4FFFD" stroke-opacity="0.26" stroke-width="1.15" stroke-linejoin="round"/>
+          <path d="M256 154 L256 302 M182 324 L256 302 L330 324 M256 302 L256 394" stroke="#E4FFFD" stroke-opacity="0.22" stroke-width="1" stroke-linecap="round"/>
+          <!-- Central optical heart glint at prism convergence -->
+          <circle cx="256" cy="302" r="3.4" fill="#FFFFFF" fill-opacity="0.92"/>
+          <circle cx="256" cy="302" r="10" fill="#A4F8F0" fill-opacity="0.34" filter="url(#micro-blur)"/>
+        </g>
+
+        <!-- Bottom optical caustic light focus -->
+        <ellipse cx="256" cy="400" rx="92" ry="46" fill="url(#caustic-pool)"/>
+        <path d="M198 396 C222 414, 290 414, 314 396 C290 405, 222 405, 198 396 Z" fill="#F6FFFE" fill-opacity="0.70" filter="url(#micro-blur)"/>
+
+        <!-- Luminous concave meniscus wave with chromatic dispersion -->
+        <path d="M132 288 C178 312, 232 267, 286 286 C326 300, 354 292, 380 276" stroke="url(#meniscus-dispersion)" stroke-width="3.6" stroke-linecap="round"/>
+        <path d="M134 292 C180 315, 232 272, 286 290 C326 304, 354 296, 378 281" stroke="#083542" stroke-opacity="0.38" stroke-width="2.2"/>
+
+        <!-- Three tiny organic micro-bubbles suspended near liquid surface -->
+        <circle cx="210" cy="336" r="2.8" fill="#E8FFFE" fill-opacity="0.72"/>
+        <circle cx="304" cy="348" r="2.2" fill="#D8F2FF" fill-opacity="0.64"/>
+        <circle cx="272" cy="364" r="1.7" fill="#E8FFFE" fill-opacity="0.58"/>
+
+        <!-- Thick crystal glass interior wall rim shadow -->
+        <path d="M256 84 C256 84, 374 219, 374 304 C374 369.5, 321.2 420, 256 420 C190.8 420, 138 369.5, 138 304 C138 219, 256 84, 256 84 Z" stroke="#04151E" stroke-opacity="0.46" stroke-width="7.5"/>
+      </g>
+
+      <!-- Left curved studio specular reflection on blown glass wall -->
+      <path d="M241 112 C210 154, 166 226, 160 288 C156 322, 166 350, 184 372" stroke="url(#left-spec)" stroke-width="7" stroke-linecap="round"/>
+      <path d="M244 109 C216 147, 179 212, 171 268" stroke="#FFFFFF" stroke-opacity="0.62" stroke-width="2.4" stroke-linecap="round"/>
+
+      <!-- Right secondary rim bounce light -->
+      <path d="M342 246 C358 278, 361 314, 348 349 C339 372, 321 390, 300 400" stroke="#BCEFF0" stroke-opacity="0.44" stroke-width="3.2" stroke-linecap="round"/>
+
+      <!-- Outer crisp optical glass contour -->
+      <path d="M256 80 C256 80, 378 218, 378 304 C378 372, 323.4 424, 256 424 C188.6 424, 134 372, 134 304 C134 218, 256 80, 256 80 Z" stroke="url(#drop-stroke)" stroke-width="2.5"/>
+
+      <!-- Subtle optical apex specular bead (natural crystal reflection, no cliché star) -->
+      <circle cx="256" cy="96" r="3.2" fill="#FFFFFF" fill-opacity="0.72" filter="url(#micro-blur)"/>
+      <circle cx="256" cy="94" r="1.6" fill="#FFFFFF" fill-opacity="0.92"/>
+    </g>
+  </g>
+
+  <!-- Crisp outer glass squircle bevel -->
+  <rect x="18.75" y="18.75" width="474.5" height="474.5" rx="109.25" ry="109.25" stroke="url(#rim-grad)" stroke-width="1.5"/>
+</svg>

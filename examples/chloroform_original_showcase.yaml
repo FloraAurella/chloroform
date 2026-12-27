@@ -1,0 +1,69 @@
+pack: screenlife
+meta:
+  title: "星港气象站 · 2008 异常回波（Chloroform 原创展示）"
+  year: "2008"
+  clock_start: "02:14"
+  seed: 20081103
+
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+
+bgm:
+  track: "cold_case_piano"
+  gain: 0.20
+  fade_in_sec: 0.6
+  fade_out_sec: 1.0
+  duck_under_speech: true
+
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  ai_skin: gemini
+  ai_renderer: web
+  ai_chrome: frameless
+  ai_name: "Gemini"
+  ai_model: "氪 高"
+  user_name: "沈青"
+  ai_sidebar_expanded: false
+  monitor_look: false
+
+steps:
+  - action: open_window
+    window: ai
+    rect: { x: 0.285, y: 0.04, w: 0.43, h: 0.86 }
+    greeting: "有什么可以帮你的？"
+    clock: "02:14"
+    duration: 1.2
+
+  - action: typing
+    target: ai
+    text: "帮我分析星港七号灯塔昨晚的雷达回波记录，并核对气压骤降时间"
+    clock: "02:14"
+    camera: { target: "ai", focus: "input", zoom: 1.48, pan_sec: 0.40 }
+
+  - action: ai_event
+    event: tool_call
+    processing_status: "正在深入思考..."
+    think_sec: 2.8
+    thoughts:
+      - "正在比对星港气象站 2008-11-03 凌晨雷达扇区与潮汐表"
+      - "正在检索七号旧灯塔海域历史气象异常归档"
+    tool:
+      kind: web_search
+      query: "2008 星港气象站 七号灯塔 雷达回波 984hPa"
+      sources: ["星港海事气象归档", "东岸潮汐观测表 2008", "七号灯塔停用公报"]
+    summary: "已检索 3 份海域档案"
+    reply_text: |
+      ### 异常回波核验结果
+      - **雷达回波出现**：02:14:07（七号防波堤正东 1.4 海里）
+      - **同步气压骤降**：1012.6 hPa → **984.2 hPa**（持续 37 秒后恢复）
+      - **结论**：七号灯塔已于 2004 年撤编，该回波无对应船只 AIS 应答信号。
+    clock: "02:15"
+    camera: { target: "ai", focus: "center", zoom: 1.08, pan_sec: 0.40 }
+    duration: 3.0
+
+  - action: camera_move
+    camera: { target: "desktop", zoom: 1.0, pan_sec: 0.55 }
+    duration: 1.2
