@@ -1,8 +1,19 @@
+pub mod assets;
 pub mod ir;
+pub mod preset;
 pub mod resolver;
 pub mod validator;
 
+pub use assets::{
+    init_project_asset_library, normalize_asset_id, AssetKind, AssetLibraryManifest,
+    AssetLibraryResolver, AssetManifestEntry, AssetScope, ResolvedAsset,
+};
 pub use ir::*;
+pub use preset::{
+    discover_installed_presets, export_preset_bundle, import_preset_bundle, validate_preset_id,
+    AssetToBundle, BundledAssetRef, ExportPresetResult, ImportPresetResult, InstalledPresetInfo,
+    PresetInstallScope, PresetKind, PresetPackageManifest, PRESET_SCHEMA_VERSION,
+};
 pub use resolver::{
     audit_audio_timeline, resolve_timeline, AudioOverlapIssue, AudioTimelineAudit,
     ResolvedAudioEvent, ResolvedClip, ResolvedTimeline,

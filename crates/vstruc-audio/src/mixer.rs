@@ -1,3 +1,4 @@
+use crate::bgm_library::{loop_pcm_with_crossfade, synth_builtin_bgm};
 use crate::dsp::{apply_audio_fx_chain, soft_limit_master};
 use crate::music::synth_music_score;
 use crate::synth::{synth_bed, synth_preset, synth_tone};
@@ -25,7 +26,7 @@ pub struct AudioInspectReport {
 fn default_duck_under_speech(source: &AudioSource) -> bool {
     match source {
         AudioSource::Tts { .. } => false,
-        AudioSource::Music(_) | AudioSource::Tone(_) => true,
+        AudioSource::Music(_) | AudioSource::Tone(_) | AudioSource::Bgm { .. } => true,
         AudioSource::File { .. } => true,
         AudioSource::Synth { preset, .. } => matches!(
             preset,
@@ -176,7 +177,23 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
                 }
                 synth_music_score(&sc, sr, seed)
             }
-            AudioSource::File { path, .. } => read_wav_stereo_f32(path)?,
+            AudioSource::File { path, .. } => {
+                let pcm = read_wav_stereo_f32(path)?;
+                if tr.loop_to_timeline {
+                    let remain = ((resolved.total_duration_sec - tr.start_sec).max(0.5)
+                        * sr as f32)
+                        .ceil() as usize;
+                    loop_pcm_with_crossfade(pcm, remain, sr)
+                } else {
+                    pcm
+                }
+            }
+            AudioSource::Bgm { name, loop_to_sec } => {
+                let dur = loop_to_sec
+                    .unwrap_or_else(|| (resolved.total_duration_sec - tr.start_sec).max(0.5));
+                synth_builtin_bgm(name, dur, sr, seed)
+                    .with_context(|| format!("Unknown built-in BGM preset '{name}'"))?
+            }
             AudioSource::Tts { .. } => continue,
         };
         let pcm = apply_audio_fx_chain(raw_pcm, sr, &tr.fx);
@@ -210,6 +227,10 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
             } => synth_preset(*preset, *duration_sec, sr, seed),
             AudioSource::Tone(spec) => synth_tone(spec, sr, seed),
             AudioSource::Music(score) => synth_music_score(score, sr, seed),
+            AudioSource::Bgm { name, loop_to_sec } => {
+                synth_builtin_bgm(name, loop_to_sec.unwrap_or(8.0), sr, seed)
+                    .with_context(|| format!("Unknown built-in BGM preset '{name}'"))?
+            }
             AudioSource::Tts { .. } | AudioSource::File { .. } => {
                 if let Some(wav_path) = &rev.resolved_wav {
                     read_wav_stereo_f32(wav_path)?
@@ -312,6 +333,11 @@ pub fn mix_audio_score(
             } => synth_preset(*preset, *duration_sec, sr, seed),
             AudioSource::Tone(spec) => synth_tone(spec, sr, seed),
             AudioSource::Music(score) => synth_music_score(score, sr, seed),
+            AudioSource::Bgm { name, loop_to_sec } => {
+                let dur = loop_to_sec.or(doc.duration_sec).unwrap_or(12.0);
+                synth_builtin_bgm(name, dur, sr, seed)
+                    .with_context(|| format!("Unknown built-in BGM preset '{name}'"))?
+            }
             AudioSource::File { path, .. } => {
                 let p = if path.is_absolute() {
                     path.clone()
@@ -683,6 +709,7 @@ fn relative_track_resamples_and_reports_missing_file() {
         gain: 1.,
         duck_under_speech: false,
         mute_on_dead_air: false,
+        loop_to_timeline: false,
         fx: Default::default(),
         source: AudioSource::File {
             path: "tone.wav".into(),

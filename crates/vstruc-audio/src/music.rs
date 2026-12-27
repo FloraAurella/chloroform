@@ -495,6 +495,99 @@ fn render_instrument_note(
                 out[dst * 2 + 1] += s * gain * pan_r;
             }
         }
+        MusicInstrument::WarmPiano => {
+            // Expressive felt acoustic piano: warm harmonics, smooth sustain, zero eerie detuning
+            let release = 0.85;
+            let n_frames = ((dur_sec + release) * sr) as usize;
+            let mut lp = Biquad::lowpass(sr, (freq * 5.2).clamp(900.0, 4600.0), 0.707);
+            for i in 0..n_frames {
+                let dst = start_frame + i;
+                if dst >= total_buf_frames {
+                    break;
+                }
+                let t = i as f32 / sr;
+                let atk = (t / 0.009).min(1.0);
+                let rel = if t > dur_sec {
+                    (-(t - dur_sec) * 4.2).exp()
+                } else {
+                    1.0
+                };
+                let decay = (-t * 1.15).exp() * 0.65 + (-t * 0.28).exp() * 0.35;
+                let f1 = (TAU * freq * t).sin();
+                let f2 = (TAU * freq * 2.0 * t).sin() * 0.34 * (-t * 2.2).exp();
+                let f3 = (TAU * freq * 3.0 * t).sin() * 0.14 * (-t * 4.0).exp();
+                let f4 = (TAU * freq * 4.0 * t).sin() * 0.06 * (-t * 6.5).exp();
+                let felt = (-t * 48.0).exp() * rng.next_bipolar() * 0.04;
+                let raw = (f1 * 0.62 + f2 + f3 + f4 + felt) * atk * decay * rel;
+                let s = lp.process(raw) * gain * 0.50;
+                out[dst * 2] += s * pan_l;
+                out[dst * 2 + 1] += s * pan_r;
+            }
+        }
+        MusicInstrument::SoftStrings => {
+            // Lush stereo bowed string ensemble with gentle vibrato and slow bloom
+            let release = 1.25;
+            let n_frames = ((dur_sec + release) * sr) as usize;
+            let mut lp_l = Biquad::lowpass(sr, (freq * 3.8).clamp(650.0, 2900.0), 0.707);
+            let mut lp_r = Biquad::lowpass(sr, (freq * 3.8).clamp(650.0, 2900.0), 0.707);
+            for i in 0..n_frames {
+                let dst = start_frame + i;
+                if dst >= total_buf_frames {
+                    break;
+                }
+                let t = i as f32 / sr;
+                let atk = (t / 0.32).min(1.0).powf(1.4);
+                let rel = if t > dur_sec {
+                    (-(t - dur_sec) * 2.4).exp()
+                } else {
+                    1.0
+                };
+                let vib = 1.0 + 0.0032 * (TAU * 4.8 * t).sin() * (t / 0.4).min(1.0);
+                let saw = |f: f32| (t * f).fract() * 2.0 - 1.0;
+                let raw_l = (saw(freq * 0.997 * vib) * 0.45
+                    + saw(freq * 1.002 * vib) * 0.35
+                    + (TAU * freq * 0.5 * t).sin() * 0.25)
+                    * atk
+                    * rel;
+                let raw_r = (saw(freq * 1.003 * vib) * 0.45
+                    + saw(freq * 0.998 * vib) * 0.35
+                    + (TAU * freq * 0.5 * t).sin() * 0.25)
+                    * atk
+                    * rel;
+                out[dst * 2] += lp_l.process(raw_l) * gain * 0.30 * pan_l;
+                out[dst * 2 + 1] += lp_r.process(raw_r) * gain * 0.30 * pan_r;
+            }
+        }
+        MusicInstrument::NylonGuitar => {
+            // Warm Karplus-Strong nylon acoustic guitar with body lowpass warmth
+            let note_sec = (dur_sec + 1.15).min(3.2);
+            let n_frames = (note_sec * sr) as usize;
+            let delay_len = ((sr / freq.clamp(65.0, 1800.0)).round() as usize).max(8);
+            let mut ring = vec![0.0f32; delay_len];
+            let mut prev = 0.0f32;
+            for item in &mut ring {
+                let n = rng.next_bipolar();
+                prev = prev * 0.68 + n * 0.32;
+                *item = prev;
+            }
+            let mut idx = 0usize;
+            let mut body_lp = Biquad::lowpass(sr, (freq * 4.5).clamp(750.0, 3200.0), 0.707);
+            for i in 0..n_frames {
+                let dst = start_frame + i;
+                if dst >= total_buf_frames {
+                    break;
+                }
+                let next_idx = (idx + 1) % delay_len;
+                let val = ring[idx];
+                ring[idx] = 0.5 * (val + ring[next_idx]) * 0.9955;
+                idx = next_idx;
+                let t = i as f32 / sr;
+                let env = (t / 0.004).min(1.0) * (-t * 1.15).exp();
+                let s = body_lp.process(val) * env * gain * 0.68;
+                out[dst * 2] += s * pan_l;
+                out[dst * 2 + 1] += s * pan_r;
+            }
+        }
     }
 }
 
@@ -518,6 +611,9 @@ mod tests {
             MusicInstrument::Bell,
             MusicInstrument::GuzhengPluck,
             MusicInstrument::LofiDrum,
+            MusicInstrument::WarmPiano,
+            MusicInstrument::SoftStrings,
+            MusicInstrument::NylonGuitar,
         ] {
             let score = MusicScoreSpec {
                 bpm: 120.0,

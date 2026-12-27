@@ -2770,14 +2770,17 @@ fn draw_cursor_into_rgba(
             }
         }
         CursorStyle::IBeam => {
+            // Standard OS I-Beam hotspot is at the vertical center (ox, oy) so clicking
+            // inside an input field centers the I-Beam and click ripple squarely on the text line.
             let mut pb = PathBuilder::new();
-            let half = s * 0.18;
-            pb.move_to(ox - half, oy);
-            pb.line_to(ox + half, oy);
-            pb.move_to(ox, oy);
-            pb.line_to(ox, oy + s * 0.85);
-            pb.move_to(ox - half, oy + s * 0.85);
-            pb.line_to(ox + half, oy + s * 0.85);
+            let half_w = s * 0.18;
+            let half_h = s * 0.42;
+            pb.move_to(ox - half_w, oy - half_h);
+            pb.line_to(ox + half_w, oy - half_h);
+            pb.move_to(ox, oy - half_h);
+            pb.line_to(ox, oy + half_h);
+            pb.move_to(ox - half_w, oy + half_h);
+            pb.line_to(ox + half_w, oy + half_h);
             if let Some(path) = pb.finish() {
                 // High-contrast dual-stroke I-Beam (visible on both dark Gemini & bright XP surfaces)
                 let mut halo = Paint::default();

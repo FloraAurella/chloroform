@@ -643,12 +643,12 @@ pub fn synth_preset(
             }
         }
         SynthPreset::KeyboardTyping => {
-            // Realistic variable-cadence 2008 mechanical/membrane keyboard typing stream
+            // Crisp, realistic desktop keyboard typing stream (high-definition tactile clack + air snap)
             let mut key_times: Vec<(f32, f32, bool)> = Vec::new();
             let mut cursor = 0.02f32;
             while cursor < dur - 0.03 {
                 let is_space = rng.next_unit() < 0.16;
-                let pitch = 0.86 + rng.next_unit() * 0.30;
+                let pitch = 0.88 + rng.next_unit() * 0.26;
                 key_times.push((cursor, pitch, is_space));
                 let pause = if rng.next_unit() < 0.14 {
                     0.16 + rng.next_unit() * 0.11
@@ -658,127 +658,203 @@ pub fn synth_preset(
                 cursor += pause;
             }
             if key_times.is_empty() {
-                // A one-shot tap starts at its scheduled frame, not after the
-                // lead-in used by the legacy typing stream.
                 let onset = if dur <= 0.03 { 0.0 } else { 0.01 };
                 key_times.push((onset, 1.0, false));
             }
-            let mut bp = Biquad::bandpass(sr, 3200.0, 1.8);
             for &(kt, pitch, is_space) in &key_times {
                 let start = (kt * sr) as usize;
-                let len = (0.045 * sr) as usize;
+                let len = (0.054 * sr) as usize;
                 let pan = -0.18 + rng.next_unit() * 0.36;
-                let gl = (1.0 - pan).clamp(0.5, 1.0);
-                let gr = (1.0 + pan).clamp(0.5, 1.0);
+                let gl = (1.0 - pan).clamp(0.55, 1.0);
+                let gr = (1.0 + pan).clamp(0.55, 1.0);
                 let amp = if is_space {
-                    0.88
+                    0.96
                 } else {
-                    0.56 + rng.next_unit() * 0.24
+                    0.76 + rng.next_unit() * 0.22
                 };
-                let body_hz = if is_space { 145.0 } else { 220.0 * pitch };
+                let mut hp_snap = Biquad::highpass(sr, if is_space { 3000.0 } else { 3600.0 }, 0.8);
+                let mut bp_clack = Biquad::bandpass(
+                    sr,
+                    if is_space { 1950.0 } else { 2450.0 * pitch },
+                    2.1,
+                );
+                let mut bp_tick = Biquad::bandpass(
+                    sr,
+                    if is_space { 4600.0 } else { 5200.0 * pitch.sqrt() },
+                    1.8,
+                );
+                let body_hz = if is_space { 235.0 } else { 335.0 * pitch };
+                let up_at = if is_space { 0.024 } else { 0.020 };
                 for k in 0..len {
                     let idx = start + k;
                     if idx >= frames {
                         break;
                     }
                     let lt = k as f32 / sr;
-                    let click = (-lt * 460.0).exp() * bp.process(rng.next_bipolar()) * 1.45;
-                    let thock = (-lt * 135.0).exp() * (TAU * body_hz * lt).sin() * 0.55;
-                    let up = if lt > 0.018 {
-                        let ut = lt - 0.018;
-                        (-ut * 380.0).exp() * rng.next_bipolar() * 0.22
+                    let n = rng.next_bipolar();
+                    let atk = 1.0 - (-lt * 9500.0).exp();
+                    let snap = (-lt * 520.0).exp() * hp_snap.process(n) * 1.15;
+                    let clack = (-lt * 290.0).exp() * bp_clack.process(n) * 2.15;
+                    let tick = (-lt * 430.0).exp() * bp_tick.process(n) * 1.85;
+                    let ping = (-lt * 360.0).exp() * (TAU * 1920.0 * pitch * lt).sin() * 0.16;
+                    let body = (-lt * 215.0).exp()
+                        * (TAU * (body_hz + 190.0 * (-lt * 280.0).exp()) * lt).sin()
+                        * if is_space { 0.32 } else { 0.22 };
+                    let up = if lt > up_at {
+                        let ut = lt - up_at;
+                        (-ut * 540.0).exp() * (hp_snap.process(rng.next_bipolar()) * 0.42)
                     } else {
                         0.0
                     };
-                    let s = ((click + thock + up) * amp).clamp(-0.95, 0.95);
+                    let s = ((snap + clack + tick + ping + body + up) * atk * amp)
+                        .tanh()
+                        * 0.94;
                     out[idx * 2] = (out[idx * 2] + s * gl).clamp(-0.98, 0.98);
                     out[idx * 2 + 1] = (out[idx * 2 + 1] + s * gr).clamp(-0.98, 0.98);
                 }
             }
         }
         SynthPreset::KeyboardKeyTap => {
-            // Crisp single 2008 membrane/mechanical keystroke starting immediately at t=0
-            let pitch = 0.88 + rng.next_unit() * 0.26;
-            let pan = -0.22 + rng.next_unit() * 0.44;
-            let gl = (1.0 - pan).clamp(0.55, 1.0);
-            let gr = (1.0 + pan).clamp(0.55, 1.0);
-            let amp = 0.68 + rng.next_unit() * 0.20;
-            let body_hz = 235.0 * pitch;
-            let mut bp = Biquad::bandpass(sr, 3300.0 * pitch.sqrt(), 1.9);
+            // Crisp single tactile desktop keystroke starting immediately at t=0:
+            // bright fingertip/stem snap (4-10kHz) + ABS keycap clack (2.4kHz) + tight short body + clean upstroke
+            let pitch = 0.88 + rng.next_unit() * 0.25;
+            let pan = -0.20 + rng.next_unit() * 0.40;
+            let gl = (1.0 - pan).clamp(0.58, 1.0);
+            let gr = (1.0 + pan).clamp(0.58, 1.0);
+            let amp = 0.84 + rng.next_unit() * 0.18;
+            let body_hz = 340.0 * pitch;
+            let mut hp_snap = Biquad::highpass(sr, 3600.0, 0.8);
+            let mut bp_clack = Biquad::bandpass(sr, 2450.0 * pitch, 2.1);
+            let mut bp_tick = Biquad::bandpass(sr, 5300.0 * pitch.sqrt(), 1.75);
+            let mut hp_up = Biquad::highpass(sr, 4200.0, 0.85);
+            let up_at = 0.019 + rng.next_unit() * 0.005;
             let len = ((0.062 * sr) as usize).min(frames);
             for k in 0..len {
                 let lt = k as f32 / sr;
-                let click = (-lt * 490.0).exp() * bp.process(rng.next_bipolar()) * 1.55;
-                let thock = (-lt * 145.0).exp() * (TAU * body_hz * lt).sin() * 0.54;
-                let up = if lt > 0.022 {
-                    let ut = lt - 0.022;
-                    (-ut * 360.0).exp() * rng.next_bipolar() * 0.24
+                let n = rng.next_bipolar();
+                let atk = 1.0 - (-lt * 9500.0).exp();
+                let snap = (-lt * 520.0).exp() * hp_snap.process(n) * 1.25;
+                let clack = (-lt * 290.0).exp() * bp_clack.process(n) * 2.25;
+                let tick = (-lt * 430.0).exp() * bp_tick.process(n) * 1.95;
+                let cap_ping = (-lt * 360.0).exp()
+                    * ((TAU * 2050.0 * pitch * lt).sin() * 0.16
+                        + (TAU * 4350.0 * pitch.sqrt() * lt).sin() * 0.10);
+                // Short, tight damped plate knock (no muddy low-frequency bloom)
+                let body = (-lt * 220.0).exp()
+                    * (TAU * (body_hz + 210.0 * (-lt * 280.0).exp()) * lt).sin()
+                    * 0.23;
+                let up = if lt > up_at {
+                    let ut = lt - up_at;
+                    let un = rng.next_bipolar();
+                    (-ut * 560.0).exp()
+                        * (hp_up.process(un) * 0.50
+                            + (TAU * 4800.0 * pitch.sqrt() * ut).sin() * 0.08)
                 } else {
                     0.0
                 };
-                let s = ((click + thock + up) * amp).clamp(-0.95, 0.95);
+                let s = ((snap + clack + tick + cap_ping + body + up) * atk * amp).tanh() * 0.94;
                 out[k * 2] = (s * gl).clamp(-0.96, 0.96);
                 out[k * 2 + 1] = (s * gr).clamp(-0.96, 0.96);
             }
         }
         SynthPreset::KeyboardSpace => {
-            // Wider, deeper 2008 spacebar thock (IME candidate commit)
-            let mut bp = Biquad::bandpass(sr, 2150.0, 1.5);
-            let len = ((0.072 * sr) as usize).min(frames);
+            // Crisp wide spacebar commit: stabilizer wire rattle/snap + resonant ABS bar clack + tight punchy body
+            let mut hp_snap = Biquad::highpass(sr, 2900.0, 0.8);
+            let mut bp_bar = Biquad::bandpass(sr, 1950.0, 1.9);
+            let mut bp_stab = Biquad::bandpass(sr, 4700.0, 1.8);
+            let mut hp_up = Biquad::highpass(sr, 3600.0, 0.85);
+            let len = ((0.065 * sr) as usize).min(frames);
             for k in 0..len {
                 let lt = k as f32 / sr;
-                let click = (-lt * 380.0).exp() * bp.process(rng.next_bipolar()) * 1.35;
-                let thock = (-lt * 108.0).exp()
-                    * ((TAU * 138.0 * lt).sin() * 0.70 + (TAU * 276.0 * lt).sin() * 0.22);
-                let up = if lt > 0.028 {
-                    let ut = lt - 0.028;
-                    (-ut * 310.0).exp() * rng.next_bipolar() * 0.26
+                let n = rng.next_bipolar();
+                let atk = 1.0 - (-lt * 9000.0).exp();
+                let snap = (-lt * 460.0).exp() * hp_snap.process(n) * 1.18;
+                let bar = (-lt * 255.0).exp() * bp_bar.process(n) * 2.25;
+                // Subtle second stabilizer contact 2.2ms after primary impact
+                let stab_env = (-lt * 420.0).exp()
+                    + if lt > 0.0022 {
+                        (-(lt - 0.0022) * 440.0).exp() * 0.55
+                    } else {
+                        0.0
+                    };
+                let stab = stab_env * bp_stab.process(n) * 1.65;
+                let body = (-lt * 175.0).exp()
+                    * ((TAU * (235.0 + 130.0 * (-lt * 240.0).exp()) * lt).sin() * 0.30
+                        + (TAU * 540.0 * lt).sin() * 0.14);
+                let up = if lt > 0.025 {
+                    let ut = lt - 0.025;
+                    (-ut * 460.0).exp() * hp_up.process(rng.next_bipolar()) * 0.48
                 } else {
                     0.0
                 };
-                let s = ((click + thock + up) * 0.86).clamp(-0.95, 0.95);
-                out[k * 2] = s * 0.96;
-                out[k * 2 + 1] = s * 0.96;
+                let s = ((snap + bar + stab + body + up) * atk * 0.96).tanh() * 0.95;
+                out[k * 2] = s * 0.97;
+                out[k * 2 + 1] = s * 0.97;
             }
         }
         SynthPreset::KeyboardEnter => {
-            // Distinct crisp Enter keystroke (message send) with resonant double-tap rebound
-            let mut bp = Biquad::bandpass(sr, 2750.0, 1.7);
-            let len = ((0.085 * sr) as usize).min(frames);
+            // Decisive crisp mechanical Enter keystroke (message send): bright stem clack + firm plate + crisp rebound
+            let mut hp_snap = Biquad::highpass(sr, 3300.0, 0.8);
+            let mut bp_clack = Biquad::bandpass(sr, 2600.0, 2.0);
+            let mut bp_hi = Biquad::bandpass(sr, 5600.0, 1.8);
+            let mut hp_up = Biquad::highpass(sr, 3900.0, 0.85);
+            let len = ((0.065 * sr) as usize).min(frames);
             for k in 0..len {
                 let lt = k as f32 / sr;
-                let hit = (-lt * 420.0).exp() * bp.process(rng.next_bipolar()) * 1.60;
-                let body = (-lt * 120.0).exp()
-                    * ((TAU * 168.0 * lt).sin() * 0.68 + (TAU * 340.0 * lt).sin() * 0.26);
-                let rebound = if lt > 0.032 {
-                    let ut = lt - 0.032;
-                    (-ut * 340.0).exp()
-                        * (rng.next_bipolar() * 0.34 + (TAU * 310.0 * ut).sin() * 0.16)
+                let n = rng.next_bipolar();
+                let atk = 1.0 - (-lt * 9500.0).exp();
+                let snap = (-lt * 480.0).exp() * hp_snap.process(n) * 1.32;
+                let clack = (-lt * 270.0).exp() * bp_clack.process(n) * 2.35;
+                let hi = (-lt * 430.0).exp() * bp_hi.process(n) * 2.05;
+                let body = (-lt * 185.0).exp()
+                    * ((TAU * (290.0 + 170.0 * (-lt * 260.0).exp()) * lt).sin() * 0.30
+                        + (TAU * 660.0 * lt).sin() * 0.15);
+                let rebound = if lt > 0.027 {
+                    let ut = lt - 0.027;
+                    (-ut * 480.0).exp()
+                        * (hp_up.process(rng.next_bipolar()) * 0.56
+                            + (TAU * 3700.0 * ut).sin() * 0.11)
                 } else {
                     0.0
                 };
-                let s = ((hit + body + rebound) * 0.90).clamp(-0.95, 0.95);
-                out[k * 2] = s * 0.92;
+                let s = ((snap + clack + hi + body + rebound) * atk * 1.02).tanh() * 0.96;
+                out[k * 2] = s * 0.93;
                 out[k * 2 + 1] = s;
             }
         }
         SynthPreset::KeyboardBackspace => {
-            // Rapid crisp repeated backspace key taps (hesitation / erase beat)
-            let mut bp = Biquad::bandpass(sr, 2600.0, 2.0);
+            // Crisp wide Backspace key tap(s) — hollow bright clack with fast clean transient
             let mut cursor = if dur <= 0.075 { 0.0 } else { 0.015 };
             let mut idx_k = 0usize;
             while cursor < dur - 0.02 || idx_k == 0 {
                 let start = (cursor * sr) as usize;
-                let len = (0.036 * sr) as usize;
+                let len = (if dur <= 0.075 { 0.060 } else { 0.040 } * sr) as usize;
+                let pitch = 0.94 + rng.next_unit() * 0.14;
+                let mut hp_snap = Biquad::highpass(sr, 3200.0, 0.8);
+                let mut bp_clack = Biquad::bandpass(sr, 2150.0 * pitch, 2.0);
+                let mut bp_hi = Biquad::bandpass(sr, 4900.0 * pitch, 1.8);
+                let mut hp_up = Biquad::highpass(sr, 3900.0, 0.85);
                 for k in 0..len {
                     let idx = start + k;
                     if idx >= frames {
                         break;
                     }
                     let lt = k as f32 / sr;
-                    let click = (-lt * 420.0).exp() * bp.process(rng.next_bipolar()) * 1.35;
-                    let body = (-lt * 150.0).exp() * (TAU * 175.0 * lt).sin() * 0.48;
-                    let s = ((click + body) * 0.68).clamp(-0.95, 0.95);
+                    let n = rng.next_bipolar();
+                    let atk = 1.0 - (-lt * 9500.0).exp();
+                    let snap = (-lt * 500.0).exp() * hp_snap.process(n) * 1.18;
+                    let clack = (-lt * 290.0).exp() * bp_clack.process(n) * 2.15;
+                    let hi = (-lt * 430.0).exp() * bp_hi.process(n) * 1.80;
+                    let body = (-lt * 210.0).exp()
+                        * (TAU * (305.0 * pitch + 160.0 * (-lt * 270.0).exp()) * lt).sin()
+                        * 0.24;
+                    let up = if dur <= 0.075 && lt > 0.021 {
+                        let ut = lt - 0.021;
+                        (-ut * 520.0).exp() * hp_up.process(rng.next_bipolar()) * 0.44
+                    } else {
+                        0.0
+                    };
+                    let s = ((snap + clack + hi + body + up) * atk * 0.92).tanh() * 0.94;
                     out[idx * 2] = (out[idx * 2] + s * 0.92).clamp(-0.98, 0.98);
                     out[idx * 2 + 1] = (out[idx * 2 + 1] + s).clamp(-0.98, 0.98);
                 }
@@ -787,20 +863,42 @@ pub fn synth_preset(
             }
         }
         SynthPreset::MouseClick => {
-            // Crisp tactile optical mouse microswitch press + subtle release click
-            let mut hp = Biquad::highpass(sr, 1800.0, 1.1);
+            // Ultra-crisp desktop optical mouse Omron microswitch press + clean higher-pitched release click
+            let mut hp_down = Biquad::highpass(sr, 2800.0, 0.85);
+            let mut bp_switch = Biquad::bandpass(sr, 4150.0, 2.3);
+            let mut bp_spark = Biquad::bandpass(sr, 7500.0, 1.9);
+            let mut hp_up = Biquad::highpass(sr, 3600.0, 0.85);
+            let mut bp_up = Biquad::bandpass(sr, 5200.0, 2.2);
+            let rel_at = 0.048f32;
             for i in 0..frames {
                 let t = i as f32 / sr;
-                let n = hp.process(rng.next_bipolar());
-                let down = (-t * 620.0).exp() * (n * 1.3 + (TAU * 2850.0 * t).sin() * 0.45);
-                let up = if t > 0.042 {
-                    let ut = t - 0.042;
-                    (-ut * 580.0).exp() * (n * 0.72 + (TAU * 3400.0 * ut).sin() * 0.28)
+                let n = rng.next_bipolar();
+                let atk = 1.0 - (-t * 14000.0).exp();
+                // Microswitch leaf-spring press click (razor-sharp 3.5-8kHz transient + subtle 1.2kHz plastic shell)
+                let down_noise = (-t * 480.0).exp() * hp_down.process(n) * 1.45
+                    + (-t * 360.0).exp() * bp_switch.process(n) * 2.55
+                    + (-t * 540.0).exp() * bp_spark.process(n) * 2.10;
+                let down_tone = (-t * 520.0).exp()
+                    * ((TAU * 3680.0 * t).sin() * 0.24 + (TAU * 6300.0 * t).sin() * 0.16)
+                    + (-t * 380.0).exp()
+                        * ((TAU * 1260.0 * t).sin() * 0.16 + (TAU * 580.0 * t).sin() * 0.10);
+                let down = (down_noise + down_tone) * atk;
+
+                // Lighter, brighter button release un-click ~48ms later
+                let up = if t > rel_at {
+                    let ut = t - rel_at;
+                    let uatk = 1.0 - (-ut * 14000.0).exp();
+                    let un = rng.next_bipolar();
+                    let up_noise = (-ut * 560.0).exp() * hp_up.process(un) * 0.85
+                        + (-ut * 480.0).exp() * bp_up.process(un) * 1.45;
+                    let up_tone = (-ut * 620.0).exp()
+                        * ((TAU * 4720.0 * ut).sin() * 0.16 + (TAU * 7900.0 * ut).sin() * 0.10);
+                    (up_noise + up_tone) * uatk
                 } else {
                     0.0
                 };
-                let s = ((down + up) * 0.72).tanh();
-                out[i * 2] = s * 0.92;
+                let s = ((down + up) * 0.98).tanh() * 0.96;
+                out[i * 2] = s * 0.94;
                 out[i * 2 + 1] = s;
             }
         }
@@ -1547,6 +1645,35 @@ mod tests {
                 peak > 0.02,
                 "Bed {:?} unexpectedly silent (peak={peak})",
                 bed
+            );
+        }
+    }
+
+    #[test]
+    fn keyboard_and_mouse_sfx_have_crisp_high_frequency_definition() {
+        let sr = 48_000u32;
+        for preset in [
+            SynthPreset::KeyboardKeyTap,
+            SynthPreset::KeyboardSpace,
+            SynthPreset::KeyboardEnter,
+            SynthPreset::KeyboardBackspace,
+            SynthPreset::MouseClick,
+        ] {
+            let pcm = synth_preset(preset, 0.10, sr, 2026);
+            let mono: Vec<f32> = pcm.chunks_exact(2).map(|c| 0.5 * (c[0] + c[1])).collect();
+            let mut hp = Biquad::highpass(sr as f32, 2000.0, 0.707);
+            let mut lp = Biquad::lowpass(sr as f32, 500.0, 0.707);
+            let mut hi_energy = 0.0f64;
+            let mut lo_energy = 0.0f64;
+            for &x in &mono {
+                let h = hp.process(x) as f64;
+                let l = lp.process(x) as f64;
+                hi_energy += h * h;
+                lo_energy += l * l;
+            }
+            assert!(
+                hi_energy > lo_energy * 1.2,
+                "{preset:?} still sounds muffled: >2kHz energy ({hi_energy:.4}) should clearly exceed <500Hz mud ({lo_energy:.4})"
             );
         }
     }

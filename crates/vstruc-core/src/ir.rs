@@ -988,6 +988,12 @@ pub enum AudioSource {
     Tone(ToneSpec),
     /// Programmatic note/chord sequencer for melodies, TV jingles, and horror BGM.
     Music(MusicScoreSpec),
+    /// Timeline-spanning BGM track resolved from project/workspace/global `bgm/` or built-in instrumental presets.
+    Bgm {
+        name: String,
+        #[serde(default)]
+        loop_to_sec: Option<f32>,
+    },
 }
 
 /// Timeline-spanning audio track (e.g. procedural BGM or custom music score) with optional speech ducking.
@@ -1005,9 +1011,63 @@ pub struct TimelineAudioTrack {
     /// If true, ducks this track to 0.0 during `mute_beds` / `dead_air` clips.
     #[serde(default = "default_true")]
     pub mute_on_dead_air: bool,
+    /// If true, seamlessly loops file/BGM tracks with crossfade until the end of the timeline.
+    #[serde(default)]
+    pub loop_to_timeline: bool,
     pub source: AudioSource,
     #[serde(default)]
     pub fx: AudioClipFx,
+}
+
+/// Concise top-level BGM configuration shorthand for scripts (`bgm: { track: "cold_case_piano", gain: 0.22 }`).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct BgmTrackConfig {
+    /// Built-in instrumental BGM ID or custom track ID placed in `assets_lib/bgm/` or `.vstruc/assets/bgm/`.
+    pub track: String,
+    #[serde(default = "default_bgm_gain")]
+    pub gain: f32,
+    #[serde(default)]
+    pub start_sec: f32,
+    #[serde(default = "default_bgm_fade_in")]
+    pub fade_in_sec: f32,
+    #[serde(default = "default_bgm_fade_out")]
+    pub fade_out_sec: f32,
+    #[serde(default = "default_true")]
+    pub duck_under_speech: bool,
+    #[serde(default = "default_true")]
+    pub mute_on_dead_air: bool,
+}
+
+fn default_bgm_gain() -> f32 {
+    0.22
+}
+fn default_bgm_fade_in() -> f32 {
+    1.2
+}
+fn default_bgm_fade_out() -> f32 {
+    1.8
+}
+
+impl BgmTrackConfig {
+    pub fn into_timeline_track(&self) -> TimelineAudioTrack {
+        TimelineAudioTrack {
+            id: Some(format!("bgm:{}", self.track)),
+            start_sec: self.start_sec.max(0.0),
+            gain: self.gain,
+            duck_under_speech: self.duck_under_speech,
+            mute_on_dead_air: self.mute_on_dead_air,
+            loop_to_timeline: true,
+            source: AudioSource::Bgm {
+                name: self.track.clone(),
+                loop_to_sec: None,
+            },
+            fx: AudioClipFx {
+                fade_in_sec: self.fade_in_sec,
+                fade_out_sec: self.fade_out_sec,
+                ..Default::default()
+            },
+        }
+    }
 }
 
 fn default_track_gain() -> f32 {
@@ -1134,6 +1194,12 @@ pub enum MusicInstrument {
     GuzhengPluck,
     /// Synthesized lo-fi drum kit (use notes: "C2"=kick, "D2"=snare, "F#2"=hihat, "A2"=tom).
     LofiDrum,
+    /// Clean, expressive felt acoustic piano (warm harmonic decay, zero horror detune).
+    WarmPiano,
+    /// Lush multi-voice stereo bowed string ensemble pad.
+    SoftStrings,
+    /// Warm acoustic nylon-string guitar pluck (Karplus-Strong warm body resonance).
+    NylonGuitar,
 }
 
 /// Single musical note, rest, or chord event inside `MusicScoreSpec`.

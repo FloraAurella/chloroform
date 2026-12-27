@@ -43,6 +43,33 @@ pub fn prepare_timeline_audio(
     // Resolve spanning tracks before mixing; unlike clip events these have no event key.
     let mut tracks = Vec::new();
     for (idx, mut tr) in timeline.audio_tracks.clone().into_iter().enumerate() {
+        if let AudioSource::Bgm { name, .. } = &tr.source {
+            if let Some(ext_path) = crate::bgm_library::resolve_external_bgm_file(name, Some(base_dir)) {
+                if let Some((wav, cached)) =
+                    ensure_wav_48k(&ext_path, &file_cache, sr, 0.0, None, false)?
+                {
+                    summaries.push(TtsAssetSummary {
+                        clip_id: tr.id.clone().unwrap_or_else(|| format!("bgm-{idx}")),
+                        event_index: idx,
+                        provider_used: "bgm_file".into(),
+                        cached,
+                        duration_sec: probe_wav_duration(&wav)?,
+                        wav_path: Some(wav.clone()),
+                    });
+                    tr.source = AudioSource::File {
+                        path: wav,
+                        trim_start_sec: 0.0,
+                        max_duration_sec: None,
+                        optional_stream: false,
+                    };
+                    tr.loop_to_timeline = true;
+                }
+            } else if !crate::bgm_library::is_builtin_bgm(name) {
+                bail!(
+                    "Unknown BGM track '{name}'. Run `vstruc audio bgm list` to view built-in and custom BGM tracks."
+                );
+            }
+        }
         if let AudioSource::File {
             path,
             trim_start_sec,
@@ -50,7 +77,11 @@ pub fn prepare_timeline_audio(
             optional_stream,
         } = &mut tr.source
         {
-            let src = base_dir.join(&*path);
+            let src = if path.is_absolute() {
+                path.clone()
+            } else {
+                base_dir.join(&*path)
+            };
             let Some((wav, cached)) = ensure_wav_48k(
                 &src,
                 &file_cache,
@@ -103,6 +134,15 @@ pub fn prepare_timeline_audio(
                         key,
                         ProbedAudio {
                             duration_sec: score.total_duration_sec(),
+                            wav_path: None,
+                        },
+                    );
+                }
+                AudioSource::Bgm { loop_to_sec, .. } => {
+                    probed.insert(
+                        key,
+                        ProbedAudio {
+                            duration_sec: loop_to_sec.unwrap_or(8.0),
                             wav_path: None,
                         },
                     );
