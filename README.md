@@ -178,7 +178,19 @@ flowchart LR
 - **FFmpeg & FFprobe**（`brew install ffmpeg`）
 - 可选：`edge-tts`（未安装时 macOS 自动无缝回退本地离线 `say`，Linux/无 TTS 环境支持 `silent` 估算对轨）
 
-### 2. 编译与安装
+### 2. 下载即用 / 编译安装
+
+**方式 A：直接下载预编译 CLI（免装 Rust，下载解压即用）**
+- 推送 `v*` 标签后，GitHub Releases 自动产出 macOS (`arm64` / `x86_64`)、Linux (`x86_64`)、Windows (`x86_64`) 单文件独立包（内嵌全部中文词库、XP 2008 矢量素材与 2026 AI UI 模板，无外部动态库依赖）。
+- 本地一键打包当前平台的独立分发包（产出至 `dist/chl` 与 `dist/chl-v0.2.0-<target>.tar.gz`）：
+```bash
+./scripts/package_release.sh
+# 解压后直接放到 PATH（如 ~/.local/bin 或 /usr/local/bin）即可全局运行：
+tar -xzf dist/chl-v0.2.0-*.tar.gz
+./chl-v0.2.0-*/chl --version
+```
+
+**方式 B：从源码编译安装**
 ```bash
 git clone https://github.com/FloraAurella/video-struc.git
 cd video-struc
