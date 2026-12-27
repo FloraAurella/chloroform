@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'">
+  <title>video-struc · AI 桌面预览</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="gemini.css">
+  <link rel="stylesheet" href="claude.css">
+  <link rel="stylesheet" href="chatgpt.css">
+</head>
+<body>
+  <nav id="controls" aria-label="预览设置">
+    <div id="apps" class="segment"></div>
+    <div id="views" class="segment"></div>
+    <div id="account" class="segment"></div>
+    <div id="widths" class="segment"></div>
+    <div id="themes" class="segment"></div>
+    <a id="capture" target="_blank" rel="noopener">纯净预览 <span>↗</span></a>
+  </nav>
+  <div id="stage"><div id="screen"></div></div>
+  <script src="icons.js"></script>
+  <script src="scenes.js"></script>
+  <script src="gemini.js"></script>
+  <script src="claude.js"></script>
+  <script src="chatgpt.js"></script>
+  <script src="preview.js"></script>
+</body>
+</html>

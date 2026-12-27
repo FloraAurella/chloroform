@@ -16,6 +16,106 @@ pub fn ensure_procedural_bliss_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
 pub(crate) fn qingchuan(cache_dir: &Path) -> Result<PathBuf> {
     cached_meadow(cache_dir, true)
 }
+
+/// Ensures a cached procedural Mac OS X Snow Leopard–inspired cosmic Aurora wallpaper.
+pub fn ensure_macos_aurora_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(cache_dir)
+        .with_context(|| format!("Failed creating cache dir {}", cache_dir.display()))?;
+    let out_path = cache_dir.join("macos_aurora_v1.png");
+    if out_path.exists() {
+        return Ok(out_path.canonicalize().unwrap_or(out_path));
+    }
+    let mut rgb = vec![0u8; (WP_W * WP_H * 3) as usize];
+    let row_stride = (WP_W * 3) as usize;
+    rgb.par_chunks_mut(row_stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let v = y as f32 / (WP_H - 1) as f32;
+            for x in 0..WP_W as usize {
+                let u = x as f32 / (WP_W - 1) as f32;
+                let (r, g, b) = sample_aurora_pixel(u, v, x as u32, y as u32);
+                let idx = x * 3;
+                row[idx] = r;
+                row[idx + 1] = g;
+                row[idx + 2] = b;
+            }
+        });
+    let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
+        ImageBuffer::from_raw(WP_W, WP_H, rgb).context("Failed building aurora wallpaper")?;
+    img.save(&out_path)?;
+    Ok(out_path.canonicalize().unwrap_or(out_path))
+}
+
+/// Ensures a cached procedural classic Mac OS X Tiger/Panther Aqua blue silk-wave wallpaper.
+pub fn ensure_macos_aqua_wave_wallpaper(cache_dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(cache_dir)
+        .with_context(|| format!("Failed creating cache dir {}", cache_dir.display()))?;
+    let out_path = cache_dir.join("macos_aqua_wave_v1.png");
+    if out_path.exists() {
+        return Ok(out_path.canonicalize().unwrap_or(out_path));
+    }
+    let mut rgb = vec![0u8; (WP_W * WP_H * 3) as usize];
+    let row_stride = (WP_W * 3) as usize;
+    rgb.par_chunks_mut(row_stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let v = y as f32 / (WP_H - 1) as f32;
+            for x in 0..WP_W as usize {
+                let u = x as f32 / (WP_W - 1) as f32;
+                let wave1 = (u * 5.2 + v * 3.1 + 0.4 * (v * 8.0).sin()).sin() * 0.5 + 0.5;
+                let wave2 = (u * 2.8 - v * 4.5 + 0.35 * (u * 6.0).cos()).sin() * 0.5 + 0.5;
+                let silk = (wave1 * 0.58 + wave2 * 0.42).powf(1.3);
+                let glow = (1.0 - ((u - 0.55).hypot(v - 0.35) * 1.15).min(1.0)).powf(1.6);
+                let r = (14.0 + silk * 44.0 + glow * 52.0).clamp(0.0, 255.0) as u8;
+                let g = (76.0 + silk * 92.0 + glow * 64.0).clamp(0.0, 255.0) as u8;
+                let b = (158.0 + silk * 78.0 + glow * 26.0).clamp(0.0, 255.0) as u8;
+                let idx = x * 3;
+                row[idx] = r;
+                row[idx + 1] = g;
+                row[idx + 2] = b;
+            }
+        });
+    let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
+        ImageBuffer::from_raw(WP_W, WP_H, rgb).context("Failed building aqua wave wallpaper")?;
+    img.save(&out_path)?;
+    Ok(out_path.canonicalize().unwrap_or(out_path))
+}
+
+#[inline]
+fn sample_aurora_pixel(u: f32, v: f32, px: u32, py: u32) -> (u8, u8, u8) {
+    // Deep cosmic indigo base + sweeping Snow Leopard magenta/violet/cyan nebula ribbon + starfield
+    let mut r = 0.03 + 0.08 * (1.0 - v) + 0.05 * u;
+    let mut g = 0.04 + 0.06 * (1.0 - v);
+    let mut b = 0.14 + 0.18 * (1.0 - v * 0.65);
+
+    let curve_y = 0.56 - 0.24 * (u * 3.1 - 0.6).sin() + 0.08 * fbm2(u * 4.0 + 1.2, v * 3.5, 4);
+    let dist = (v - curve_y).abs();
+    let ribbon = (-dist * 7.2).exp();
+    let veil = (-((v - (curve_y - 0.12)).abs()) * 4.5).exp()
+        * (0.55 + 0.45 * fbm2(u * 6.5, v * 5.0 + 2.1, 4));
+    let pink_w = (0.35 + 0.65 * (u * 2.4 + 0.5).sin().max(0.0)) * ribbon;
+    let cyan_w = (0.40 + 0.60 * (u * 2.1 - 1.1).cos().max(0.0)) * veil;
+
+    r += pink_w * 0.68 + cyan_w * 0.22 + veil * 0.16;
+    g += pink_w * 0.18 + cyan_w * 0.46 + ribbon * 0.12;
+    b += pink_w * 0.54 + cyan_w * 0.66 + ribbon * 0.34;
+
+    // Subtle crisp starfield in upper dark space
+    let star_h = hash2d(px / 2, py / 2);
+    if star_h > 0.9968 {
+        let twinkle = ((star_h - 0.9968) / 0.0032).powf(1.5) * (0.55 + 0.45 * (1.0 - v));
+        r += twinkle * 0.95;
+        g += twinkle * 0.95;
+        b += twinkle * 1.0;
+    }
+
+    let grain = (hash2d(px, py) - 0.5) * 0.012;
+    (
+        ((r + grain).clamp(0.0, 1.0) * 255.0) as u8,
+        ((g + grain).clamp(0.0, 1.0) * 255.0) as u8,
+        ((b + grain).clamp(0.0, 1.0) * 255.0) as u8,
+    )
+}
 fn cached_meadow(cache_dir: &Path, qc: bool) -> Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)
         .with_context(|| format!("Failed creating cache dir {}", cache_dir.display()))?;

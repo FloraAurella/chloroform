@@ -355,7 +355,7 @@ pub(crate) fn bar(s: &DesktopState, tc: &mut TextCompiler, l: &mut Vec<Layer>) {
     }
     // Language bar: CH + Sogou Pinyin indicator icon
     u.label("CH", 1024., H + 10., 26., 12., ink, true, true);
-    u.art("sogou", 1054., H + 9., 18.);
+    u.art("sogou", 1054., H + 10., 16.);
 
     // Classic XP tray collapse chevron "<" button
     if !classic {
@@ -398,38 +398,113 @@ pub(crate) fn bar(s: &DesktopState, tc: &mut TextCompiler, l: &mut Vec<Layer>) {
 
 impl Ui<'_> {
     fn sogou_status_bar(&mut self) {
-        let w = 148.;
-        let h = 24.;
+        let w = 162.;
+        let h = 25.;
         // Auto-avoid bottom-right Toast notification so they never overlap
-        let x = if self.s.toast.is_some() { 796. } else { 1122. };
+        let x = if self.s.toast.is_some() { 784. } else { 1108. };
         let y = H - h - 6.;
         let c = self.classic();
-        self.shadow(x, y, w, h, if c { 0. } else { 4. }, 70, 6., 2.);
+        self.shadow(x, y, w, h, if c { 0. } else { 4.5 }, 68, 5., 2.);
         if c {
             self.bevel(x, y, w, h, false);
         } else {
+            // Classic 2008 Sogou Pinyin 3.6/4.0 sculpted sky-blue glossy floating status bar
             self.svg(
                 x,
                 y,
                 w,
                 h,
-                r##"<defs><linearGradient id="sgb" x2="0" y2="1"><stop stop-color="#f9fcff"/><stop offset=".48" stop-color="#dfeeff"/><stop offset=".52" stop-color="#c8e2fc"/><stop offset="1" stop-color="#eaf4ff"/></linearGradient></defs><rect x=".5" y=".5" width="147" height="23" rx="3.5" fill="url(#sgb)" stroke="#5b8cc4"/><path d="M5 7V17M7.5 7V17" stroke="#8cb1db" stroke-width="1"/><path d="M35 4V20M57 4V20M78 4V20M102 4V20M124 4V20" stroke="#9ec0e6" stroke-width=".9"/>"##,
+                r##"<defs>
+  <linearGradient id="sgb" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f5faff"/>
+    <stop offset="0.46" stop-color="#d8ecff"/>
+    <stop offset="0.50" stop-color="#bddbfa"/>
+    <stop offset="0.88" stop-color="#d7ebff"/>
+    <stop offset="1" stop-color="#ebf5ff"/>
+  </linearGradient>
+  <linearGradient id="sg_logo_bay" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.78"/>
+    <stop offset="1" stop-color="#cde4ff" stop-opacity="0.38"/>
+  </linearGradient>
+</defs>
+<rect x="0.5" y="0.5" width="161" height="24" rx="4.5" fill="url(#sgb)" stroke="#447cbe" stroke-width="1"/>
+<rect x="1.5" y="1.5" width="159" height="22" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.92" stroke-width="0.9"/>
+<rect x="13" y="2.5" width="21" height="20" rx="2.5" fill="url(#sg_logo_bay)"/>
+<g fill="#ffffff" opacity="0.95">
+  <circle cx="6.2" cy="7.7" r="0.85"/><circle cx="9.2" cy="7.7" r="0.85"/>
+  <circle cx="6.2" cy="11.2" r="0.85"/><circle cx="9.2" cy="11.2" r="0.85"/>
+  <circle cx="6.2" cy="14.7" r="0.85"/><circle cx="9.2" cy="14.7" r="0.85"/>
+  <circle cx="6.2" cy="18.2" r="0.85"/><circle cx="9.2" cy="18.2" r="0.85"/>
+</g>
+<g fill="#6493c6">
+  <circle cx="5.5" cy="7.0" r="0.8"/><circle cx="8.5" cy="7.0" r="0.8"/>
+  <circle cx="5.5" cy="10.5" r="0.8"/><circle cx="8.5" cy="10.5" r="0.8"/>
+  <circle cx="5.5" cy="14.0" r="0.8"/><circle cx="8.5" cy="14.0" r="0.8"/>
+  <circle cx="5.5" cy="17.5" r="0.8"/><circle cx="8.5" cy="17.5" r="0.8"/>
+</g>
+<g stroke-width="0.9">
+  <path d="M35.5 4.5V20.5M58.5 4.5V20.5M81.5 4.5V20.5M106.5 4.5V20.5M133.5 4.5V20.5" stroke="#8cb5e2"/>
+  <path d="M36.5 4.5V20.5M59.5 4.5V20.5M82.5 4.5V20.5M107.5 4.5V20.5M134.5 4.5V20.5" stroke="#ffffff" stroke-opacity="0.88"/>
+</g>"##,
             );
         }
-        // Sogou "S" emblem
-        self.art("sogou", x + 12., y + 3., 18.);
-        // Chinese mode indicator "中"
-        self.label("中", x + 36., y + 5., 20., 12., 0x164988, true, true);
-        // Half-width crescent moon + Chinese punctuation "。," + soft keyboard + wrench
+        // Sogou glossy 2008 "S" emblem
+        self.art("sogou", x + 15.5, y + 4.5, 16.);
+        // Chinese mode indicator "中" (classic Sogou navy with crisp 1px white emboss)
+        self.l.push(simple_text(
+            "中",
+            rect(x + 37., y + 4.3, 21., 16.),
+            12.5,
+            rgb(0x134887),
+            TextAlign::Center,
+            true,
+            (!c).then_some(Rgba::new(255, 255, 255, 195)),
+            Some(XP_FONT),
+        ));
+        // Crisp 1:1 pixel-aligned 2008 Sogou status bar icons:
+        // Half-width crescent moon | Chinese punct "。," | Soft keyboard | Settings wrench + menu chevron
         self.svg(
-            x + 58.,
-            y + 3.,
-            86.,
-            18.,
-            r##"<path d="M12 4.5A5 5 0 1 0 12 13.5A3.6 3.6 0 1 1 12 4.5Z" fill="#2c6db8"/>
-<circle cx="29" cy="10.5" r="2.7" fill="none" stroke="#1e4e8c" stroke-width="1.5"/><path d="M36.5 9.5Q38.5 11.5 36.2 14.2" fill="none" stroke="#1e4e8c" stroke-width="1.6" stroke-linecap="round"/>
-<rect x="46" y="4.5" width="16" height="10" rx="1.2" fill="#ffffff" stroke="#3b6aa3" stroke-width="1.2"/><path d="M49 7.5H51M53 7.5H55M57 7.5H59M49 10.5H59" stroke="#3b6aa3" stroke-width="1.2"/>
-<path d="M74.5 5.5A3.2 3.2 0 1 0 77.5 9.6L73 14.2L71.2 12.4L75.4 8.2A1.8 1.8 0 0 1 74.5 5.5Z" fill="#3a6ba5"/>"##,
+            x + 59.,
+            y,
+            103.,
+            25.,
+            r##"<defs>
+  <linearGradient id="sg_moon" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#5ca4ee"/>
+    <stop offset="1" stop-color="#19559f"/>
+  </linearGradient>
+  <linearGradient id="sg_kb" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset="1" stop-color="#d5e7fb"/>
+  </linearGradient>
+  <linearGradient id="sg_wr" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#699fd9"/>
+    <stop offset="1" stop-color="#1f589c"/>
+  </linearGradient>
+</defs>
+<!-- Half-width crescent moon (centered around x=11.5, y=12.5) -->
+<path d="M13.6 7.4A5.4 5.4 0 1 0 13.6 17.6A4.3 4.3 0 1 1 13.6 7.4Z" fill="url(#sg_moon)" stroke="#144480" stroke-width="0.65" stroke-linejoin="round"/>
+<!-- Chinese punctuation 。, (centered around x=35, y=12.5) -->
+<circle cx="30.6" cy="13.6" r="2.2" fill="none" stroke="#164c8e" stroke-width="1.35"/>
+<circle cx="38.2" cy="12.5" r="1.45" fill="#164c8e"/>
+<path d="M39.3 13.1C39.2 15.1 38.2 16.6 36.4 17.4" fill="none" stroke="#164c8e" stroke-width="1.35" stroke-linecap="round"/>
+<!-- Mini soft keyboard (centered around x=61, y=12.5) -->
+<rect x="53.5" y="7.5" width="15" height="10" rx="1.4" fill="url(#sg_kb)" stroke="#2c609c" stroke-width="1"/>
+<g fill="#2b5f9c">
+  <rect x="55.6" y="9.5" width="1.9" height="1.5" rx="0.3"/>
+  <rect x="58.4" y="9.5" width="1.9" height="1.5" rx="0.3"/>
+  <rect x="61.2" y="9.5" width="1.9" height="1.5" rx="0.3"/>
+  <rect x="64.0" y="9.5" width="2.4" height="1.5" rx="0.3"/>
+  <rect x="55.6" y="11.8" width="2.3" height="1.5" rx="0.3"/>
+  <rect x="58.8" y="11.8" width="1.9" height="1.5" rx="0.3"/>
+  <rect x="61.6" y="11.8" width="1.9" height="1.5" rx="0.3"/>
+  <rect x="64.4" y="11.8" width="2.0" height="1.5" rx="0.3"/>
+  <rect x="57.4" y="14.2" width="7.2" height="1.4" rx="0.35"/>
+</g>
+<!-- Classic angled Sogou settings wrench (centered around x=85, y=12.5) + menu dropdown chevron -->
+<path d="M89.3 7.6C88.1 7.1 86.7 7.4 85.8 8.3C85.0 9.1 84.8 10.2 85.1 11.2L80.7 15.6C80.1 16.2 80.1 17.1 80.7 17.7C81.3 18.3 82.2 18.3 82.8 17.7L87.2 13.3C88.2 13.6 89.3 13.4 90.1 12.6C91.0 11.7 91.3 10.3 90.8 9.1L89.0 10.9L87.5 9.4Z" fill="url(#sg_wr)" stroke="#174884" stroke-width="0.7" stroke-linejoin="round"/>
+<circle cx="81.9" cy="16.5" r="0.65" fill="#e6f2ff"/>
+<path d="M94.2 11.2L97.8 11.2L96.0 14.0Z" fill="#235ea6"/>"##,
         );
     }
 

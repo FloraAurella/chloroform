@@ -473,11 +473,33 @@ impl Ui<'_> {
 }
 pub(crate) fn desktop(s: &DesktopState, tc: &mut TextCompiler, l: &mut Vec<Layer>) {
     let mut u = Ui { s, tc, l };
-    for (i, t) in s.config.icons.iter().take(84).enumerate() {
+    for (i, spec) in s.config.icons.iter().take(84).enumerate() {
+        let t = spec.label();
         let x = 52. + (i / 7) as f32 * 102.;
         let y = 12. + (i % 7) as f32 * 95.;
-        let key = desktop_key(t);
-        u.art(key, x - 23., y, 46.);
+        let custom_key = spec.icon_key();
+        let resolved_custom = custom_key
+            .and_then(|k| s.asset_resolver.resolve(vstruc_core::AssetKind::Icon, k))
+            .or_else(|| s.asset_resolver.resolve(vstruc_core::AssetKind::Icon, t));
+        let key = custom_key.unwrap_or_else(|| desktop_key(t));
+        if let Some(asset) = resolved_custom.and_then(|a| a.path) {
+            u.l.push(Layer::Image {
+                path: asset,
+                rect: rect(x - 23., y, 46., 46.),
+                fit: ImageFit::Contain,
+                opacity: 1.0,
+                opacity_end: None,
+                grayscale: false,
+                contrast: 1.0,
+                zoom_start: 1.0,
+                zoom_end: 1.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+                clip_rect: None,
+            });
+        } else {
+            u.art(key, x - 23., y, 46.);
+        }
         if matches!(key, "qq" | "word" | "player" | "browser") {
             u.art("shortcut", x - 23., y + 30., 15.)
         }
@@ -486,7 +508,7 @@ pub(crate) fn desktop(s: &DesktopState, tc: &mut TextCompiler, l: &mut Vec<Layer
         } else if t == "Microsoft Word" {
             vec!["Microsoft", "Word"]
         } else {
-            vec![t.as_str()]
+            vec![t]
         };
         for (j, name) in lines.into_iter().enumerate() {
             let name = filename(u.tc, name, 99., 12.);

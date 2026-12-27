@@ -1,6 +1,7 @@
 use crate::icons::{
-    avatar_svg, build_waveform_svg, desktop_icon_svg, file_icon_svg, gemini_top_scrim,
-    SVG_ALERT_RED, SVG_CHATGPT_MARK, SVG_CHECK_GREEN, SVG_GEMINI_AGENT, SVG_GEMINI_CUSTOMIZE,
+    avatar_svg, build_waveform_svg, file_icon_svg, gemini_top_scrim,
+    SVG_ALERT_RED, SVG_AGENT_TYPING_DOTS, SVG_CHATGPT_MARK, SVG_CHECK_GREEN, SVG_GEMINI_AGENT,
+    SVG_GEMINI_CUSTOMIZE, SVG_TOOL_RUNNING,
     SVG_GEMINI_DOWN, SVG_GEMINI_FILTER, SVG_GEMINI_GEAR, SVG_GEMINI_LIBRARY, SVG_GEMINI_MIC,
     SVG_GEMINI_MORE, SVG_GEMINI_NEW_CHAT, SVG_GEMINI_PLUS, SVG_GEMINI_REPLY_ACTIONS,
     SVG_GEMINI_SCHEDULE, SVG_GEMINI_SEARCH, SVG_GEMINI_SEND_BLUE, SVG_GEMINI_SIDEBAR_TOGGLE,
@@ -11,7 +12,10 @@ use crate::icons::{
     SVG_TRAY_NET, SVG_TRAY_SPEAKER, SVG_WAVE_BADGE_DARK, SVG_WAVE_BADGE_LIGHT,
     SVG_XP_BLISS_WALLPAPER, SVG_XP_FLAG,
 };
-use crate::schema::{AiEvidenceCard, AiSkin, DesktopOs, ToastApp, ToolStatus};
+use crate::schema::{
+    AiEvidenceCard, AiSkin, DesktopOs, RouteEdgeStatus, RouteMapEdge, RouteMapNode, RouteNodeKind,
+    ToastApp, ToolStatus,
+};
 use crate::state::{AiEntry, DesktopState, ImeOverlayState, InputTrack, QqEntry};
 use vstruc_core::{CursorStyle, ImageFit, Layer, NormRect, Rgba, TextAlign, TypewriterSpec};
 use vstruc_render::text::TextCompiler;
@@ -57,9 +61,12 @@ fn desktop_layers(
     // 1. Desktop Wallpaper (photographic procedural fBm or user-supplied image)
     emit_wallpaper(state, &mut layers);
 
-    // 2. Desktop Icons (left column, glossy 2000s skeuomorphic SVGs with shortcut arrows)
+    // 2. Desktop Icons (left column on XP; right column on macOS Aqua)
+    let is_mac = state.config.os == DesktopOs::MacOsAqua;
     let qc = state.config.xp_assets.is_some();
-    if qc {
+    if is_mac {
+        crate::macos::emit_macos_desktop_icons(state, &mut layers);
+    } else if qc {
         crate::xp::desktop(state, tc, &mut layers);
     } else {
         emit_desktop_icons(state, &mut layers);
@@ -96,6 +103,16 @@ fn desktop_layers(
             "notepad" | "viewer" | "player" => {
                 crate::xp::window(state, tc, &mut layers, win_id, overlay.ime.as_ref(), track);
             }
+            "mail" if state.mail.open => crate::extra_apps::emit_mail_window(state, &mut layers),
+            "music_player" if state.music_player.open => {
+                crate::extra_apps::emit_music_player_window(state, &mut layers);
+            }
+            "notes" if state.notes.open => {
+                crate::extra_apps::emit_notes_window(state, &mut layers);
+            }
+            "chat_app" if state.chat_app.open => {
+                crate::extra_apps::emit_chat_app_window(state, &mut layers);
+            }
             _ => {}
         }
     }
@@ -106,7 +123,10 @@ fn desktop_layers(
     }
 
     // 6. OS-specific shell, independent of wallpaper selection
-    if qc {
+    if is_mac {
+        crate::macos::emit_macos_menubar(state, &mut layers);
+        crate::macos::emit_macos_dock(state, &mut layers);
+    } else if qc {
         crate::xp::bar(state, tc, &mut layers);
     } else {
         emit_xp_taskbar(state, &mut layers);
@@ -205,27 +225,35 @@ fn emit_wallpaper(state: &DesktopState, layers: &mut Vec<Layer>) {
                 border_width: 0.0,
             });
         }
+        DesktopOs::MacOsAqua => {
+            layers.push(Layer::SolidRect {
+                rect: NormRect::FULL,
+                color: Rgba::rgb(26, 44, 88),
+                border_color: None,
+                border_width: 0.0,
+            });
+        }
     }
 }
 
 fn emit_desktop_icons(state: &DesktopState, layers: &mut Vec<Layer>) {
     let start_y = 0.022f32;
     let step_y = 0.128f32;
-    for (idx, label) in state.config.icons.iter().take(7).enumerate() {
-        let y = start_y + idx as f32 * step_y;
-        layers.push(Layer::SvgInline {
-            svg: desktop_icon_svg(label).to_string(),
-            rect: NormRect::new(0.022, y, 0.036, 0.064),
-            opacity: 1.0,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            visible_start: 0.0,
-            visible_end: 1.0,
-        });
+    let col_step_x = 0.078f32;
+    for (idx, item) in state.resolved_desktop_icons().iter().take(28).enumerate() {
+        let col = idx / 7;
+        let row = idx % 7;
+        let x = 0.022 + col as f32 * col_step_x;
+        let y = start_y + row as f32 * step_y;
+        crate::macos::emit_resolved_icon(
+            state,
+            item.icon.as_deref().unwrap_or(&item.name),
+            NormRect::new(x, y, 0.036, 0.064),
+            layers,
+        );
         layers.push(simple_text(
-            label,
-            NormRect::new(0.001, y + 0.065, 0.078, 0.060),
+            &item.name,
+            NormRect::new((x - 0.021).max(0.001), y + 0.065, 0.078, 0.060),
             11.2,
             Rgba::rgb(255, 255, 255),
             TextAlign::Center,
@@ -301,7 +329,7 @@ fn emit_xp_taskbar(state: &DesktopState, layers: &mut Vec<Layer>) {
         <path fill="none" stroke="#e0ffb3" opacity=".65" d="M0 2H101Q110 2 111 10"/><path d="M104 36Q115 22 109 8" stroke="#236122" fill="none" stroke-width="2"/>
         <path stroke="#8cddff" d="M1087 4V35M121 6V33"/>"##.into(),
         DesktopOs::XpClassic=>format!(r##"<rect width="1280" height="39" fill="#d4d0c8"/><path stroke="#fff" d="M0 1H1280M118 5V35"/><path stroke="#777" d="M117 5V35"/>{}{}"##,bevel(4.,4.,105.,31.,false),bevel(1084.,4.,192.,31.,true)),
-        DesktopOs::DarkMonitor=>r##"<rect width="1280" height="39" fill="#171e29"/><path stroke="#536a78" d="M0 1H1280M114 6V33M1086 6V33"/>"##.into(),
+        DesktopOs::DarkMonitor | DesktopOs::MacOsAqua => r##"<rect width="1280" height="39" fill="#171e29"/><path stroke="#536a78" d="M0 1H1280M114 6V33M1086 6V33"/>"##.into(),
     };
     let mut bar = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 39">{surface}<rect x="1045" y="8" width="32" height="23" rx="2" fill="#1c51ab" stroke="#82b3ec"/>"##
@@ -858,10 +886,14 @@ fn emit_ai_window(
         track,
         continuous: track.is_some() || (legacy_ime.is_none() && draft.is_some()),
     };
-    if state.config.ai_skin == AiSkin::Gemini {
+    if state.config.ai_skin == AiSkin::GeminiLegacy
+        || (state.config.ai_skin == AiSkin::Gemini
+            && state.config.ai_header_model
+            && state.config.ai_renderer != crate::schema::AiRenderer::Web)
+    {
         emit_gemini_agent_window(state, tc, editor, layers);
     } else {
-        emit_chatgpt_light_window(state, tc, editor, layers);
+        crate::ai_skins::emit_official_ai_window(state, tc, editor, layers);
     }
 }
 
@@ -874,18 +906,18 @@ const GEMINI_BODY_LINE: f32 = 1.44;
 const SVG_GEMINI_MENU: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18" fill="none" stroke="#e4e4e4" stroke-width="1.6" stroke-linecap="round"/></svg>"##;
 
 #[derive(Clone, Copy, Default)]
-struct GeminiInput<'a> {
-    ime: Option<&'a ImeOverlayState>,
-    track: Option<&'a InputTrack>,
-    continuous: bool,
+pub(crate) struct GeminiInput<'a> {
+    pub(crate) ime: Option<&'a ImeOverlayState>,
+    pub(crate) track: Option<&'a InputTrack>,
+    pub(crate) continuous: bool,
 }
 
 impl GeminiInput<'_> {
-    fn active(self) -> bool {
+    pub(crate) fn active(self) -> bool {
         self.track.is_some() || self.ime.is_some()
     }
 
-    fn snapshots(
+    pub(crate) fn snapshots(
         self,
         layers: &mut Vec<Layer>,
         mut draw: impl FnMut(Option<&ImeOverlayState>, &mut Vec<Layer>),
@@ -910,6 +942,11 @@ impl GeminiInput<'_> {
                             visible_start,
                             visible_end,
                             ..
+                        }
+                        | Layer::Image {
+                            visible_start,
+                            visible_end,
+                            ..
                         } => {
                             *visible_start = visible_start.max(frame.start);
                             *visible_end = visible_end.min(frame.end);
@@ -924,7 +961,7 @@ impl GeminiInput<'_> {
     }
 }
 
-fn draft_display(ime: &ImeOverlayState, caret: bool) -> String {
+pub(crate) fn draft_display(ime: &ImeOverlayState, caret: bool) -> String {
     let mut text = ime.typed_text.clone();
     if !ime.animate_typewriter {
         if let Some(preedit) = &ime.pinyin {
@@ -937,7 +974,7 @@ fn draft_display(ime: &ImeOverlayState, caret: bool) -> String {
     text
 }
 
-fn ime_candidates(ime: &ImeOverlayState) -> bool {
+pub(crate) fn ime_candidates(ime: &ImeOverlayState) -> bool {
     ime.pinyin.as_deref().is_some_and(|p| !p.is_empty()) && !ime.choices.is_empty()
 }
 
@@ -1212,7 +1249,7 @@ fn emit_gemini_agent_window(
     let r = state.ai.rect;
     let window = GeminiPane::new(r);
     let welcome = state.ai.entries.is_empty() && !editor.active();
-    let compact = window.w < 420.;
+    let compact = window.w < 420. || (state.config.ai_header_model && !state.config.ai_sidebar_expanded);
     let rail_w = if compact {
         0.
     } else if state.config.ai_sidebar_expanded {
@@ -1282,6 +1319,11 @@ fn emit_gemini_agent_window(
     );
     let body_top = body_rect.y;
     let body_bottom = body_rect.y + body_rect.h;
+    let top_pad = if state.ai.processing_status.is_some() {
+        0.112
+    } else {
+        0.084
+    };
     if !state.ai.entries.is_empty() {
         let heights: Vec<_> = state
             .ai
@@ -1290,7 +1332,7 @@ fn emit_gemini_agent_window(
             .map(|entry| measure_gemini_entry_height(entry, comp_rect.w, tc))
             .collect();
         let gap = 0.018;
-        let top_star_pad = 0.084;
+        let top_star_pad = top_pad;
         let total_h = heights.iter().sum::<f32>() + gap * heights.len().saturating_sub(1) as f32;
         let avail_h = (body_rect.h - top_star_pad).max(0.);
         let mut cur_y = if total_h < avail_h {
@@ -1324,13 +1366,62 @@ fn emit_gemini_agent_window(
             ));
         }
     }
+    let scrim_h = if state.ai.processing_status.is_some() {
+        80.
+    } else {
+        62.
+    };
     layers.push(ornament(
-        gemini_top_scrim(pane.w - 10., 62.),
-        pane.at(5., 6., pane.w - 10., 62.),
+        gemini_top_scrim(pane.w - 10., scrim_h),
+        pane.at(5., 6., pane.w - 10., scrim_h),
     ));
-    layers.push(pane.icon(SVG_GEMINI_SPARKLE, pane.w / 2., 29., 36.));
+    layers.push(pane.icon(SVG_GEMINI_SPARKLE, pane.w / 2., 28., 34.));
+    if let Some(status) = &state.ai.processing_status {
+        let pill_w = 88.0f32.min(pane.w * 0.34);
+        let pill_rect = pane.at(pane.w / 2. - pill_w / 2., 48., pill_w, 22.);
+        layers.push(Layer::RoundedRect {
+            rect: pill_rect,
+            radius_px: 11.,
+            color: Rgba::rgb(26, 28, 34),
+            gradient_end_color: None,
+            border_color: Some(Rgba::rgb(52, 58, 72)),
+            border_width: 1.0,
+            shadow_color: None,
+            shadow_blur_px: 0.,
+            shadow_offset_y: 0.,
+            clip_rect: None,
+            scroll_y_start: 0.,
+            scroll_y_end: 0.,
+            visible_start: 0.,
+            visible_end: 1.,
+        });
+        layers.push(pane.centered(
+            &format!("{status} ∨"),
+            pane.w / 2.,
+            59.,
+            pill_w - 8.,
+            10.8,
+            Rgba::rgb(206, 212, 226),
+        ));
+    }
     if compact {
         layers.push(pane.icon(SVG_GEMINI_MENU, 20., 26., 19.));
+    }
+    if state.config.ai_header_model {
+        let left_x = if compact { 38. } else { 18. };
+        let model_raw = state.config.ai_model.trim();
+        let mut parts = model_raw.splitn(2, char::is_whitespace);
+        let primary = parts.next().unwrap_or(model_raw);
+        let intensity = parts.next().map(str::trim).filter(|s| !s.is_empty());
+        let (pw, _) = tc.measure_text_bounds(primary, 4096., 13.5, 1.35, Some(SCREENLIFE_SANS), false);
+        layers.push(pane.label(primary, left_x, 26., pw + 4., 13.5, GEMINI_INK));
+        let mut cursor_x = left_x + pw + 5.;
+        if let Some(lvl) = intensity {
+            let (lw, _) = tc.measure_text_bounds(lvl, 4096., 13.2, 1.35, Some(SCREENLIFE_SANS), false);
+            layers.push(pane.label(lvl, cursor_x, 26., lw + 4., 13.2, Rgba::rgb(138, 145, 160)));
+            cursor_x += lw + 5.;
+        }
+        layers.push(pane.icon(SVG_GEMINI_DOWN, cursor_x + 4., 26.5, 11.));
     }
     emit_gemini_capsule_composer(comp_rect, state, tc, editor, layers);
 }
@@ -1352,11 +1443,19 @@ fn emit_gemini_capsule_composer(
     ));
     layers.push(bar.icon(SVG_GEMINI_PLUS, 21., cy, 18.));
     // Only a selected value is drawn; the rendered film has no interactive menu.
-    let model = fit_screenlife_label(tc, &state.config.ai_model, (bar.w * 0.37).max(1.), 12.);
+    let model = if state.config.ai_header_model {
+        String::new()
+    } else {
+        fit_screenlife_label(tc, &state.config.ai_model, (bar.w * 0.37).max(1.), 12.)
+    };
     let (model_w, _) =
         tc.measure_text_bounds(&model, 4096., 12., 1.35, Some(SCREENLIFE_SANS), false);
-    let model_width = model_w + 4.;
-    let model_x = bar.w - 56. - model_width;
+    let model_width = if model.is_empty() { 0. } else { model_w + 4. };
+    let model_x = if model.is_empty() {
+        bar.w - 38.
+    } else {
+        bar.w - 56. - model_width
+    };
     if !model.is_empty() && model_x >= 28. {
         let mut label = bar.label(&model, model_x, cy, model_width, 12., GEMINI_INK);
         if let Layer::TextBox { align, .. } = &mut label {
@@ -1430,12 +1529,7 @@ fn emit_gemini_capsule_composer(
             layers.push(text);
             if ime_candidates(ime) {
                 emit_ime_popup(
-                    bar.at(
-                        6.,
-                        -0.084 * REF_H,
-                        (bar.w - 12.).min(0.288 * REF_W),
-                        0.076 * REF_H,
-                    ),
+                    bar.at(6., -58., (bar.w - 12.).min(390.), 52.),
                     ime.pinyin.as_deref().unwrap_or_default(),
                     &ime.choices,
                     ime.ime_vis_start,
@@ -1491,21 +1585,47 @@ fn gemini_user_bubble(text: &str, w: f32, tc: &mut TextCompiler) -> (f32, f32) {
 
 fn measure_gemini_entry_height(entry: &AiEntry, content_w: f32, tc: &mut TextCompiler) -> f32 {
     match entry {
-        AiEntry::UserMessage { text, timestamp } => {
+        AiEntry::UserMessage {
+            text,
+            timestamp,
+            attachments,
+        } => {
             let (_, bh) = gemini_user_bubble(text, content_w, tc);
             let ts_h = if timestamp.is_some() { 0.031 } else { 0.0 };
-            ts_h + bh
+            let att_h = if attachments.is_empty() { 0.0 } else { 0.056 };
+            ts_h + att_h + bh
         }
-        AiEntry::AssistantThink { tools, .. } => {
+        AiEntry::AssistantThink {
+            thoughts,
+            tools,
+            active,
+            ..
+        } => {
             let mut h = 0.034;
+            // Only expand detailed thought lines while actively thinking; collapse cleanly once replied!
+            if *active && !thoughts.is_empty() {
+                for line in thoughts {
+                    let lh = measure_norm_h(tc, line, (content_w - 0.036).max(0.05), 11.8, 1.35, false);
+                    h += lh + 0.008;
+                }
+                h += 0.008;
+            }
             for t in tools {
                 h += if t.detail.is_some() { 0.066 } else { 0.050 };
             }
+            if *active {
+                h += 0.044; // Agent `•••` waiting pill beneath active tool/thinking wait
+            }
             h + 0.008
         }
-        AiEntry::AssistantReply { segments, card, .. } => {
+        AiEntry::AssistantReply {
+            segments,
+            card,
+            proactive_badge,
+            ..
+        } => {
             let bubble_w = content_w * 0.88;
-            let mut total = 0.0f32;
+            let mut total = if proactive_badge.is_some() { 0.030 } else { 0.0 };
             if let Some(c) = card {
                 total += measure_evidence_card_height(c, bubble_w, tc) + 0.012;
             }
@@ -1543,7 +1663,11 @@ fn emit_gemini_entry(
     let muted = Rgba::rgb(138, 144, 158);
 
     match entry {
-        AiEntry::UserMessage { text, timestamp } => {
+        AiEntry::UserMessage {
+            text,
+            timestamp,
+            attachments,
+        } => {
             let mut cy = y;
             if let Some(ts) = timestamp {
                 layers.push(scrolled_text(
@@ -1558,6 +1682,85 @@ fn emit_gemini_entry(
                     0.0,
                 ));
                 cy += 0.031;
+            }
+            if !attachments.is_empty() {
+                let chip_h = 0.048;
+                let mut cur_right = x + w;
+                for att in attachments.iter().rev().take(3) {
+                    let has_img = att.image.is_some();
+                    let (lw, _) = measure_norm_bounds(tc, &att.label, w * 0.56, 11.0, 1.3, true);
+                    let sw = att
+                        .sublabel
+                        .as_deref()
+                        .map(|s| measure_norm_bounds(tc, s, w * 0.56, 9.8, 1.3, false).0)
+                        .unwrap_or(0.0);
+                    let content_w = lw.max(sw);
+                    let pad = if has_img { 0.054 } else { 0.024 };
+                    let chip_w = (content_w + pad).clamp(0.11, w * 0.72);
+                    let cx = (cur_right - chip_w).max(x);
+                    layers.push(Layer::RoundedRect {
+                        rect: NormRect::new(cx, cy, chip_w, chip_h),
+                        radius_px: 10.0,
+                        color: Rgba::rgb(28, 31, 39),
+                        gradient_end_color: None,
+                        border_color: Some(Rgba::rgb(52, 58, 74)),
+                        border_width: 1.0,
+                        shadow_color: None,
+                        shadow_blur_px: 0.0,
+                        shadow_offset_y: 0.0,
+                        clip_rect: clip,
+                        scroll_y_start: 0.0,
+                        scroll_y_end: 0.0,
+                        visible_start: 0.0,
+                        visible_end: 1.0,
+                    });
+                    let tx = if let Some(img) = &att.image {
+                        layers.push(Layer::Image {
+                            path: img.clone(),
+                            rect: NormRect::new(cx + 0.005, cy + 0.005, 0.032, chip_h - 0.010),
+                            fit: ImageFit::Cover,
+                            opacity: 1.0,
+                            opacity_end: None,
+                            grayscale: false,
+                            contrast: 1.0,
+                            zoom_start: 1.0,
+                            zoom_end: 1.0,
+                            visible_start: 0.0,
+                            visible_end: 1.0,
+                            clip_rect: clip,
+                        });
+                        cx + 0.042
+                    } else {
+                        cx + 0.010
+                    };
+                    let tw = (cx + chip_w - tx - 0.006).max(0.02);
+                    layers.push(scrolled_text(
+                        &att.label,
+                        NormRect::new(tx, cy + 0.006, tw, 0.020),
+                        11.0,
+                        ink,
+                        TextAlign::Left,
+                        true,
+                        clip,
+                        0.0,
+                        0.0,
+                    ));
+                    if let Some(sub) = &att.sublabel {
+                        layers.push(scrolled_text(
+                            sub,
+                            NormRect::new(tx, cy + 0.025, tw, 0.018),
+                            9.8,
+                            muted,
+                            TextAlign::Left,
+                            false,
+                            clip,
+                            0.0,
+                            0.0,
+                        ));
+                    }
+                    cur_right = cx - 0.008;
+                }
+                cy += 0.056;
             }
             let (bw, bh) = gemini_user_bubble(text, w, tc);
             let bx = x + w - bw;
@@ -1591,13 +1794,21 @@ fn emit_gemini_entry(
         }
         AiEntry::AssistantThink {
             seconds,
+            thoughts,
+            summary,
             tools,
             active,
         } => {
             let hdr = if *active {
-                format!("正在思考… {:.1} 秒", seconds)
+                if !thoughts.is_empty() {
+                    "正在深入思考…  >".to_string()
+                } else {
+                    format!("正在思考… {:.1} 秒  >", seconds)
+                }
+            } else if let Some(sum) = summary {
+                format!("{sum}  >")
             } else {
-                format!("已思考 {:.1} 秒  ⌄", seconds)
+                format!("已思考 {:.1} 秒  >", seconds)
             };
             layers.push(Layer::SvgInline {
                 svg: SVG_GEMINI_SPARKLE_MINI.to_string(),
@@ -1613,7 +1824,11 @@ fn emit_gemini_entry(
                 &hdr,
                 NormRect::new(x + 0.020, y + 0.002, w - 0.024, 0.026),
                 12.2,
-                Rgba::rgb(154, 164, 184),
+                if *active {
+                    Rgba::rgb(208, 218, 236)
+                } else {
+                    Rgba::rgb(148, 158, 176)
+                },
                 TextAlign::Left,
                 false,
                 clip,
@@ -1621,13 +1836,79 @@ fn emit_gemini_entry(
                 0.0,
             ));
 
+            let mut ty = y + 0.032;
+            if *active && !thoughts.is_empty() {
+                let thought_start_y = ty;
+                let thought_w = (w - 0.036).max(0.05);
+                let n_th = thoughts.len().max(1) as f32;
+                for (ti, line) in thoughts.iter().enumerate() {
+                    let lh = measure_norm_h(tc, line, thought_w, 11.8, 1.35, false);
+                    let slot = 0.56 / n_th;
+                    let vis_s = (0.03 + ti as f32 * slot).min(0.62);
+                    let tw_end = (vis_s + slot * 0.78).min(0.76);
+                    layers.push(Layer::TextBox {
+                        reading_role: None,
+                        text: line.clone(),
+                        rect: NormRect::new(x + 0.022, ty, thought_w, lh + 0.006),
+                        font_size: 11.8,
+                        line_height: 1.35,
+                        color: Rgba::rgb(174, 184, 204),
+                        font_family: Some(SCREENLIFE_SANS.into()),
+                        bold: false,
+                        align: TextAlign::Left,
+                        typewriter: Some(TypewriterSpec {
+                            start: vis_s,
+                            end: tw_end,
+                            show_cursor: false,
+                        }),
+                        redact_words: vec![],
+                        corrupt: None,
+                        glow_color: None,
+                        glow_radius: 0,
+                        shadow_color: None,
+                        strikethrough: None,
+                        visible_start: vis_s,
+                        visible_end: 1.0,
+                        clip_rect: clip,
+                        scroll_y_start: 0.0,
+                        scroll_y_end: 0.0,
+                        highlight_bg: None,
+                    });
+                    ty += lh + 0.008;
+                }
+                let spine_h = (ty - thought_start_y - 0.004).max(0.012);
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(x + 0.009, thought_start_y + 0.002, 0.0018, spine_h),
+                    radius_px: 1.0,
+                    color: Rgba::rgb(68, 78, 98),
+                    gradient_end_color: None,
+                    border_color: None,
+                    border_width: 0.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: 0.02,
+                    visible_end: 1.0,
+                });
+                ty += 0.008;
+            }
+
             // Tool status icons consume a fixed inset; keep enough width for the title in split view.
             let card_w = (w * 0.88).max(340. / REF_W).min(w);
-            let mut ty = y + 0.032;
+            let n_tools = tools.len().max(1) as f32;
             for (ti, tool) in tools.iter().enumerate() {
                 let th = if tool.detail.is_some() { 0.060 } else { 0.044 };
+                let t_slot = 0.76 / n_tools;
                 let vis_s = if *active {
-                    (ti as f32 * 0.22).min(0.6)
+                    (0.08 + ti as f32 * t_slot).min(0.68)
+                } else {
+                    0.0
+                };
+                let done_at = if *active {
+                    (vis_s + t_slot * 0.72).min(0.92)
                 } else {
                     0.0
                 };
@@ -1720,41 +2001,117 @@ fn emit_gemini_entry(
                         highlight_bg: None,
                     });
                 }
+                let icon_rect = NormRect::new(x + card_w - 0.024, ty + (th - 0.022) * 0.5, 0.014, 0.022);
+                if *active && done_at > vis_s {
+                    // Show active running spinner before flipping to green check / red alert!
+                    layers.push(Layer::SvgInline {
+                        svg: SVG_TOOL_RUNNING.to_string(),
+                        rect: icon_rect,
+                        opacity: 1.0,
+                        clip_rect: clip,
+                        scroll_y_start: 0.0,
+                        scroll_y_end: 0.0,
+                        visible_start: vis_s,
+                        visible_end: done_at,
+                    });
+                }
                 let badge_svg = match tool.status {
                     ToolStatus::Alert => SVG_ALERT_RED,
+                    ToolStatus::Running if *active => SVG_TOOL_RUNNING,
                     ToolStatus::Done | ToolStatus::Running => SVG_CHECK_GREEN,
-                };
-                let badge_vis = if *active {
-                    (vis_s + 0.35).min(0.88)
-                } else {
-                    0.0
                 };
                 layers.push(Layer::SvgInline {
                     svg: badge_svg.to_string(),
-                    rect: NormRect::new(x + card_w - 0.024, ty + (th - 0.022) * 0.5, 0.014, 0.022),
+                    rect: icon_rect,
                     opacity: 1.0,
                     clip_rect: clip,
                     scroll_y_start: 0.0,
                     scroll_y_end: 0.0,
-                    visible_start: badge_vis,
+                    visible_start: done_at,
                     visible_end: 1.0,
                 });
                 ty += th + 0.007;
+            }
+            if *active {
+                // Authentic Gemini Agent `•••` waiting bubble beneath live thinking/tools
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(x, ty + 0.004, 0.056, 0.036),
+                    radius_px: 15.0,
+                    color: GEMINI_SURFACE,
+                    gradient_end_color: None,
+                    border_color: None,
+                    border_width: 0.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: 0.04,
+                    visible_end: 1.0,
+                });
+                layers.push(Layer::SvgInline {
+                    svg: SVG_AGENT_TYPING_DOTS.to_string(),
+                    rect: NormRect::new(x + 0.007, ty + 0.010, 0.042, 0.024),
+                    opacity: 0.92,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: 0.04,
+                    visible_end: 1.0,
+                });
             }
         }
         AiEntry::AssistantReply {
             segments,
             card,
+            proactive_badge,
             animate_stream,
         } => {
             let bubble_w = w * 0.88;
             let mut cy = y;
+            if let Some(badge) = proactive_badge {
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(x + 0.002, cy + 0.006, 0.007, 0.012),
+                    radius_px: 6.0,
+                    color: Rgba::rgb(92, 166, 255),
+                    gradient_end_color: None,
+                    border_color: None,
+                    border_width: 0.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: 0.0,
+                    visible_end: 1.0,
+                });
+                layers.push(scrolled_text(
+                    badge,
+                    NormRect::new(x + 0.015, cy, bubble_w - 0.020, 0.024),
+                    11.2,
+                    Rgba::rgb(142, 178, 242),
+                    TextAlign::Left,
+                    true,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+                cy += 0.030;
+            }
             if let Some(ev_card) = card {
                 let ch = emit_evidence_card(ev_card, x, cy, bubble_w, true, tc, clip, layers);
                 cy += ch + 0.012;
             }
 
             let seg_count = segments.len().max(1);
+            let total_chars = segments
+                .iter()
+                .map(|s| s.chars().count().max(4))
+                .sum::<usize>()
+                .max(1) as f32;
+            let mut acc_chars = 0.0f32;
             for (si, seg) in segments.iter().enumerate() {
                 let (_, th) = measure_norm_bounds(
                     tc,
@@ -1765,13 +2122,18 @@ fn emit_gemini_entry(
                     false,
                 );
                 let bh = (th + 0.026).max(0.048);
+                let seg_chars = seg.chars().count().max(4) as f32;
 
-                // Segmented dark-gray Agent message card (Signature look of Screenshot 2!)
-                let vis_s = if *animate_stream && seg_count > 1 {
-                    (si as f32 * 0.24).min(0.55)
+                // Continuous, proportional high-speed token streaming across EVERY bubble!
+                let (vis_s, tw_end) = if *animate_stream {
+                    let s = (acc_chars / total_chars * 0.94).min(0.86);
+                    let e = ((acc_chars + seg_chars) / total_chars * 0.96).clamp(s + 0.06, 0.98);
+                    (s, e)
                 } else {
-                    0.0
+                    (0.0, 1.0)
                 };
+                acc_chars += seg_chars;
+
                 layers.push(Layer::RoundedRect {
                     rect: NormRect::new(x, cy, bubble_w, bh),
                     radius_px: 15.0,
@@ -1799,11 +2161,11 @@ fn emit_gemini_entry(
                     font_family: Some(SCREENLIFE_SANS.into()),
                     bold: false,
                     align: TextAlign::Left,
-                    typewriter: if *animate_stream && is_last {
+                    typewriter: if *animate_stream {
                         Some(TypewriterSpec {
-                            start: (vis_s + 0.05).min(0.65),
-                            end: 0.84,
-                            show_cursor: false,
+                            start: vis_s,
+                            end: tw_end,
+                            show_cursor: is_last,
                         })
                     } else {
                         None
@@ -1864,6 +2226,7 @@ mod gemini_tests {
                     state.ai.entries.push(AiEntry::UserMessage {
                         text: "测试消息".into(),
                         timestamp: None,
+                        attachments: vec![],
                     });
                 }
                 let mut layers = vec![];
@@ -2021,13 +2384,141 @@ mod gemini_tests {
                 state.ai.entries.push(AiEntry::UserMessage {
                     text: "黑场保留".into(),
                     timestamp: None,
+                    attachments: vec![],
                 });
             }
         }
     }
+
+    #[test]
+    fn unified_header_model_thoughts_and_new_evidence_cards_render_cleanly() {
+        use crate::schema::{
+            AiUserAttachment, ChecklistRow, RouteEdgeStatus, RouteMapEdge, RouteMapNode,
+            RouteNodeKind, TrafficCamPage, TrafficCamThumb,
+        };
+        let mut tc = TextCompiler::new(None);
+        let mut config = crate::schema::DesktopConfig::default();
+        config.ai_model = "氪 高".into();
+        config.ai_header_model = true;
+        let mut state = DesktopState::new(config, "19:36".into());
+        state.ai.open = true;
+        state.ai.rect = NormRect::new(0.06, 0.04, 0.42, 0.86);
+        state.ai.processing_status = Some("正在处理".into());
+        state.ai.entries.push(AiEntry::UserMessage {
+            text: "帮我核对这张监控糊图".into(),
+            timestamp: Some("今天 19:18".into()),
+            attachments: vec![AiUserAttachment {
+                label: "粘贴的内容".into(),
+                sublabel: Some("34行文字".into()),
+                image: None,
+            }],
+        });
+        state.ai.entries.push(AiEntry::AssistantThink {
+            seconds: 2.8,
+            thoughts: vec![
+                "调用 Nano Banana 进行多帧去模糊超分".into(),
+                "交叉校验 C 线城北老桥 11 号监控抓拍".into(),
+            ],
+            summary: Some("已还原车牌并锁定路径".into()),
+            tools: vec![],
+            active: true,
+        });
+        state.ai.entries.push(AiEntry::AssistantReply {
+            segments: vec!["车牌已还原：江B·7K942，预计 19:54 抵达江北收费站。".into()],
+            proactive_badge: Some("刚刚 · 后台监测触发".into()),
+            card: Some(AiEvidenceCard::RouteMap {
+                title: "实时路径推理 · 江城路网".into(),
+                subtitle: Some("奥运封路绕行 C 线".into()),
+                nodes: vec![
+                    RouteMapNode {
+                        id: "a".into(),
+                        label: "西环铁道口".into(),
+                        time: Some("18:23".into()),
+                        x: 0.14,
+                        y: 0.72,
+                        kind: RouteNodeKind::Cam,
+                    },
+                    RouteMapNode {
+                        id: "b".into(),
+                        label: "江北收费站".into(),
+                        time: Some("19:54".into()),
+                        x: 0.84,
+                        y: 0.22,
+                        kind: RouteNodeKind::Intercept,
+                    },
+                ],
+                edges: vec![RouteMapEdge {
+                    from: "a".into(),
+                    to: "b".into(),
+                    label: Some("68 km/h".into()),
+                    status: RouteEdgeStatus::Predicted,
+                }],
+                footer: Some("预计 19:54 抵达江北高速收费站".into()),
+            }),
+            animate_stream: false,
+        });
+        state.ai.entries.push(AiEntry::AssistantReply {
+            segments: vec!["已自动报案。".into()],
+            proactive_badge: None,
+            card: Some(AiEvidenceCard::ChecklistStatus {
+                title: "自动报案回执".into(),
+                badge: Some("已受理".into()),
+                items: vec![ChecklistRow {
+                    time: Some("19:36:18".into()),
+                    label: "省厅打拐办加密上传成功".into(),
+                    detail: Some("受理号：20080808-JX-0904".into()),
+                    status: ToolStatus::Done,
+                }],
+            }),
+            animate_stream: false,
+        });
+        let mut layers = vec![];
+        emit_gemini_agent_window(&state, &mut tc, GeminiInput::default(), &mut layers);
+        assert!(layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "氪")));
+        assert!(layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "高")));
+        assert!(layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "正在处理 ∨")));
+        assert!(layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text.contains("正在深入思考"))));
+
+        // Verify TrafficCamPage browser branch
+        state.browser.open = true;
+        state.browser.site_header = "江城交通路况信息网".into();
+        state.browser.traffic_cam = Some(TrafficCamPage {
+            cam_name: "江北高速收费站入口".into(),
+            cam_id: "CAM-02".into(),
+            timestamp: "2008-08-08 19:54:15".into(),
+            refresh_note: "320×240 · 每15秒自动刷新".into(),
+            image: "dummy.png".into(),
+            highlight_box: Some(NormRect::new(0.32, 0.44, 0.28, 0.24)),
+            highlight_label: Some("目标车：江B·7K942".into()),
+            status_banner: Some("警车已设卡逼停".into()),
+            thumbs: vec![TrafficCamThumb {
+                label: "江北收费站".into(),
+                time: Some("19:54".into()),
+                active: true,
+                alert: true,
+            }],
+        });
+        let mut b_layers = vec![];
+        browser_page(&state, &mut tc, &mut b_layers, NormRect::new(0.5, 0.1, 0.46, 0.78));
+        assert!(b_layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text.contains("CAM-02"))));
+        assert!(b_layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "目标车：江B·7K942")));
+    }
 }
 
-/// Optional light ChatGPT skin (when user explicitly sets `ai_skin: chat_gpt`).
+/// Legacy light ChatGPT skin kept for fallback reference.
+#[allow(dead_code)]
 fn emit_chatgpt_light_window(
     state: &DesktopState,
     tc: &mut TextCompiler,
@@ -2324,7 +2815,11 @@ fn emit_chatgpt_light_window(
     });
 }
 
-fn measure_evidence_card_height(card: &AiEvidenceCard, w: f32, tc: &mut TextCompiler) -> f32 {
+pub(crate) fn measure_evidence_card_height(
+    card: &AiEvidenceCard,
+    w: f32,
+    tc: &mut TextCompiler,
+) -> f32 {
     match card {
         AiEvidenceCard::Waveform { .. } => 0.198,
         AiEvidenceCard::Timeline { title, entries } => {
@@ -2347,11 +2842,57 @@ fn measure_evidence_card_height(card: &AiEvidenceCard, w: f32, tc: &mut TextComp
             0.070 + bh + 0.024
         }
         AiEvidenceCard::FileChip { .. } => 0.068,
+        AiEvidenceCard::SuperResCompare { findings, .. } => {
+            if findings.is_empty() {
+                0.242
+            } else {
+                0.284
+            }
+        }
+        AiEvidenceCard::RouteMap { footer, .. } => {
+            if footer.is_some() {
+                0.312
+            } else {
+                0.282
+            }
+        }
+        AiEvidenceCard::ChecklistStatus { items, .. } => {
+            let mut h = 0.054;
+            let text_w = (w - 0.058).max(0.08);
+            for item in items {
+                let head = if let Some(tm) = &item.time {
+                    format!("[{}] {}", tm, item.label)
+                } else {
+                    item.label.clone()
+                };
+                let hh = measure_norm_h(tc, &head, text_w, 11.6, 1.32, true);
+                let dh = item
+                    .detail
+                    .as_deref()
+                    .map(|d| measure_norm_h(tc, d, text_w, 10.4, 1.28, false) + 0.004)
+                    .unwrap_or(0.0);
+                h += (hh + dh + 0.016).max(0.040) + 0.007;
+            }
+            h + 0.010
+        }
+        AiEvidenceCard::GeneratedImage { .. } => 0.258,
+        AiEvidenceCard::GeneratedAudio { .. } => 0.132,
+        AiEvidenceCard::WebSearchResults { sources, .. } => {
+            let rows = sources.len().min(6).div_ceil(2).max(1) as f32;
+            0.056 + rows * 0.036 + 0.012
+        }
+        AiEvidenceCard::CodeExecution {
+            code, output_lines, ..
+        } => {
+            let code_lines = code.lines().count().clamp(1, 5) as f32;
+            let out_lines = output_lines.len().min(3) as f32;
+            0.048 + code_lines * 0.024 + if out_lines > 0.0 { 0.028 + out_lines * 0.022 } else { 0.0 } + 0.018
+        }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_evidence_card(
+pub(crate) fn emit_evidence_card(
     card: &AiEvidenceCard,
     x: f32,
     y: f32,
@@ -2808,6 +3349,1180 @@ fn emit_evidence_card(
             ));
             h
         }
+        AiEvidenceCard::SuperResCompare {
+            title,
+            engine_label,
+            before_image,
+            before_label,
+            after_image,
+            after_label,
+            findings,
+        } => {
+            let h = measure_evidence_card_height(card, w, tc);
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, h),
+                radius_px: 13.0,
+                color: Rgba::rgb(20, 23, 31),
+                gradient_end_color: None,
+                border_color: Some(Rgba::rgb(58, 72, 108)),
+                border_width: 1.3,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            // Engine badge header
+            layers.push(Layer::SvgInline {
+                svg: SVG_GEMINI_SPARKLE_MINI.to_string(),
+                rect: NormRect::new(x + 0.012, y + 0.011, 0.014, 0.022),
+                opacity: 1.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(scrolled_text(
+                engine_label,
+                NormRect::new(x + 0.030, y + 0.010, w - 0.044, 0.022),
+                11.5,
+                Rgba::rgb(138, 186, 255),
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            layers.push(scrolled_text(
+                title,
+                NormRect::new(x + 0.012, y + 0.033, w - 0.024, 0.024),
+                12.8,
+                ink,
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            // Side-by-side Before -> After frames
+            let gap_mid = 0.026;
+            let box_w = ((w - 0.024 - gap_mid) * 0.5).max(0.06);
+            let box_y = y + 0.062;
+            let box_h = 0.144;
+            let lx = x + 0.012;
+            let rx = lx + box_w + gap_mid;
+
+            // Left: Before (2008 low-res)
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(lx, box_y, box_w, box_h),
+                radius_px: 8.0,
+                color: Rgba::rgb(14, 15, 20),
+                gradient_end_color: None,
+                border_color: Some(Rgba::rgb(108, 76, 78)),
+                border_width: 1.2,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(Layer::Image {
+                path: before_image.clone(),
+                rect: NormRect::new(lx + 0.002, box_y + 0.002, box_w - 0.004, box_h - 0.028),
+                fit: ImageFit::Cover,
+                opacity: 1.0,
+                opacity_end: None,
+                grayscale: false,
+                contrast: 1.0,
+                zoom_start: 1.0,
+                zoom_end: 1.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+                clip_rect: clip,
+            });
+            layers.push(scrolled_text(
+                before_label,
+                NormRect::new(lx + 0.004, box_y + box_h - 0.024, box_w - 0.008, 0.022),
+                10.5,
+                Rgba::rgb(198, 174, 174),
+                TextAlign::Center,
+                false,
+                clip,
+                0.0,
+                0.0,
+            ));
+
+            // Center arrow
+            layers.push(scrolled_text(
+                "→",
+                NormRect::new(lx + box_w, box_y + box_h * 0.36, gap_mid, 0.032),
+                16.0,
+                Rgba::rgb(112, 182, 255),
+                TextAlign::Center,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+
+            // Right: After (Nano Banana Super-Res)
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(rx, box_y, box_w, box_h),
+                radius_px: 8.0,
+                color: Rgba::rgb(14, 18, 28),
+                gradient_end_color: None,
+                border_color: Some(Rgba::rgb(78, 152, 255)),
+                border_width: 1.5,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(Layer::Image {
+                path: after_image.clone(),
+                rect: NormRect::new(rx + 0.002, box_y + 0.002, box_w - 0.004, box_h - 0.028),
+                fit: ImageFit::Cover,
+                opacity: 1.0,
+                opacity_end: None,
+                grayscale: false,
+                contrast: 1.06,
+                zoom_start: 1.0,
+                zoom_end: 1.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+                clip_rect: clip,
+            });
+            layers.push(scrolled_text(
+                after_label,
+                NormRect::new(rx + 0.004, box_y + box_h - 0.024, box_w - 0.008, 0.022),
+                10.5,
+                Rgba::rgb(148, 212, 255),
+                TextAlign::Center,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+
+            // Bottom findings tags
+            if !findings.is_empty() {
+                let fy = box_y + box_h + 0.012;
+                let count = findings.len().min(3);
+                let tag_gap = 0.008;
+                let tag_w = ((w - 0.024 - tag_gap * (count.saturating_sub(1) as f32))
+                    / count as f32)
+                    .max(0.05);
+                for (fi, finding) in findings.iter().take(3).enumerate() {
+                    let fx = x + 0.012 + fi as f32 * (tag_w + tag_gap);
+                    let is_primary = fi == 0;
+                    layers.push(Layer::RoundedRect {
+                        rect: NormRect::new(fx, fy, tag_w, 0.032),
+                        radius_px: 7.0,
+                        color: if is_primary {
+                            Rgba::rgb(58, 24, 30)
+                        } else {
+                            Rgba::rgb(24, 38, 58)
+                        },
+                        gradient_end_color: None,
+                        border_color: Some(if is_primary {
+                            Rgba::rgb(220, 86, 86)
+                        } else {
+                            Rgba::rgb(72, 134, 214)
+                        }),
+                        border_width: 1.0,
+                        shadow_color: None,
+                        shadow_blur_px: 0.0,
+                        shadow_offset_y: 0.0,
+                        clip_rect: clip,
+                        scroll_y_start: 0.0,
+                        scroll_y_end: 0.0,
+                        visible_start: 0.0,
+                        visible_end: 1.0,
+                    });
+                    layers.push(scrolled_text(
+                        finding,
+                        NormRect::new(fx + 0.004, fy + 0.005, tag_w - 0.008, 0.024),
+                        10.8,
+                        if is_primary {
+                            Rgba::rgb(255, 178, 172)
+                        } else {
+                            Rgba::rgb(174, 218, 255)
+                        },
+                        TextAlign::Center,
+                        true,
+                        clip,
+                        0.0,
+                        0.0,
+                    ));
+                }
+            }
+            h
+        }
+        AiEvidenceCard::RouteMap {
+            title,
+            subtitle,
+            nodes,
+            edges,
+            footer,
+        } => {
+            let h = measure_evidence_card_height(card, w, tc);
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, h),
+                radius_px: 13.0,
+                color: Rgba::rgb(18, 22, 30),
+                gradient_end_color: None,
+                border_color: Some(Rgba::rgb(52, 68, 96)),
+                border_width: 1.3,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(scrolled_text(
+                title,
+                NormRect::new(x + 0.014, y + 0.010, w - 0.028, 0.024),
+                13.0,
+                Rgba::rgb(142, 206, 255),
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            if let Some(sub) = subtitle {
+                layers.push(scrolled_text(
+                    sub,
+                    NormRect::new(x + 0.014, y + 0.032, w - 0.028, 0.020),
+                    10.6,
+                    muted,
+                    TextAlign::Left,
+                    false,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+            let map_x = x + 0.012;
+            let map_y = y + 0.056;
+            let map_w = w - 0.024;
+            let map_h = 0.214;
+            let svg = build_route_map_svg(nodes, edges);
+            layers.push(Layer::SvgInline {
+                svg,
+                rect: NormRect::new(map_x, map_y, map_w, map_h),
+                opacity: 1.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            // Native crisp CJK labels for edges (with subtle dark backing pill for readability)
+            for edge in edges {
+                if let Some(lbl) = &edge.label {
+                    let from_n = nodes.iter().find(|n| n.id == edge.from);
+                    let to_n = nodes.iter().find(|n| n.id == edge.to);
+                    if let (Some(a), Some(b)) = (from_n, to_n) {
+                        let mx = map_x + ((a.x + b.x) * 0.5) * map_w;
+                        let my = map_y + ((a.y + b.y) * 0.5) * map_h;
+                        let (tw, _) = measure_norm_bounds(tc, lbl, map_w * 0.40, 9.8, 1.2, true);
+                        let lw = (tw + 0.010).clamp(0.046, map_w * 0.40);
+                        let lx = (mx - lw * 0.5).clamp(map_x + 0.004, map_x + map_w - lw - 0.004);
+                        let ly = (my - 0.020).clamp(map_y + 0.004, map_y + map_h - 0.022);
+                        let col = match edge.status {
+                            RouteEdgeStatus::Confirmed => Rgba::rgb(122, 224, 255),
+                            RouteEdgeStatus::Predicted => Rgba::rgb(255, 198, 108),
+                            RouteEdgeStatus::Excluded => Rgba::rgb(245, 128, 128),
+                            RouteEdgeStatus::Blocked => Rgba::rgb(255, 226, 98),
+                        };
+                        layers.push(Layer::RoundedRect {
+                            rect: NormRect::new(lx, ly, lw, 0.019),
+                            radius_px: 4.0,
+                            color: Rgba::new(11, 17, 28, 220),
+                            gradient_end_color: None,
+                            border_color: None,
+                            border_width: 0.0,
+                            shadow_color: None,
+                            shadow_blur_px: 0.0,
+                            shadow_offset_y: 0.0,
+                            clip_rect: clip,
+                            scroll_y_start: 0.0,
+                            scroll_y_end: 0.0,
+                            visible_start: 0.0,
+                            visible_end: 1.0,
+                        });
+                        layers.push(scrolled_text(
+                            lbl,
+                            NormRect::new(lx + 0.002, ly + 0.001, lw - 0.004, 0.018),
+                            9.8,
+                            col,
+                            TextAlign::Center,
+                            true,
+                            clip,
+                            0.0,
+                            0.0,
+                        ));
+                    }
+                }
+            }
+            // Native crisp CJK labels for nodes (with dark translucent pill to prevent overlap)
+            for node in nodes {
+                let nx = map_x + node.x.clamp(0.06, 0.94) * map_w;
+                let ny = map_y + node.y.clamp(0.10, 0.90) * map_h;
+                let full_lbl = if let Some(tm) = &node.time {
+                    format!("{} {}", node.label, tm)
+                } else {
+                    node.label.clone()
+                };
+                let (tw, _) = measure_norm_bounds(tc, &full_lbl, map_w * 0.44, 10.2, 1.2, true);
+                let lw = (tw + 0.012).clamp(0.056, map_w * 0.44);
+                let lx = (nx - lw * 0.5).clamp(map_x + 0.003, map_x + map_w - lw - 0.003);
+                let place_above = node.y > 0.65;
+                let ly = if place_above {
+                    (ny - 0.032).max(map_y + 0.003)
+                } else {
+                    (ny + 0.014).min(map_y + map_h - 0.024)
+                };
+                let label_color = match node.kind {
+                    RouteNodeKind::Excluded => Rgba::rgb(245, 148, 148),
+                    RouteNodeKind::Target | RouteNodeKind::Intercept => Rgba::rgb(255, 206, 122),
+                    RouteNodeKind::Cam => Rgba::rgb(168, 232, 255),
+                    _ => ink,
+                };
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(lx, ly, lw, 0.021),
+                    radius_px: 4.0,
+                    color: Rgba::new(11, 17, 28, 226),
+                    gradient_end_color: None,
+                    border_color: None,
+                    border_width: 0.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: 0.0,
+                    visible_end: 1.0,
+                });
+                layers.push(scrolled_text(
+                    &full_lbl,
+                    NormRect::new(lx + 0.003, ly + 0.002, lw - 0.006, 0.019),
+                    10.2,
+                    label_color,
+                    TextAlign::Center,
+                    matches!(
+                        node.kind,
+                        RouteNodeKind::Target | RouteNodeKind::Intercept | RouteNodeKind::Cam
+                    ),
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+            if let Some(ft) = footer {
+                layers.push(scrolled_text(
+                    ft,
+                    NormRect::new(x + 0.014, map_y + map_h + 0.008, w - 0.028, 0.024),
+                    11.4,
+                    Rgba::rgb(255, 206, 116),
+                    TextAlign::Left,
+                    true,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+            h
+        }
+        AiEvidenceCard::ChecklistStatus {
+            title,
+            badge,
+            items,
+        } => {
+            let h = measure_evidence_card_height(card, w, tc);
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, h),
+                radius_px: 13.0,
+                color: Rgba::rgb(20, 24, 32),
+                gradient_end_color: None,
+                border_color: Some(Rgba::rgb(52, 82, 118)),
+                border_width: 1.3,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(scrolled_text(
+                title,
+                NormRect::new(x + 0.014, y + 0.012, w * 0.66, 0.026),
+                12.8,
+                Rgba::rgb(154, 214, 255),
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            if let Some(bg) = badge {
+                let bw = (w * 0.30).min(0.115);
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(x + w - bw - 0.012, y + 0.010, bw, 0.026),
+                    radius_px: 8.0,
+                    color: Rgba::rgb(22, 64, 52),
+                    gradient_end_color: None,
+                    border_color: Some(Rgba::rgb(68, 188, 134)),
+                    border_width: 1.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: 0.0,
+                    visible_end: 1.0,
+                });
+                layers.push(scrolled_text(
+                    bg,
+                    NormRect::new(x + w - bw - 0.010, y + 0.013, bw - 0.004, 0.022),
+                    10.2,
+                    Rgba::rgb(148, 245, 194),
+                    TextAlign::Center,
+                    true,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+            let mut cy = y + 0.050;
+            let text_w = (w - 0.058).max(0.08);
+            for (idx, item) in items.iter().enumerate() {
+                let head = if let Some(tm) = &item.time {
+                    format!("[{}] {}", tm, item.label)
+                } else {
+                    item.label.clone()
+                };
+                let hh = measure_norm_h(tc, &head, text_w, 11.6, 1.32, true);
+                let dh = item
+                    .detail
+                    .as_deref()
+                    .map(|d| measure_norm_h(tc, d, text_w, 10.4, 1.28, false) + 0.004)
+                    .unwrap_or(0.0);
+                let rh = (hh + dh + 0.016).max(0.040);
+                let vis_s = (idx as f32 * 0.18).min(0.54);
+                let is_alert = item.status == ToolStatus::Alert;
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(x + 0.012, cy, w - 0.024, rh),
+                    radius_px: 9.0,
+                    color: if is_alert {
+                        Rgba::rgb(46, 20, 24)
+                    } else {
+                        Rgba::rgb(28, 32, 42)
+                    },
+                    gradient_end_color: None,
+                    border_color: Some(if is_alert {
+                        Rgba::rgb(186, 62, 62)
+                    } else {
+                        Rgba::rgb(46, 54, 70)
+                    }),
+                    border_width: 1.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: vis_s,
+                    visible_end: 1.0,
+                });
+                let badge_svg = if is_alert {
+                    SVG_ALERT_RED
+                } else {
+                    SVG_CHECK_GREEN
+                };
+                layers.push(Layer::SvgInline {
+                    svg: badge_svg.to_string(),
+                    rect: NormRect::new(x + 0.020, cy + 0.008, 0.013, 0.020),
+                    opacity: 1.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: vis_s,
+                    visible_end: 1.0,
+                });
+                layers.push(Layer::TextBox {
+                    reading_role: None,
+                    text: head,
+                    rect: NormRect::new(x + 0.038, cy + 0.006, text_w, hh + 0.004),
+                    font_size: 11.6,
+                    line_height: 1.32,
+                    color: if is_alert {
+                        Rgba::rgb(255, 178, 178)
+                    } else {
+                        ink
+                    },
+                    font_family: Some(SCREENLIFE_SANS.into()),
+                    bold: true,
+                    align: TextAlign::Left,
+                    typewriter: None,
+                    redact_words: vec![],
+                    corrupt: None,
+                    glow_color: None,
+                    glow_radius: 0,
+                    shadow_color: None,
+                    strikethrough: None,
+                    visible_start: vis_s,
+                    visible_end: 1.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    highlight_bg: None,
+                });
+                if let Some(det) = &item.detail {
+                    layers.push(Layer::TextBox {
+                        reading_role: None,
+                        text: det.clone(),
+                        rect: NormRect::new(x + 0.038, cy + 0.009 + hh, text_w, dh + 0.004),
+                        font_size: 10.4,
+                        line_height: 1.28,
+                        color: muted,
+                        font_family: Some(SCREENLIFE_SANS.into()),
+                        bold: false,
+                        align: TextAlign::Left,
+                        typewriter: None,
+                        redact_words: vec![],
+                        corrupt: None,
+                        glow_color: None,
+                        glow_radius: 0,
+                        shadow_color: None,
+                        strikethrough: None,
+                        visible_start: vis_s,
+                        visible_end: 1.0,
+                        clip_rect: clip,
+                        scroll_y_start: 0.0,
+                        scroll_y_end: 0.0,
+                        highlight_bg: None,
+                    });
+                }
+                cy += rh + 0.007;
+            }
+            h
+        }
+        AiEvidenceCard::GeneratedImage {
+            prompt,
+            image,
+            model_label,
+            aspect_label,
+        } => {
+            let h = measure_evidence_card_height(card, w, tc);
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, h),
+                radius_px: 14.0,
+                color: card_bg,
+                gradient_end_color: None,
+                border_color: Some(border),
+                border_width: 1.1,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            let badge_txt = format!(
+                "{} · {}",
+                if model_label.is_empty() {
+                    "图像生成"
+                } else {
+                    model_label.as_str()
+                },
+                if aspect_label.is_empty() {
+                    "16:9"
+                } else {
+                    aspect_label.as_str()
+                }
+            );
+            layers.push(scrolled_text(
+                &badge_txt,
+                NormRect::new(x + 0.012, y + 0.010, w - 0.024, 0.022),
+                11.0,
+                muted,
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            let img_rect = NormRect::new(x + 0.012, y + 0.036, w - 0.024, h - 0.078);
+            layers.push(Layer::RoundedRect {
+                rect: img_rect,
+                radius_px: 10.0,
+                color: if dark_mode {
+                    Rgba::rgb(18, 20, 26)
+                } else {
+                    Rgba::rgb(236, 238, 242)
+                },
+                gradient_end_color: None,
+                border_color: Some(border),
+                border_width: 0.8,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(Layer::Image {
+                path: image.clone(),
+                rect: img_rect,
+                fit: ImageFit::Cover,
+                opacity: 1.0,
+                opacity_end: None,
+                grayscale: false,
+                contrast: 1.0,
+                zoom_start: 1.0,
+                zoom_end: 1.03,
+                visible_start: 0.08,
+                visible_end: 1.0,
+                clip_rect: clip,
+            });
+            layers.push(scrolled_text(
+                &caption(prompt, 44),
+                NormRect::new(x + 0.012, y + h - 0.032, w - 0.024, 0.024),
+                10.6,
+                muted,
+                TextAlign::Left,
+                false,
+                clip,
+                0.0,
+                0.0,
+            ));
+            h
+        }
+        AiEvidenceCard::GeneratedAudio {
+            title,
+            voice_label,
+            duration_label,
+            script_preview,
+        } => {
+            let h = measure_evidence_card_height(card, w, tc);
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, h),
+                radius_px: 14.0,
+                color: card_bg,
+                gradient_end_color: None,
+                border_color: Some(border),
+                border_width: 1.1,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            // Play circle icon on left
+            let play_svg = if dark_mode {
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><circle cx="18" cy="18" r="17" fill="#4285F4"/><polygon points="14,11 26,18 14,25" fill="#FFFFFF"/></svg>"##
+            } else {
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><circle cx="18" cy="18" r="17" fill="#1F2329"/><polygon points="14,11 26,18 14,25" fill="#FFFFFF"/></svg>"##
+            };
+            layers.push(Layer::SvgInline {
+                svg: play_svg.to_string(),
+                rect: NormRect::new(x + 0.014, y + 0.018, 0.026, 0.044),
+                opacity: 1.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(scrolled_text(
+                &format!("{title} · {voice_label}"),
+                NormRect::new(x + 0.048, y + 0.014, w - 0.11, 0.024),
+                12.0,
+                ink,
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            layers.push(scrolled_text(
+                duration_label,
+                NormRect::new(x + w - 0.062, y + 0.015, 0.050, 0.022),
+                11.0,
+                muted,
+                TextAlign::Right,
+                false,
+                clip,
+                0.0,
+                0.0,
+            ));
+            // Crisp full-width speech waveform strip with active played bars & playhead
+            let played_col = if dark_mode { "#8AB4F8" } else { "#D97757" };
+            let rest_col = if dark_mode { "#4C5262" } else { "#D4D0C6" };
+            let mut wf = String::from(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 44" preserveAspectRatio="none">"##,
+            );
+            let amps = [
+                10, 18, 28, 22, 34, 40, 26, 16, 30, 38, 32, 20, 14, 24, 36, 42, 28, 18, 24, 34,
+                30, 22, 16, 26, 38, 32, 20, 14, 24, 30, 26, 18, 12, 22, 28, 20, 16, 12, 18, 10,
+            ];
+            for (i, &amp) in amps.iter().enumerate() {
+                let bx = 2 + i * 9;
+                let by = (44 - amp) / 2;
+                let fill = if i < 16 { played_col } else { rest_col };
+                wf.push_str(&format!(
+                    r##"<rect x="{bx}" y="{by}" width="5" height="{amp}" rx="2.5" fill="{fill}"/>"##
+                ));
+            }
+            wf.push_str("</svg>");
+            layers.push(Layer::SvgInline {
+                svg: wf,
+                rect: NormRect::new(x + 0.048, y + 0.044, w - 0.064, 0.042),
+                opacity: 0.96,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            if !script_preview.is_empty() {
+                layers.push(scrolled_text(
+                    &format!("“{}”", caption(script_preview, 42)),
+                    NormRect::new(x + 0.014, y + h - 0.032, w - 0.028, 0.024),
+                    10.8,
+                    muted,
+                    TextAlign::Left,
+                    false,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+            h
+        }
+        AiEvidenceCard::WebSearchResults { query, sources } => {
+            let h = measure_evidence_card_height(card, w, tc);
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, h),
+                radius_px: 12.0,
+                color: card_bg,
+                gradient_end_color: None,
+                border_color: Some(border),
+                border_width: 1.0,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(scrolled_text(
+                &format!("搜索：{query}"),
+                NormRect::new(x + 0.014, y + 0.012, w - 0.028, 0.024),
+                11.8,
+                ink,
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            let pill_bg = if dark_mode {
+                Rgba::rgb(36, 40, 50)
+            } else {
+                Rgba::rgb(242, 244, 248)
+            };
+            let col_w = (w - 0.036) * 0.5;
+            for (i, src) in sources.iter().take(6).enumerate() {
+                let col = (i % 2) as f32;
+                let row = (i / 2) as f32;
+                let px = x + 0.012 + col * (col_w + 0.012);
+                let py = y + 0.044 + row * 0.036;
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(px, py, col_w, 0.028),
+                    radius_px: 14.0,
+                    color: pill_bg,
+                    gradient_end_color: None,
+                    border_color: Some(border),
+                    border_width: 0.8,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: 0.0,
+                    visible_end: 1.0,
+                });
+                layers.push(scrolled_text(
+                    &caption(src, 20),
+                    NormRect::new(px + 0.010, py + 0.005, col_w - 0.020, 0.020),
+                    10.4,
+                    muted,
+                    TextAlign::Left,
+                    false,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+            h
+        }
+        AiEvidenceCard::CodeExecution {
+            language,
+            code,
+            output_lines,
+            alert,
+        } => {
+            let h = measure_evidence_card_height(card, w, tc);
+            let code_bg = if dark_mode {
+                Rgba::rgb(17, 19, 24)
+            } else {
+                Rgba::rgb(246, 247, 249)
+            };
+            let hdr_bg = if dark_mode {
+                Rgba::rgb(32, 35, 43)
+            } else {
+                Rgba::rgb(235, 237, 242)
+            };
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, h),
+                radius_px: 12.0,
+                color: code_bg,
+                gradient_end_color: None,
+                border_color: Some(if *alert {
+                    Rgba::rgb(196, 68, 68)
+                } else {
+                    border
+                }),
+                border_width: 1.1,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(x, y, w, 0.032),
+                radius_px: 10.0,
+                color: hdr_bg,
+                gradient_end_color: None,
+                border_color: None,
+                border_width: 0.0,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+            layers.push(scrolled_text(
+                &format!("{language}  ·  沙盒执行"),
+                NormRect::new(x + 0.012, y + 0.007, w - 0.024, 0.020),
+                10.6,
+                muted,
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            let snippet: String = code.lines().take(5).collect::<Vec<_>>().join("\n");
+            let code_lines = code.lines().count().clamp(1, 5) as f32;
+            layers.push(scrolled_text(
+                &snippet,
+                NormRect::new(x + 0.012, y + 0.040, w - 0.024, code_lines * 0.024 + 0.006),
+                11.0,
+                if dark_mode {
+                    Rgba::rgb(186, 224, 255)
+                } else {
+                    Rgba::rgb(32, 48, 72)
+                },
+                TextAlign::Left,
+                false,
+                clip,
+                0.0,
+                0.0,
+            ));
+            if !output_lines.is_empty() {
+                let out_y = y + 0.048 + code_lines * 0.024;
+                let out_txt: String = output_lines
+                    .iter()
+                    .take(3)
+                    .map(|l| format!("> {l}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                layers.push(scrolled_text(
+                    &out_txt,
+                    NormRect::new(
+                        x + 0.012,
+                        out_y,
+                        w - 0.024,
+                        output_lines.len().min(3) as f32 * 0.022 + 0.010,
+                    ),
+                    10.6,
+                    if *alert {
+                        Rgba::rgb(255, 132, 132)
+                    } else if dark_mode {
+                        Rgba::rgb(138, 226, 174)
+                    } else {
+                        Rgba::rgb(22, 118, 68)
+                    },
+                    TextAlign::Left,
+                    false,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+            h
+        }
+    }
+}
+
+fn build_route_map_svg(nodes: &[RouteMapNode], edges: &[RouteMapEdge]) -> String {
+    let vw = 440.0f32;
+    let vh = 230.0f32;
+    let mut s = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}">
+  <rect x="0" y="0" width="{vw}" height="{vh}" rx="8" fill="#0B111C" stroke="#24344E" stroke-width="1.5"/>
+  <g stroke="#162338" stroke-width="1">"##
+    );
+    for i in 1..8 {
+        let gx = vw * (i as f32 / 8.0);
+        s.push_str(&format!(r##"<line x1="{gx:.1}" y1="0" x2="{gx:.1}" y2="{vh}"/>"##));
+    }
+    for j in 1..5 {
+        let gy = vh * (j as f32 / 5.0);
+        s.push_str(&format!(r##"<line x1="0" y1="{gy:.1}" x2="{vw}" y2="{gy:.1}"/>"##));
+    }
+    s.push_str("</g>");
+
+    // Subtle river/railway diagonal ambiance
+    s.push_str(
+        r##"<path d="M 0 185 Q 140 165 260 120 T 440 70" fill="none" stroke="#182C46" stroke-width="9" opacity="0.55"/>"##,
+    );
+
+    // Directed route edges
+    for edge in edges {
+        let from_n = nodes.iter().find(|n| n.id == edge.from);
+        let to_n = nodes.iter().find(|n| n.id == edge.to);
+        if let (Some(a), Some(b)) = (from_n, to_n) {
+            let x1 = a.x.clamp(0.06, 0.94) * vw;
+            let y1 = a.y.clamp(0.10, 0.90) * vh;
+            let x2 = b.x.clamp(0.06, 0.94) * vw;
+            let y2 = b.y.clamp(0.10, 0.90) * vh;
+            let (stroke, width, dash) = match edge.status {
+                RouteEdgeStatus::Confirmed => ("#38BDF8", 3.4, ""),
+                RouteEdgeStatus::Predicted => ("#F97316", 3.2, r#"stroke-dasharray="7 5""#),
+                RouteEdgeStatus::Excluded => ("#DC2626", 2.0, r#"stroke-dasharray="4 4""#),
+                RouteEdgeStatus::Blocked => ("#FACC15", 2.6, r#"stroke-dasharray="6 3""#),
+            };
+            s.push_str(&format!(
+                r##"<line x1="{x1:.1}" y1="{y1:.1}" x2="{x2:.1}" y2="{y2:.1}" stroke="{stroke}" stroke-width="{width}" stroke-linecap="round" {dash}/>"##
+            ));
+            if edge.status == RouteEdgeStatus::Excluded {
+                let mx = (x1 + x2) * 0.5;
+                let my = (y1 + y2) * 0.5;
+                s.push_str(&format!(
+                    r##"<g stroke="#EF4444" stroke-width="2.2" stroke-linecap="round"><line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}"/><line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}"/></g>"##,
+                    mx - 5.0,
+                    my - 5.0,
+                    mx + 5.0,
+                    my + 5.0,
+                    mx + 5.0,
+                    my - 5.0,
+                    mx - 5.0,
+                    my + 5.0
+                ));
+            }
+        }
+    }
+
+    // Node markers
+    for node in nodes {
+        let cx = node.x.clamp(0.06, 0.94) * vw;
+        let cy = node.y.clamp(0.10, 0.90) * vh;
+        match node.kind {
+            RouteNodeKind::Origin => {
+                s.push_str(&format!(
+                    r##"<circle cx="{cx:.1}" cy="{cy:.1}" r="6.5" fill="#E2E8F0" stroke="#38BDF8" stroke-width="2.2"/>"##
+                ));
+            }
+            RouteNodeKind::Cam => {
+                s.push_str(&format!(
+                    r##"<circle cx="{cx:.1}" cy="{cy:.1}" r="11" fill="#38BDF8" opacity="0.22"/><circle cx="{cx:.1}" cy="{cy:.1}" r="6" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1.8"/>"##
+                ));
+            }
+            RouteNodeKind::Blind => {
+                s.push_str(&format!(
+                    r##"<circle cx="{cx:.1}" cy="{cy:.1}" r="7" fill="#1E293B" stroke="#94A3B8" stroke-width="2" stroke-dasharray="3 2"/>"##
+                ));
+            }
+            RouteNodeKind::Excluded => {
+                s.push_str(&format!(
+                    r##"<circle cx="{cx:.1}" cy="{cy:.1}" r="6" fill="#450A0A" stroke="#EF4444" stroke-width="2"/>"##
+                ));
+            }
+            RouteNodeKind::Target | RouteNodeKind::Intercept => {
+                s.push_str(&format!(
+                    r##"<circle cx="{cx:.1}" cy="{cy:.1}" r="14" fill="#EF4444" opacity="0.24"/><circle cx="{cx:.1}" cy="{cy:.1}" r="8.5" fill="#F97316" stroke="#FEF08A" stroke-width="2.2"/>"##
+                ));
+            }
+        }
+    }
+    s.push_str("</svg>");
+    s
+}
+
+const SOGOU_POPUP_H_PX: f32 = 54.0;
+const SOGOU_PAD_LEFT_PX: f32 = 9.5;
+const SOGOU_PAD_RIGHT_PX: f32 = 13.5;
+const SOGOU_CAND_GAP_PX: f32 = 12.0;
+const SOGOU_IDX_WORD_GAP_PX: f32 = 0.5;
+const SOGOU_PY_LEFT_PX: f32 = 29.5;
+const SOGOU_PY_FONT: &str = "cjk-sans";
+
+/// Splits a numbered Sogou candidate like `"2.北站"` into `(Some("2."), "北站")`.
+fn split_sogou_candidate(choice: &str) -> (Option<&str>, &str) {
+    let bytes = choice.as_bytes();
+    let mut digits = 0usize;
+    while digits < bytes.len() && bytes[digits].is_ascii_digit() {
+        digits += 1;
+    }
+    if digits > 0 && digits < bytes.len() && bytes[digits] == b'.' {
+        let split = digits + 1;
+        let word = choice[split..].trim_start();
+        if !word.is_empty() {
+            return (Some(&choice[..split]), word);
+        }
+    }
+    (None, choice)
+}
+
+struct SogouCandidateSlot<'a> {
+    full: &'a str,
+    prefix: Option<&'a str>,
+    word: &'a str,
+    prefix_w: f32,
+    word_w: f32,
+    total_w: f32,
+}
+
+struct SogouPopupMetrics<'a> {
+    w_px: f32,
+    h_px: f32,
+    py_w_px: f32,
+    slots: Vec<SogouCandidateSlot<'a>>,
+}
+
+fn measure_sogou_popup<'a>(
+    pinyin: &str,
+    choices: &'a [String],
+    tc: &mut TextCompiler,
+) -> SogouPopupMetrics<'a> {
+    let font = crate::xp::XP_FONT;
+    let py_w_px = if pinyin.is_empty() {
+        0.0
+    } else {
+        tc.measure_text_bounds(pinyin, 4096.0, 12.4, 1.2, Some(SOGOU_PY_FONT), false)
+            .0
+    };
+
+    let mut slots = Vec::with_capacity(choices.len().min(5));
+    let mut cand_row_w = SOGOU_PAD_LEFT_PX + SOGOU_PAD_RIGHT_PX;
+    for (idx, choice) in choices.iter().take(5).enumerate() {
+        let slot = if idx == 0 {
+            let full_w = tc
+                .measure_text_bounds(choice, 4096.0, 13.0, 1.2, Some(font), false)
+                .0;
+            SogouCandidateSlot {
+                full: choice.as_str(),
+                prefix: None,
+                word: choice.as_str(),
+                prefix_w: 0.0,
+                word_w: full_w,
+                total_w: full_w,
+            }
+        } else {
+            let (prefix, word) = split_sogou_candidate(choice);
+            if let Some(p) = prefix {
+                let prefix_w = tc
+                    .measure_text_bounds(p, 4096.0, 13.0, 1.2, Some(font), false)
+                    .0;
+                let word_w = tc
+                    .measure_text_bounds(word, 4096.0, 13.0, 1.2, Some(font), false)
+                    .0;
+                SogouCandidateSlot {
+                    full: choice.as_str(),
+                    prefix: Some(p),
+                    word,
+                    prefix_w,
+                    word_w,
+                    total_w: prefix_w + SOGOU_IDX_WORD_GAP_PX + word_w,
+                }
+            } else {
+                let word_w = tc
+                    .measure_text_bounds(word, 4096.0, 13.0, 1.2, Some(font), false)
+                    .0;
+                SogouCandidateSlot {
+                    full: choice.as_str(),
+                    prefix: None,
+                    word,
+                    prefix_w: 0.0,
+                    word_w,
+                    total_w: word_w,
+                }
+            }
+        };
+        if idx > 0 {
+            cand_row_w += SOGOU_CAND_GAP_PX;
+        }
+        cand_row_w += slot.total_w;
+        slots.push(slot);
+    }
+
+    let pinyin_row_w = SOGOU_PY_LEFT_PX + py_w_px + 44.0;
+    let w_px = cand_row_w.max(pinyin_row_w).clamp(178.0, 540.0);
+    SogouPopupMetrics {
+        w_px,
+        h_px: SOGOU_POPUP_H_PX,
+        py_w_px,
+        slots,
     }
 }
 
@@ -2822,35 +4537,32 @@ pub(crate) fn sogou_ime_rect(
     font_family: &str,
     tc: &mut TextCompiler,
 ) -> NormRect {
-    let all_choices = choices.join("  ");
-    let choices_px = tc
-        .measure_text_bounds(&all_choices, 4096.0, 12.6, 1.25, Some(font_family), false)
-        .0;
-    let pinyin_px = tc
-        .measure_text_bounds(pinyin, 4096.0, 12.5, 1.25, Some(font_family), false)
-        .0
-        + 76.0;
-    let w_px = (choices_px + 34.0).max(pinyin_px).clamp(210.0, 420.0);
-    let h_px = 50.0;
-    let w = w_px / REF_W;
-    let h = h_px / REF_H;
+    let metrics = measure_sogou_popup(pinyin, choices, tc);
+    let w = metrics.w_px / REF_W;
+    let h = metrics.h_px / REF_H;
 
-    // Follow active line's trailing caret inside the composer
+    // Follow active line's trailing caret inside the composer (including soft-wrapped lines)
+    let wrap_w_px = (in_rect.w - 0.024) * REF_W;
+    let (_, full_h_px) = if typed_text.is_empty() {
+        (0.0, 20.0)
+    } else {
+        tc.measure_text_bounds(typed_text, wrap_w_px, 14.5, 1.38, Some(font_family), false)
+    };
+    let line_h_px = 14.5 * 1.38;
+    let wrapped_lines = ((full_h_px / line_h_px).round() as usize).max(1);
     let last_line = typed_text.lines().last().unwrap_or("");
-    let line_count = typed_text.lines().count().max(1);
+    let line_count = wrapped_lines.max(typed_text.lines().count().max(1));
     let caret_dx_px = if last_line.is_empty() {
         0.0
+    } else if wrapped_lines > 1 && !typed_text.contains('\n') {
+        let single_w = tc
+            .measure_text_bounds(last_line, 4096.0, 14.5, 1.38, Some(font_family), false)
+            .0;
+        (single_w % wrap_w_px.max(1.0)).min((in_rect.w - 0.04) * REF_W)
     } else {
-        tc.measure_text_bounds(
-            last_line,
-            (in_rect.w - 0.024) * REF_W,
-            14.5,
-            1.38,
-            Some(font_family),
-            false,
-        )
-        .0
-        .min((in_rect.w - 0.04) * REF_W)
+        tc.measure_text_bounds(last_line, wrap_w_px, 14.5, 1.38, Some(font_family), false)
+            .0
+            .min((in_rect.w - 0.04) * REF_W)
     };
     let anchor_x = (in_rect.x + 0.010 + caret_dx_px / REF_W).clamp(0.008, (0.992 - w).max(0.008));
     let below_y = in_rect.y + 0.010 + (line_count as f32).min(3.0) * 0.028 + 0.008;
@@ -2863,11 +4575,12 @@ pub(crate) fn sogou_ime_rect(
 }
 
 /// Classic 2008 Sogou Pinyin (搜狗拼音输入法 3.6/4.0 默认经典蓝白皮肤) candidate box:
-/// Compact 50px height, crisp 1px blue-gray border + inner white highlight rim + restrained XP shadow,
-/// orange-white "S" badge, pinyin string with apostrophe syllable splits & 1px caret,
-/// boxed blue pagination arrows, vibrant orange-red #1 candidate, and Sogou-blue index + black word for #2..N.
-fn emit_ime_popup(
-    rect: NormRect,
+/// 1:1 pixel-aligned vector chrome (glossy sky-blue header strip, crisp 1px blue-steel border,
+/// inner white rim, etched vertical & horizontal dividers, compact ◀ ▶ pagination micro-buttons),
+/// glossy 2008 orange "S" badge, clean sans-serif pinyin + aligned blue caret,
+/// vibrant Sogou vermilion #1 candidate, and evenly spaced Sogou-blue index + crisp Songti word for #2..5.
+pub(crate) fn emit_ime_popup(
+    mut rect: NormRect,
     pinyin: &str,
     choices: &[String],
     vis_start: f32,
@@ -2875,68 +4588,100 @@ fn emit_ime_popup(
     tc: &mut TextCompiler,
     layers: &mut Vec<Layer>,
 ) {
-    let font = crate::xp::XP_FONT;
-    let header_h = rect.h * 0.46;
-    // Crisp 1px outer frame with restrained XP 1.5px shadow (no modern large soft blur)
+    let metrics = measure_sogou_popup(pinyin, choices, tc);
+    let w_px = metrics.w_px;
+    let h_px = metrics.h_px;
+    rect.w = w_px / REF_W;
+    rect.h = h_px / REF_H;
+    // Clamp floating Sogou IME popup strictly inside desktop viewport so it never clips off-screen!
+    rect.x = rect.x.clamp(0.008, (0.992 - rect.w).max(0.008));
+    rect.y = rect.y.clamp(0.012, (0.936 - rect.h).max(0.012));
+
+    let x0 = rect.x * REF_W;
+    let y0 = rect.y * REF_H;
+    let px_rect = |dx: f32, dy: f32, rw: f32, rh: f32| {
+        NormRect::new((x0 + dx) / REF_W, (y0 + dy) / REF_H, rw / REF_W, rh / REF_H)
+    };
+
+    // Restrained 2008 XP drop shadow base (borderless so the 1:1 SVG chrome owns every edge pixel)
     layers.push(Layer::RoundedRect {
         rect,
-        radius_px: 1.5,
+        radius_px: 3.5,
         color: Rgba::rgb(255, 255, 255),
-        gradient_end_color: None,
-        border_color: Some(Rgba::rgb(104, 151, 207)),
-        border_width: 1.1,
-        shadow_color: Some(Rgba::new(16, 30, 56, 68)),
-        shadow_blur_px: 3.5,
-        shadow_offset_y: 1.8,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: vis_start,
-        visible_end: vis_end,
-    });
-    // Classic 2008 Sogou pale sky-blue header strip with crisp inner white top highlight
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(rect.x + 0.001, rect.y + 0.001, rect.w - 0.002, header_h),
-        radius_px: 1.0,
-        color: Rgba::rgb(239, 248, 255),
-        gradient_end_color: Some(Rgba::rgb(206, 229, 252)),
-        border_color: Some(Rgba::rgb(255, 255, 255)),
-        border_width: 0.8,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: vis_start,
-        visible_end: vis_end,
-    });
-    // Crisp 1px separator line between pinyin bar and candidate row
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(
-            rect.x + 0.001,
-            rect.y + header_h + 0.001,
-            rect.w - 0.002,
-            0.0014,
-        ),
-        radius_px: 0.0,
-        color: Rgba::rgb(164, 198, 234),
         gradient_end_color: None,
         border_color: None,
         border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
+        shadow_color: Some(Rgba::new(14, 34, 68, 72)),
+        shadow_blur_px: 4.5,
+        shadow_offset_y: 2.0,
         clip_rect: None,
         scroll_y_start: 0.0,
         scroll_y_end: 0.0,
         visible_start: vis_start,
         visible_end: vis_end,
     });
-    // Compact 2008 Sogou "S" emblem on top-left
+
+    // Pixel-exact 2008 Sogou 3.6/4.0 classic blue-white chrome + caret + pagination buttons
+    let caret_x = (SOGOU_PY_LEFT_PX + metrics.py_w_px + 1.6).min(w_px - 36.0);
+    let prev_x = w_px - 31.0;
+    let next_x = w_px - 18.0;
+    let inner_w = w_px - 2.0;
+    let rim_w = w_px - 2.6;
+    let border_w = w_px - 1.0;
+    let div_x2 = w_px - 1.5;
+    let sheen_x1 = (w_px * 0.56).max(60.0);
+    let sheen_x2 = w_px - 1.0;
+    let chrome_svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w_px:.1} {h_px:.1}">
+<defs>
+  <clipPath id="sg_in"><rect x="1" y="1" width="{inner_w:.1}" height="52" rx="2.6"/></clipPath>
+  <linearGradient id="sg_hdr" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f5faff"/>
+    <stop offset="0.46" stop-color="#d8ecff"/>
+    <stop offset="0.50" stop-color="#bddbfa"/>
+    <stop offset="1" stop-color="#d7ebff"/>
+  </linearGradient>
+  <linearGradient id="sg_body" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset="0.82" stop-color="#ffffff"/>
+    <stop offset="1" stop-color="#edf6ff"/>
+  </linearGradient>
+  <linearGradient id="sg_btn_on" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset="1" stop-color="#cbe3ff"/>
+  </linearGradient>
+  <linearGradient id="sg_sheen" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+    <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.34"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0.06"/>
+  </linearGradient>
+</defs>
+<g clip-path="url(#sg_in)">
+  <rect x="1" y="1" width="{inner_w:.1}" height="52" fill="url(#sg_body)"/>
+  <rect x="1" y="1" width="{inner_w:.1}" height="24.5" fill="url(#sg_hdr)"/>
+  <polygon points="{sheen_x1:.1},1 {sheen_x2:.1},1 {sheen_x2:.1},25.5 {sheen_x1_b:.1},25.5" fill="url(#sg_sheen)"/>
+  <line x1="1.5" y1="25.5" x2="{div_x2:.1}" y2="25.5" stroke="#96bce5" stroke-width="1"/>
+  <line x1="1.5" y1="26.5" x2="{div_x2:.1}" y2="26.5" stroke="#f2f8ff" stroke-width="1"/>
+</g>
+<rect x="1.3" y="1.3" width="{rim_w:.1}" height="51.4" rx="2.5" fill="none" stroke="#ffffff" stroke-opacity="0.92" stroke-width="0.9"/>
+<line x1="24.5" y1="5.5" x2="24.5" y2="20.5" stroke="#91b7e0" stroke-width="0.9"/>
+<line x1="25.5" y1="5.5" x2="25.5" y2="20.5" stroke="#ffffff" stroke-opacity="0.9" stroke-width="0.9"/>
+<rect x="{caret_x:.1}" y="6.2" width="1.2" height="12.6" fill="#134c9c"/>
+<rect x="{prev_x:.1}" y="7.5" width="11" height="11" rx="1.5" fill="#ebf4ff" stroke="#9ec0e4" stroke-width="0.85"/>
+<path d="M{pl1:.1} 10.2L{pl2:.1} 13.0L{pl1:.1} 15.8Z" fill="#92b5dc"/>
+<rect x="{next_x:.1}" y="7.5" width="11" height="11" rx="1.5" fill="url(#sg_btn_on)" stroke="#5f94d1" stroke-width="0.9"/>
+<path d="M{nl1:.1} 10.2L{nl2:.1} 13.0L{nl1:.1} 15.8Z" fill="#1656aa"/>
+<rect x="0.5" y="0.5" width="{border_w:.1}" height="53" rx="3.5" fill="none" stroke="#447cbe" stroke-width="1"/>
+</svg>"##,
+        sheen_x1_b = (sheen_x1 - 14.0).max(40.0),
+        pl1 = prev_x + 7.1,
+        pl2 = prev_x + 3.6,
+        nl1 = next_x + 3.9,
+        nl2 = next_x + 7.4,
+    );
     layers.push(Layer::SvgInline {
-        svg: crate::xp::icon("sogou", 16.),
-        rect: NormRect::new(rect.x + 0.005, rect.y + 0.005, 0.012, 0.022),
+        svg: chrome_svg,
+        rect,
         opacity: 1.0,
         clip_rect: None,
         scroll_y_start: 0.0,
@@ -2944,15 +4689,29 @@ fn emit_ime_popup(
         visible_start: vis_start,
         visible_end: vis_end,
     });
-    // Pinyin pre-edit string + crisp 1px blue Sogou caret bar
+
+    // Crisp glossy 2008 Sogou "S" emblem on top-left
+    layers.push(Layer::SvgInline {
+        svg: crate::xp::icon("sogou", 15.),
+        rect: px_rect(6.0, 5.8, 14.5, 14.5),
+        opacity: 1.0,
+        clip_rect: None,
+        scroll_y_start: 0.0,
+        scroll_y_end: 0.0,
+        visible_start: vis_start,
+        visible_end: vis_end,
+    });
+
+    // Pinyin pre-edit string in clean sans-serif Sogou royal blue
+    let py_avail_w = (w_px - SOGOU_PY_LEFT_PX - 36.0).max(24.0);
     layers.push(Layer::TextBox {
         reading_role: None,
         text: pinyin.to_string(),
-        rect: NormRect::new(rect.x + 0.021, rect.y + 0.005, rect.w - 0.052, header_h),
-        font_size: 12.5,
-        line_height: 1.22,
-        color: Rgba::rgb(18, 68, 148),
-        font_family: Some(font.into()),
+        rect: px_rect(SOGOU_PY_LEFT_PX, 4.9, py_avail_w, 16.5),
+        font_size: 12.4,
+        line_height: 1.2,
+        color: Rgba::rgb(16, 68, 144),
+        font_family: Some(SOGOU_PY_FONT.into()),
         bold: false,
         align: TextAlign::Left,
         typewriter: None,
@@ -2969,92 +4728,105 @@ fn emit_ime_popup(
         scroll_y_end: 0.0,
         highlight_bg: None,
     });
-    let py_w =
-        tc.measure_text_bounds(
-            pinyin,
-            (rect.w - 0.052) * REF_W,
-            12.5,
-            1.22,
-            Some(font),
-            false,
-        )
-        .0 / REF_W;
-    layers.push(Layer::RoundedRect {
-        rect: NormRect::new(
-            (rect.x + 0.021 + py_w + 0.0012).min(rect.x + rect.w - 0.030),
-            rect.y + 0.006,
-            0.0011,
-            0.019,
-        ),
-        radius_px: 0.0,
-        color: Rgba::rgb(20, 82, 174),
-        gradient_end_color: None,
-        border_color: None,
-        border_width: 0.0,
-        shadow_color: None,
-        shadow_blur_px: 0.0,
-        shadow_offset_y: 0.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: vis_start,
-        visible_end: vis_end,
-    });
-    // Classic 2008 Sogou subtle pagination buttons "◀ ▶" on top-right
-    layers.push(Layer::SvgInline {
-        svg: r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 14"><rect x="1" y="1" width="12" height="12" rx="1.5" fill="#f5faff" stroke="#a6c4e6" stroke-width=".9"/><path d="M8.5 3.5L4.5 7L8.5 10.5Z" fill="#9bb8da"/><rect x="16" y="1" width="12" height="12" rx="1.5" fill="#f5faff" stroke="#85b0e0" stroke-width=".9"/><path d="M20.5 3.5L24.5 7L20.5 10.5Z" fill="#235ea8"/></svg>"##.to_string(),
-        rect: NormRect::new(rect.x + rect.w - 0.027, rect.y + 0.006, 0.023, 0.019),
-        opacity: 1.0,
-        clip_rect: None,
-        scroll_y_start: 0.0,
-        scroll_y_end: 0.0,
-        visible_start: vis_start,
-        visible_end: vis_end,
-    });
 
-    // Candidate row: #1 in iconic Sogou orange-red, #2..N in crisp Songti (with dark charcoal text)
-    let cand_y = rect.y + header_h + 0.007;
-    let cand_h = (rect.h - header_h - 0.006).max(0.024);
-    if let Some((first, rest)) = choices.split_first() {
-        let first_w = tc
-            .measure_text_bounds(first, (rect.w * 0.55) * REF_W, 12.8, 1.22, Some(font), true)
-            .0
-            / REF_W;
-        layers.push(Layer::TextBox {
-            reading_role: None,
-            text: first.clone(),
-            rect: NormRect::new(rect.x + 0.007, cand_y, first_w + 0.012, cand_h),
-            font_size: 12.8,
-            line_height: 1.22,
-            color: Rgba::rgb(217, 62, 18),
-            font_family: Some(font.into()),
-            bold: true,
-            align: TextAlign::Left,
-            typewriter: None,
-            redact_words: vec![],
-            corrupt: None,
-            glow_color: None,
-            glow_radius: 0,
-            shadow_color: None,
-            strikethrough: None,
-            visible_start: vis_start,
-            visible_end: vis_end,
-            clip_rect: None,
-            scroll_y_start: 0.0,
-            scroll_y_end: 0.0,
-            highlight_bg: None,
-        });
-        if !rest.is_empty() {
-            let rest_str = rest.join("  ");
-            let rx = rect.x + 0.007 + first_w + 0.012;
-            let rw = (rect.x + rect.w - 0.006 - rx).max(0.05);
+    // Candidate row: #1 in iconic 2008 Sogou vermilion-orange, #2..5 evenly spaced with Sogou-blue index + crisp Songti word
+    let font = crate::xp::XP_FONT;
+    let cand_y = 30.2;
+    let cand_h = 18.0;
+    let max_x = w_px - 6.0;
+    let mut cx = SOGOU_PAD_LEFT_PX;
+    for (idx, slot) in metrics.slots.iter().enumerate() {
+        if idx > 0 && cx + slot.total_w > max_x {
+            break;
+        }
+        if idx == 0 {
             layers.push(Layer::TextBox {
                 reading_role: None,
-                text: rest_str,
-                rect: NormRect::new(rx, cand_y, rw, cand_h),
-                font_size: 12.6,
-                line_height: 1.22,
-                color: Rgba::rgb(20, 24, 30),
+                text: slot.full.to_string(),
+                rect: px_rect(cx, cand_y, (slot.total_w + 4.0).min(max_x - cx), cand_h),
+                font_size: 13.0,
+                line_height: 1.2,
+                color: Rgba::rgb(218, 56, 12),
+                font_family: Some(font.into()),
+                bold: false,
+                align: TextAlign::Left,
+                typewriter: None,
+                redact_words: vec![],
+                corrupt: None,
+                glow_color: None,
+                glow_radius: 0,
+                shadow_color: None,
+                strikethrough: None,
+                visible_start: vis_start,
+                visible_end: vis_end,
+                clip_rect: None,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                highlight_bg: None,
+            });
+        } else if let Some(prefix) = slot.prefix {
+            layers.push(Layer::TextBox {
+                reading_role: None,
+                text: prefix.to_string(),
+                rect: px_rect(cx, cand_y, slot.prefix_w + 3.0, cand_h),
+                font_size: 13.0,
+                line_height: 1.2,
+                color: Rgba::rgb(26, 92, 174),
+                font_family: Some(font.into()),
+                bold: false,
+                align: TextAlign::Left,
+                typewriter: None,
+                redact_words: vec![],
+                corrupt: None,
+                glow_color: None,
+                glow_radius: 0,
+                shadow_color: None,
+                strikethrough: None,
+                visible_start: vis_start,
+                visible_end: vis_end,
+                clip_rect: None,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                highlight_bg: None,
+            });
+            let word_x = cx + slot.prefix_w + SOGOU_IDX_WORD_GAP_PX;
+            layers.push(Layer::TextBox {
+                reading_role: None,
+                text: slot.word.to_string(),
+                rect: px_rect(
+                    word_x,
+                    cand_y,
+                    (slot.word_w + 4.0).min((max_x - word_x).max(16.0)),
+                    cand_h,
+                ),
+                font_size: 13.0,
+                line_height: 1.2,
+                color: Rgba::rgb(20, 24, 32),
+                font_family: Some(font.into()),
+                bold: false,
+                align: TextAlign::Left,
+                typewriter: None,
+                redact_words: vec![],
+                corrupt: None,
+                glow_color: None,
+                glow_radius: 0,
+                shadow_color: None,
+                strikethrough: None,
+                visible_start: vis_start,
+                visible_end: vis_end,
+                clip_rect: None,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                highlight_bg: None,
+            });
+        } else {
+            layers.push(Layer::TextBox {
+                reading_role: None,
+                text: slot.word.to_string(),
+                rect: px_rect(cx, cand_y, (slot.total_w + 4.0).min(max_x - cx), cand_h),
+                font_size: 13.0,
+                line_height: 1.2,
+                color: Rgba::rgb(22, 26, 34),
                 font_family: Some(font.into()),
                 bold: false,
                 align: TextAlign::Left,
@@ -3073,6 +4845,7 @@ fn emit_ime_popup(
                 highlight_bg: None,
             });
         }
+        cx += slot.total_w + SOGOU_CAND_GAP_PX;
     }
 }
 
@@ -4304,6 +6077,7 @@ fn emit_scrollbar(os: DesktopOs, rect: NormRect, thumb_pos: f32, layers: &mut Ve
         DesktopOs::XpClassic => ("#eeeae4", "#d4d0c8", "#111"),
         DesktopOs::XpBliss => ("#f2f2eb", "#afc9f8", "#375795"),
         DesktopOs::DarkMonitor => ("#24303c", "#43596d", "#b4dae1"),
+        DesktopOs::MacOsAqua => ("#f3f4f7", "#7ab4f8", "#3b6bb5"),
     };
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 {h}"><rect width="16" height="{h}" fill="{track}"/>"##
@@ -4371,7 +6145,7 @@ fn emit_viewport_subtitle(text: &str, active_cam: (f32, f32, f32), layers: &mut 
     });
 }
 
-fn measure_norm_bounds(
+pub(crate) fn measure_norm_bounds(
     tc: &mut TextCompiler,
     text: &str,
     width_norm: f32,
@@ -4393,7 +6167,7 @@ fn measure_norm_bounds(
     )
 }
 
-fn measure_norm_h(
+pub(crate) fn measure_norm_h(
     tc: &mut TextCompiler,
     text: &str,
     width_norm: f32,
@@ -4480,7 +6254,7 @@ fn scrolled_text_family(
     }
 }
 
-fn scrolled_text(
+pub(crate) fn scrolled_text(
     text: &str,
     rect: NormRect,
     font_size: f32,
@@ -4575,17 +6349,22 @@ pub(crate) fn browser_page(
     page: NormRect,
 ) {
     let inner_w = page.w - 0.014;
-    // Classic 2008 Chinese portal crimson header banner
+    let is_traffic_cam = state.browser.traffic_cam.is_some();
+    // Classic 2008 Chinese portal header banner (civic blue for traffic cam portal, crimson for news/Tieba)
     layers.push(Layer::SolidRect {
         rect: NormRect::new(page.x, page.y, inner_w, 0.064),
-        color: Rgba::rgb(168, 28, 32),
+        color: if is_traffic_cam {
+            Rgba::rgb(18, 74, 140)
+        } else {
+            Rgba::rgb(168, 28, 32)
+        },
         border_color: None,
         border_width: 0.0,
     });
     layers.push(simple_text(
         &state.browser.site_header,
         NormRect::new(page.x + 0.020, page.y + 0.012, inner_w - 0.040, 0.046),
-        21.5,
+        20.0,
         Rgba::rgb(255, 255, 255),
         TextAlign::Left,
         true,
@@ -4614,6 +6393,215 @@ pub(crate) fn browser_page(
 
     let mut cy = nav_y + 0.052;
     let clip = Some(NormRect::new(page.x, page.y, inner_w, page.h));
+
+    if let Some(cam) = &state.browser.traffic_cam {
+        let body_y = nav_y + 0.044;
+        let body_h = (page.y + page.h - body_y - 0.012).max(0.20);
+        let has_thumbs = !cam.thumbs.is_empty();
+        let main_w = if has_thumbs {
+            inner_w * 0.69
+        } else {
+            inner_w - 0.024
+        };
+        let main_x = page.x + 0.012;
+        let cam_h = (body_h - 0.068).max(0.18);
+
+        // Main 2008 CCTV dark frame
+        layers.push(Layer::SolidRect {
+            rect: NormRect::new(main_x, body_y, main_w, cam_h),
+            color: Rgba::rgb(12, 14, 18),
+            border_color: Some(Rgba::rgb(82, 108, 146)),
+            border_width: 1.6,
+        });
+        let img_rect = NormRect::new(main_x + 0.003, body_y + 0.003, main_w - 0.006, cam_h - 0.006);
+        layers.push(Layer::Image {
+            path: cam.image.clone(),
+            rect: img_rect,
+            fit: ImageFit::Cover,
+            opacity: 1.0,
+            opacity_end: None,
+            grayscale: false,
+            contrast: 1.05,
+            zoom_start: 1.0,
+            zoom_end: 1.0,
+            visible_start: 0.0,
+            visible_end: 1.0,
+            clip_rect: clip,
+        });
+        // Classic 2008 CCTV green/white OSD bar at top-left
+        layers.push(Layer::SolidRect {
+            rect: NormRect::new(img_rect.x, img_rect.y, img_rect.w, 0.032),
+            color: Rgba::new(0, 0, 0, 170),
+            border_color: None,
+            border_width: 0.0,
+        });
+        layers.push(scrolled_text(
+            &format!("{}   [{}] {}", cam.timestamp, cam.cam_id, cam.cam_name),
+            NormRect::new(img_rect.x + 0.008, img_rect.y + 0.005, img_rect.w - 0.016, 0.024),
+            12.2,
+            Rgba::rgb(138, 255, 164),
+            TextAlign::Left,
+            true,
+            clip,
+            0.0,
+            0.0,
+        ));
+        // Optional red target bounding box overlay
+        if let Some(hb) = cam.highlight_box {
+            let bx = img_rect.x + hb.x * img_rect.w;
+            let by = img_rect.y + hb.y * img_rect.h;
+            let bw = hb.w * img_rect.w;
+            let bh = hb.h * img_rect.h;
+            layers.push(Layer::SolidRect {
+                rect: NormRect::new(bx, by, bw, bh),
+                color: Rgba::new(235, 42, 42, 24),
+                border_color: Some(Rgba::rgb(255, 68, 68)),
+                border_width: 2.2,
+            });
+            if let Some(hl) = &cam.highlight_label {
+                let (hl_w, _) = measure_norm_bounds(tc, hl, img_rect.w - 0.016, 11.0, 1.25, true);
+                let tag_w = (hl_w + 0.016).clamp(bw, img_rect.w - 0.012);
+                let tag_x = bx.min(img_rect.x + img_rect.w - tag_w - 0.004);
+                let tag_y = (by - 0.028).max(img_rect.y + 0.034);
+                layers.push(Layer::SolidRect {
+                    rect: NormRect::new(tag_x, tag_y, tag_w, 0.026),
+                    color: Rgba::new(196, 28, 32, 232),
+                    border_color: None,
+                    border_width: 0.0,
+                });
+                layers.push(scrolled_text(
+                    hl,
+                    NormRect::new(tag_x + 0.006, tag_y + 0.004, tag_w - 0.010, 0.020),
+                    11.0,
+                    Rgba::rgb(255, 255, 255),
+                    TextAlign::Left,
+                    true,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+            }
+        }
+        // Bottom refresh & status strip
+        let foot_y = body_y + cam_h + 0.008;
+        layers.push(scrolled_text(
+            &cam.refresh_note,
+            NormRect::new(main_x, foot_y, main_w, 0.022),
+            11.0,
+            Rgba::rgb(86, 94, 108),
+            TextAlign::Left,
+            false,
+            clip,
+            0.0,
+            0.0,
+        ));
+        if let Some(banner) = &cam.status_banner {
+            layers.push(Layer::SolidRect {
+                rect: NormRect::new(main_x, foot_y + 0.024, main_w, 0.030),
+                color: Rgba::rgb(254, 242, 242),
+                border_color: Some(Rgba::rgb(220, 74, 74)),
+                border_width: 1.0,
+            });
+            layers.push(scrolled_text(
+                banner,
+                NormRect::new(main_x + 0.008, foot_y + 0.028, main_w - 0.016, 0.024),
+                11.8,
+                Rgba::rgb(176, 26, 30),
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+        }
+
+        // Right sidebar camera selector list
+        if has_thumbs {
+            let sx = main_x + main_w + 0.010;
+            let sw = (page.x + inner_w - sx - 0.010).max(0.08);
+            layers.push(Layer::SolidRect {
+                rect: NormRect::new(sx, body_y, sw, body_h - 0.006),
+                color: Rgba::rgb(245, 248, 252),
+                border_color: Some(Rgba::rgb(198, 210, 226)),
+                border_width: 1.0,
+            });
+            layers.push(Layer::SolidRect {
+                rect: NormRect::new(sx, body_y, sw, 0.030),
+                color: Rgba::rgb(222, 232, 246),
+                border_color: None,
+                border_width: 0.0,
+            });
+            layers.push(scrolled_text(
+                "实时点位列表",
+                NormRect::new(sx + 0.008, body_y + 0.005, sw - 0.016, 0.022),
+                11.5,
+                Rgba::rgb(20, 56, 112),
+                TextAlign::Left,
+                true,
+                clip,
+                0.0,
+                0.0,
+            ));
+            let mut ty = body_y + 0.038;
+            for th in &cam.thumbs {
+                if ty + 0.044 > body_y + body_h {
+                    break;
+                }
+                let bg = if th.alert {
+                    Rgba::rgb(254, 226, 226)
+                } else if th.active {
+                    Rgba::rgb(218, 234, 255)
+                } else {
+                    Rgba::rgb(255, 255, 255)
+                };
+                let bd = if th.alert {
+                    Rgba::rgb(214, 58, 58)
+                } else if th.active {
+                    Rgba::rgb(46, 108, 196)
+                } else {
+                    Rgba::rgb(214, 220, 230)
+                };
+                layers.push(Layer::SolidRect {
+                    rect: NormRect::new(sx + 0.006, ty, sw - 0.012, 0.042),
+                    color: bg,
+                    border_color: Some(bd),
+                    border_width: 1.0,
+                });
+                layers.push(scrolled_text(
+                    &th.label,
+                    NormRect::new(sx + 0.010, ty + 0.004, sw - 0.020, 0.020),
+                    10.8,
+                    if th.alert {
+                        Rgba::rgb(176, 22, 28)
+                    } else if th.active {
+                        Rgba::rgb(16, 62, 134)
+                    } else {
+                        Rgba::rgb(42, 46, 54)
+                    },
+                    TextAlign::Left,
+                    th.active || th.alert,
+                    clip,
+                    0.0,
+                    0.0,
+                ));
+                if let Some(tm) = &th.time {
+                    layers.push(scrolled_text(
+                        tm,
+                        NormRect::new(sx + 0.010, ty + 0.023, sw - 0.020, 0.018),
+                        9.6,
+                        Rgba::rgb(112, 118, 128),
+                        TextAlign::Left,
+                        false,
+                        clip,
+                        0.0,
+                        0.0,
+                    ));
+                }
+                ty += 0.048;
+            }
+        }
+        return;
+    }
 
     if let Some(sec) = &state.browser.section_title {
         layers.push(scrolled_text(

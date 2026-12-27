@@ -549,6 +549,18 @@ pub const SVG_CHECK_GREEN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" vi
   <path d="M10,16.5 L14.2,20.8 L22.2,11.6" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
+pub const SVG_TOOL_RUNNING: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <circle cx="16" cy="16" r="11.5" fill="none" stroke="#2D3D5C" stroke-width="2.8"/>
+  <path d="M16,4.5 A11.5,11.5 0 0,1 27.5,16" fill="none" stroke="#60A5FA" stroke-width="3.0" stroke-linecap="round"/>
+  <circle cx="16" cy="16" r="3.2" fill="#93C5FD"/>
+</svg>"##;
+
+pub const SVG_AGENT_TYPING_DOTS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 24">
+  <circle cx="14" cy="12" r="3.4" fill="#8B96AC"/>
+  <circle cx="28" cy="12" r="3.4" fill="#B5C0D4"/>
+  <circle cx="42" cy="12" r="3.4" fill="#6F7A8F"/>
+</svg>"##;
+
 pub const SVG_ALERT_RED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <circle cx="16" cy="16" r="12.5" fill="#E53935"/>
   <line x1="16" y1="8.8" x2="16" y2="18.2" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>
@@ -784,6 +796,196 @@ pub fn build_waveform_svg(markers: &[WaveformMarker], has_span: bool, dark_mode:
 
     svg.push_str("</svg>");
     svg
+}
+
+/// Built-in V2.5 extended icon catalog (18+ new icons for macOS Aqua, XP, and AI apps).
+pub const SVG_ICON_FINDER: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="fnL" x2="0" y2="1"><stop stop-color="#76C4FF"/><stop offset="1" stop-color="#227CE8"/></linearGradient>
+  <linearGradient id="fnR" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#D4E2F2"/></linearGradient></defs>
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="url(#fnR)" stroke="#4C6D96" stroke-width="2"/>
+  <path d="M18,6 H34 C29,22 29,34 33,38 H26 C26,48 29,54 34,58 H18 A12,12 0 0 1 6,46 V18 A12,12 0 0 1 18,6 Z" fill="url(#fnL)"/>
+  <line x1="22" y1="20" x2="22" y2="28" stroke="#182C4C" stroke-width="3" stroke-linecap="round"/>
+  <line x1="42" y1="20" x2="42" y2="28" stroke="#182C4C" stroke-width="3" stroke-linecap="round"/>
+  <path d="M19,40 Q32,50 45,40" fill="none" stroke="#182C4C" stroke-width="3" stroke-linecap="round"/>
+</svg>"##;
+
+pub const SVG_ICON_SAFARI: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><radialGradient id="sfBg" cx="35%" cy="30%" r="70%"><stop stop-color="#84D8FF"/><stop offset="0.55" stop-color="#2688F0"/><stop offset="1" stop-color="#0E4AA6"/></radialGradient></defs>
+  <circle cx="32" cy="32" r="27" fill="url(#sfBg)" stroke="#DCE6F4" stroke-width="3"/>
+  <polygon points="32,32 46,18 37,37" fill="#EA4335"/>
+  <polygon points="32,32 18,46 27,27" fill="#FFFFFF"/>
+  <circle cx="32" cy="32" r="2.6" fill="#DCE2EC"/>
+</svg>"##;
+
+pub const SVG_ICON_MAIL: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="mlBg" x2="0" y2="1"><stop stop-color="#64B8FF"/><stop offset="1" stop-color="#1D70DC"/></linearGradient></defs>
+  <rect x="6" y="10" width="52" height="44" rx="10" fill="url(#mlBg)" stroke="#164E9C" stroke-width="1.8"/>
+  <rect x="12" y="18" width="40" height="28" rx="3" fill="#FFFFFF"/>
+  <path d="M12,20 L32,35 L52,20" fill="none" stroke="#88A4C8" stroke-width="2.2" stroke-linejoin="round"/>
+</svg>"##;
+
+pub const SVG_ICON_NOTES: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="10" y="6" width="44" height="52" rx="6" fill="#FFF7B8" stroke="#B89A3A" stroke-width="1.8"/>
+  <rect x="10" y="6" width="44" height="12" rx="5" fill="#9E6A2C"/>
+  <line x1="16" y1="27" x2="48" y2="27" stroke="#DFC872" stroke-width="1.5"/>
+  <line x1="16" y1="36" x2="48" y2="36" stroke="#DFC872" stroke-width="1.5"/>
+  <line x1="16" y1="45" x2="42" y2="45" stroke="#DFC872" stroke-width="1.5"/>
+</svg>"##;
+
+pub const SVG_ICON_MUSIC: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="msBg" x2="0" y2="1"><stop stop-color="#62B6FF"/><stop offset="1" stop-color="#6E52F0"/></linearGradient></defs>
+  <circle cx="32" cy="32" r="27" fill="url(#msBg)" stroke="#D8E8FF" stroke-width="2.5"/>
+  <path d="M26,43 V21 L44,17 V39" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="22" cy="43" r="5" fill="#FFFFFF"/><circle cx="40" cy="39" r="5" fill="#FFFFFF"/>
+</svg>"##;
+
+pub const SVG_ICON_WECHAT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="#07C160"/>
+  <ellipse cx="26" cy="27" rx="14" ry="11" fill="#FFFFFF"/>
+  <ellipse cx="40" cy="37" rx="12" ry="9.5" fill="#E6FCEB" stroke="#07C160" stroke-width="1.6"/>
+  <circle cx="21" cy="25" r="2" fill="#07C160"/><circle cx="30" cy="25" r="2" fill="#07C160"/>
+  <circle cx="36" cy="36" r="1.8" fill="#07C160"/><circle cx="44" cy="36" r="1.8" fill="#07C160"/>
+</svg>"##;
+
+pub const SVG_ICON_IMESSAGE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="imBg" x2="0" y2="1"><stop stop-color="#6CE87A"/><stop offset="1" stop-color="#22B836"/></linearGradient></defs>
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#imBg)"/>
+  <path d="M32,16 C20,16 12,23 12,32 C12,37 15,41 19,44 L16,51 L25,47 C27,48 30,48 32,48 C44,48 52,41 52,32 C52,23 44,16 32,16 Z" fill="#FFFFFF"/>
+</svg>"##;
+
+pub const SVG_ICON_VSCODE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="#1B2838"/>
+  <path d="M46,14 L22,38 L14,32 L46,14 Z" fill="#29A4F4"/>
+  <path d="M46,50 L22,26 L14,32 L46,50 Z" fill="#1E82D6"/>
+  <rect x="42" y="14" width="7" height="36" rx="2" fill="#46BEFF"/>
+</svg>"##;
+
+pub const SVG_ICON_CALCULATOR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="12" y="6" width="40" height="52" rx="7" fill="#32363E" stroke="#626874" stroke-width="1.8"/>
+  <rect x="17" y="11" width="30" height="12" rx="2" fill="#B8D8BA"/>
+  <g fill="#6E7480"><rect x="17" y="28" width="8" height="7" rx="2"/><rect x="28" y="28" width="8" height="7" rx="2"/><rect x="17" y="38" width="8" height="7" rx="2"/><rect x="28" y="38" width="8" height="7" rx="2"/><rect x="17" y="48" width="19" height="6" rx="2"/></g>
+  <g fill="#F09436"><rect x="39" y="28" width="8" height="7" rx="2"/><rect x="39" y="38" width="8" height="16" rx="2"/></g>
+</svg>"##;
+
+pub const SVG_ICON_CALENDAR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="8" y="8" width="48" height="48" rx="9" fill="#FFFFFF" stroke="#C8CCD4" stroke-width="1.8"/>
+  <path d="M8,17 A9,9 0 0 1 17,8 H47 A9,9 0 0 1 56,17 V22 H8 Z" fill="#E0463C"/>
+  <text x="32" y="47" font-size="23" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#22252C">08</text>
+</svg>"##;
+
+pub const SVG_ICON_PDF: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path d="M14,6 H40 L52,18 V56 H14 Z" fill="#FFFFFF" stroke="#B84238" stroke-width="2"/>
+  <rect x="10" y="32" width="44" height="18" rx="3" fill="#D93B30"/>
+  <text x="32" y="45" font-size="13" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#FFFFFF">PDF</text>
+</svg>"##;
+
+pub const SVG_ICON_EXCEL: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="8" y="8" width="48" height="48" rx="9" fill="#1D7044"/>
+  <text x="32" y="41" font-size="26" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#FFFFFF">X</text>
+</svg>"##;
+
+pub const SVG_ICON_PPT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="8" y="8" width="48" height="48" rx="9" fill="#D24726"/>
+  <text x="32" y="41" font-size="26" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#FFFFFF">P</text>
+</svg>"##;
+
+pub const SVG_ICON_PHOTOS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="7" y="10" width="50" height="44" rx="7" fill="#FFFFFF" stroke="#9EA8B8" stroke-width="2"/>
+  <rect x="12" y="15" width="40" height="30" rx="2" fill="#6EC2FF"/>
+  <circle cx="22" cy="24" r="4.5" fill="#FFE678"/>
+  <polygon points="12,45 27,28 38,40 44,33 52,45" fill="#3E9E52"/>
+</svg>"##;
+
+pub const SVG_ICON_VOICE_MEMO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="#1C1E24"/>
+  <g stroke="#F04A42" stroke-width="3" stroke-linecap="round">
+    <line x1="16" y1="28" x2="16" y2="36"/><line x1="24" y1="20" x2="24" y2="44"/>
+    <line x1="32" y1="14" x2="32" y2="50"/><line x1="40" y1="22" x2="40" y2="42"/>
+    <line x1="48" y1="27" x2="48" y2="37"/>
+  </g>
+</svg>"##;
+
+pub const SVG_ICON_SETTINGS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="#AEB4BE"/>
+  <circle cx="32" cy="32" r="14" fill="none" stroke="#424852" stroke-width="6" stroke-dasharray="6 4"/>
+  <circle cx="32" cy="32" r="6" fill="#ECEEF2" stroke="#424852" stroke-width="2"/>
+</svg>"##;
+
+pub const SVG_ICON_TRASH_FULL: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <polygon points="14,16 50,16 45,56 19,56" fill="#DCE4EE" stroke="#6E7C90" stroke-width="2"/>
+  <ellipse cx="32" cy="16" rx="18" ry="5" fill="#F2F6FA" stroke="#6E7C90" stroke-width="1.8"/>
+  <path d="M20,24 L22,50 M28,24 L29,51 M36,24 L35,51 M44,24 L42,50" stroke="#8E9CB0" stroke-width="1.6"/>
+</svg>"##;
+
+pub const SVG_ICON_CLOUD_DRIVE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="#EAF3FF"/>
+  <path d="M18,42 H46 A9,9 0 0 0 45,24 A13,13 0 0 0 21,22 A10,10 0 0 0 18,42 Z" fill="#3B8BF5"/>
+</svg>"##;
+
+pub const SVG_ICON_MAC_HD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="hdTop" x2="0" y2="1"><stop stop-color="#F2F4F8"/><stop offset="1" stop-color="#B8C0CC"/></linearGradient></defs>
+  <polygon points="16,14 48,14 55,44 9,44" fill="url(#hdTop)" stroke="#687280" stroke-width="1.6"/>
+  <rect x="9" y="44" width="46" height="10" rx="2" fill="#8C96A4" stroke="#545E6C" stroke-width="1.6"/>
+  <circle cx="48" cy="49" r="2.2" fill="#52E068"/>
+</svg>"##;
+
+pub const SVG_ICON_CLAUDE_APP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="#D97757"/>
+  <g stroke="#FAF9F5" stroke-width="3.4" stroke-linecap="round">
+    <line x1="32" y1="15" x2="32" y2="49"/><line x1="15" y1="32" x2="49" y2="32"/>
+    <line x1="20" y1="20" x2="44" y2="44"/><line x1="44" y1="20" x2="20" y2="44"/>
+  </g>
+</svg>"##;
+
+pub const SVG_ICON_CHATGPT_APP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="#10A37F"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round">
+    <circle cx="32" cy="23" r="8"/><circle cx="40" cy="28" r="8"/><circle cx="40" cy="37" r="8"/>
+    <circle cx="32" cy="41" r="8"/><circle cx="24" cy="37" r="8"/><circle cx="24" cy="28" r="8"/>
+  </g>
+</svg>"##;
+
+pub const SVG_ICON_GEMINI_APP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="#1A1D26"/>
+  <defs><linearGradient id="ga" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4285F4"/><stop offset="55%" stop-color="#9B72CB"/><stop offset="100%" stop-color="#D96570"/></linearGradient></defs>
+  <path d="M32,12 C34,24 40,30 52,32 C40,34 34,40 32,52 C30,40 24,34 12,32 C24,30 30,24 32,12 Z" fill="url(#ga)"/>
+</svg>"##;
+
+/// Resolves any built-in icon short logical ID or Chinese label to its vector SVG markup.
+pub fn resolve_icon_svg_or_path(key: &str) -> &'static str {
+    let norm = key.trim().replace('-', "_").to_ascii_lowercase();
+    match norm.as_str() {
+        "finder" => SVG_ICON_FINDER,
+        "safari" => SVG_ICON_SAFARI,
+        "mail" | "email" | "outlook" => SVG_ICON_MAIL,
+        "notes" | "notepad" | "memo" => SVG_ICON_NOTES,
+        "music_player" | "music" | "itunes" => SVG_ICON_MUSIC,
+        "wechat" | "weixin" => SVG_ICON_WECHAT,
+        "imessage" | "messages" | "chat_app" => SVG_ICON_IMESSAGE,
+        "vscode" | "code" => SVG_ICON_VSCODE,
+        "calculator" | "calc" => SVG_ICON_CALCULATOR,
+        "calendar" => SVG_ICON_CALENDAR,
+        "pdf" => SVG_ICON_PDF,
+        "excel" | "xls" | "xlsx" => SVG_ICON_EXCEL,
+        "ppt" | "pptx" => SVG_ICON_PPT,
+        "photos" | "preview" | "viewer" | "photo" => SVG_ICON_PHOTOS,
+        "voice_memo" | "audio" => SVG_ICON_VOICE_MEMO,
+        "settings" | "prefs" => SVG_ICON_SETTINGS,
+        "trash_full" | "trash" | "bin" => SVG_ICON_TRASH_FULL,
+        "cloud_drive" | "cloud" => SVG_ICON_CLOUD_DRIVE,
+        "mac_hd" | "machd" | "macintosh hd" => SVG_ICON_MAC_HD,
+        "claude" => SVG_ICON_CLAUDE_APP,
+        "chatgpt" | "chat_gpt" | "gpt" => SVG_ICON_CHATGPT_APP,
+        "gemini" | "ai" => SVG_ICON_GEMINI_APP,
+        "terminal" | "cmd" => SVG_ICON_TERMINAL,
+        "qq" => SVG_ICON_QQ_SHORTCUT,
+        "ie" | "browser" => SVG_ICON_IE,
+        "player" => SVG_ICON_MEDIA_PLAYER,
+        "word" => SVG_ICON_WORD,
+        "computer" => SVG_ICON_MY_COMPUTER,
+        "folder" | "documents" => SVG_ICON_FOLDER,
+        _ => desktop_icon_svg(key),
+    }
 }
 
 #[cfg(test)]

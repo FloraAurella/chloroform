@@ -1,26 +1,31 @@
 use crate::schema::{
-    AiEvidenceCard, AiToolCall, CameraDirective, CameraFocusAnchor, DesktopConfig, ExplorerItem,
-    ToastApp,
+    AiEvidenceCard, AiToolCall, AiUserAttachment, CameraDirective, CameraFocusAnchor,
+    ChatMessageItem, DesktopConfig, DesktopIconSpec, DesktopOs, ExplorerItem, MailInboxItem,
+    ToastApp, TrafficCamPage,
 };
 use anyhow::{ensure, Result};
 use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
-use vstruc_core::NormRect;
+use vstruc_core::{AssetLibraryResolver, NormRect};
 
 #[derive(Debug, Clone)]
 pub enum AiEntry {
     UserMessage {
         text: String,
         timestamp: Option<String>,
+        attachments: Vec<AiUserAttachment>,
     },
     AssistantThink {
         seconds: f32,
+        thoughts: Vec<String>,
+        summary: Option<String>,
         tools: Vec<AiToolCall>,
         active: bool,
     },
     AssistantReply {
         segments: Vec<String>,
         card: Option<AiEvidenceCard>,
+        proactive_badge: Option<String>,
         animate_stream: bool,
     },
 }
@@ -81,9 +86,13 @@ pub(crate) struct AiDraft {
     text: String,
     pinyin: String,
     choices: Vec<String>,
+    pending_attachments: Vec<AiUserAttachment>,
 }
 
 impl AiDraft {
+    pub(crate) fn set_pending_attachments(&mut self, attachments: Vec<AiUserAttachment>) {
+        self.pending_attachments = attachments;
+    }
     pub(crate) fn overlay(&self) -> ImeOverlayState {
         self.overlay_for("ai")
     }
@@ -195,12 +204,23 @@ pub struct ToastState {
     pub animate_in: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AiAnimPhase {
+    /// Active thinking / tool-execution animation (`duration_sec` total).
+    Thinking { duration_sec: f32 },
+    /// Token-by-token streaming reply with soft-feathered leading edge (`duration_sec` total).
+    StreamingReply { duration_sec: f32 },
+}
+
 #[derive(Debug, Clone)]
 pub struct AiWindowState {
     pub open: bool,
     pub rect: NormRect,
     pub greeting: String,
+    pub processing_status: Option<String>,
     pub entries: Vec<AiEntry>,
+    /// Transient per-clip animation phase for Web AI UI (thinking particle wave / token streaming).
+    pub anim_phase: Option<AiAnimPhase>,
 }
 
 #[derive(Debug, Clone)]
@@ -237,6 +257,7 @@ pub struct BrowserWindowState {
     pub post_meta: Option<String>,
     pub post_body: Option<String>,
     pub post_image: Option<PathBuf>,
+    pub traffic_cam: Option<TrafficCamPage>,
 }
 
 #[derive(Debug, Clone)]
@@ -281,9 +302,63 @@ pub struct PlayerWindowState {
 }
 
 #[derive(Debug, Clone)]
+pub struct MailWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub title: String,
+    pub inbox: Vec<MailInboxItem>,
+    pub selected_index: usize,
+    pub from: String,
+    pub subject: String,
+    pub date: String,
+    pub body: String,
+    pub attachment: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MusicPlayerWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub title: String,
+    pub track_title: String,
+    pub artist: String,
+    pub timecode: String,
+    pub progress: f32,
+    pub lyric_line: Option<String>,
+    pub playing: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct NotesWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub title: String,
+    pub date_label: Option<String>,
+    pub lines: Vec<String>,
+    pub highlight_line: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatAppWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub style: String,
+    pub contact: String,
+    pub messages: Vec<ChatMessageItem>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResolvedDesktopIcon {
+    pub name: String,
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct DesktopState {
     pub(crate) shell: crate::xp::Shell,
     pub config: DesktopConfig,
+    /// Layered same-permission asset library resolver (Project `assets_lib/` > Workspace > Global).
+    pub asset_resolver: AssetLibraryResolver,
     /// Resolved procedural or custom desktop wallpaper PNG path for high-zoom photographic crispness.
     pub resolved_wallpaper: Option<PathBuf>,
     pub clock: String,
@@ -301,6 +376,10 @@ pub struct DesktopState {
     pub notepad: NotepadWindowState,
     pub viewer: ViewerWindowState,
     pub player: PlayerWindowState,
+    pub mail: MailWindowState,
+    pub music_player: MusicPlayerWindowState,
+    pub notes: NotesWindowState,
+    pub chat_app: ChatAppWindowState,
     pub toast: Option<ToastState>,
     /// Optional window id flashing orange on the XP taskbar (e.g. background QQ alert).
     pub flashing_window: Option<String>,
@@ -319,6 +398,7 @@ impl DesktopState {
         Self {
             shell: Default::default(),
             config,
+            asset_resolver: AssetLibraryResolver::default(),
             resolved_wallpaper: None,
             clock: clock_start,
             last_ai_stamp_clock: None,
@@ -327,7 +407,9 @@ impl DesktopState {
                 open: false,
                 rect: NormRect::new(0.086, 0.024, 0.392, 0.896),
                 greeting,
+                processing_status: None,
                 entries: Vec::new(),
+                anim_phase: None,
             },
             ai_draft: None,
             qq_draft: None,
@@ -366,6 +448,7 @@ impl DesktopState {
                 post_meta: None,
                 post_body: None,
                 post_image: None,
+                traffic_cam: None,
             },
             terminal: TerminalWindowState {
                 open: false,
@@ -399,6 +482,44 @@ impl DesktopState {
                 timecode: "00:14 / 01:08".into(),
                 progress: 0.26,
                 playing: true,
+            },
+            mail: MailWindowState {
+                open: false,
+                rect: NormRect::new(0.42, 0.08, 0.52, 0.72),
+                title: "收件箱 — 邮件".into(),
+                inbox: Vec::new(),
+                selected_index: 0,
+                from: String::new(),
+                subject: String::new(),
+                date: String::new(),
+                body: String::new(),
+                attachment: None,
+            },
+            music_player: MusicPlayerWindowState {
+                open: false,
+                rect: NormRect::new(0.56, 0.14, 0.36, 0.34),
+                title: "iTunes / 千千静听".into(),
+                track_title: String::new(),
+                artist: String::new(),
+                timecode: "01:24 / 03:48".into(),
+                progress: 0.35,
+                lyric_line: None,
+                playing: true,
+            },
+            notes: NotesWindowState {
+                open: false,
+                rect: NormRect::new(0.50, 0.12, 0.38, 0.62),
+                title: "备忘录".into(),
+                date_label: None,
+                lines: Vec::new(),
+                highlight_line: None,
+            },
+            chat_app: ChatAppWindowState {
+                open: false,
+                rect: NormRect::new(0.50, 0.08, 0.42, 0.74),
+                style: String::new(),
+                contact: "联系人".into(),
+                messages: Vec::new(),
             },
             toast: None,
             flashing_window: None,
@@ -442,7 +563,7 @@ impl DesktopState {
     pub(crate) fn send_ai_draft(&mut self) {
         if let Some(draft) = self.ai_draft.as_mut().filter(|draft| draft.can_send()) {
             let draft = std::mem::take(draft);
-            self.push_ai_user_message(draft.text);
+            self.push_ai_user_message_with_attachments(draft.text, draft.pending_attachments);
         }
     }
 
@@ -459,16 +580,22 @@ impl DesktopState {
         }
     }
 
-    pub(crate) fn push_ai_user_message(&mut self, text: String) {
+    pub(crate) fn push_ai_user_message_with_attachments(
+        &mut self,
+        text: String,
+        attachments: Vec<AiUserAttachment>,
+    ) {
         let timestamp = if self.last_ai_stamp_clock.as_deref() == Some(self.clock.as_str()) {
             None
         } else {
             self.last_ai_stamp_clock = Some(self.clock.clone());
             Some(format!("今天 {}", self.clock))
         };
-        self.ai
-            .entries
-            .push(AiEntry::UserMessage { text, timestamp });
+        self.ai.entries.push(AiEntry::UserMessage {
+            text,
+            timestamp,
+            attachments,
+        });
     }
 
     pub fn focus(&mut self, win: &str) {
@@ -491,6 +618,10 @@ impl DesktopState {
             "notepad" => self.notepad.open = false,
             "viewer" => self.viewer.open = false,
             "player" => self.player.open = false,
+            "mail" => self.mail.open = false,
+            "music_player" => self.music_player.open = false,
+            "notes" => self.notes.open = false,
+            "chat_app" => self.chat_app.open = false,
             "toast" => self.toast = None,
             _ => {}
         }
@@ -514,6 +645,10 @@ impl DesktopState {
             "notepad" => self.notepad.rect,
             "viewer" => self.viewer.rect,
             "player" => self.player.rect,
+            "mail" => self.mail.rect,
+            "music_player" => self.music_player.rect,
+            "notes" => self.notes.rect,
+            "chat_app" => self.chat_app.rect,
             "toast" => Self::toast_rect(),
             _ => NormRect::FULL,
         }
@@ -544,7 +679,8 @@ impl DesktopState {
                 CameraFocusAnchor::Input => 1.82,
                 _ => 1.72,
             },
-            "terminal" | "notepad" | "viewer" | "player" => 1.62,
+            "terminal" | "notepad" | "viewer" | "player" | "mail" | "music_player" | "notes"
+            | "chat_app" => 1.62,
             "explorer" | "browser" => 1.60,
             _ => 1.0,
         };
@@ -590,10 +726,64 @@ impl DesktopState {
         if self.player.open {
             tabs.push(("player".into(), self.player.title.clone()));
         }
+        if self.mail.open {
+            tabs.push(("mail".into(), self.mail.title.clone()));
+        }
+        if self.music_player.open {
+            tabs.push(("music_player".into(), self.music_player.title.clone()));
+        }
+        if self.notes.open {
+            tabs.push(("notes".into(), self.notes.title.clone()));
+        }
+        if self.chat_app.open {
+            tabs.push(("chat_app".into(), self.chat_app.contact.clone()));
+        }
         tabs
     }
 
+    pub fn resolved_desktop_icons(&self) -> Vec<ResolvedDesktopIcon> {
+        self.config
+            .icons
+            .iter()
+            .map(|spec| match spec {
+                DesktopIconSpec::Label(s) => ResolvedDesktopIcon {
+                    name: s.clone(),
+                    icon: None,
+                },
+                DesktopIconSpec::Detailed { name, icon } => ResolvedDesktopIcon {
+                    name: name.clone(),
+                    icon: icon.clone(),
+                },
+            })
+            .collect()
+    }
+
+    pub fn resolved_dock_apps(&self) -> Vec<String> {
+        if let Some(custom) = &self.config.dock_apps {
+            return custom.clone();
+        }
+        let mut apps = vec!["finder".into(), "safari".into()];
+        let ai_key = match self.config.ai_skin {
+            crate::schema::AiSkin::Claude | crate::schema::AiSkin::ClaudeDark => "claude",
+            crate::schema::AiSkin::ChatGpt | crate::schema::AiSkin::ChatGptDark => "chatgpt",
+            _ => "gemini",
+        };
+        apps.push(ai_key.into());
+        apps.extend([
+            "mail".into(),
+            "notes".into(),
+            "music_player".into(),
+            "photos".into(),
+            "terminal".into(),
+        ]);
+        if self.config.os == DesktopOs::MacOsAqua && self.chat_app.open {
+            apps.push("imessage".into());
+        }
+        apps
+    }
+
     pub fn clear_animations(&mut self) {
+        self.ai.anim_phase = None;
         for e in &mut self.ai.entries {
             match e {
                 AiEntry::AssistantThink { active, .. } => *active = false,

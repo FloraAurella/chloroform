@@ -1,0 +1,6 @@
+Chinese IME lexicon assets in this directory are derived from MIT-licensed
+open-source datasets:
+  - fxsjy/jieba (dict.txt) — MIT License
+  - mozillazg/pinyin-data (pinyin.txt) — MIT License
+  - mozillazg/phrase-pinyin-data (large_pinyin.txt) — MIT License
+Regenerate with scripts/build_ime_lexicon.py.

@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use vstruc_core::{AudioBed, NormRect, TimelineAudioTrack};
+use vstruc_core::{AudioBed, BgmTrackConfig, NormRect, TimelineAudioTrack};
 use vstruc_sandbox::{SandboxBackend, Scene3dPreset};
 
 /// Declarative script for Retro-OS Screenlife ("Windows XP × 2026 AI Thriller") desktop films.
@@ -19,6 +19,9 @@ pub struct ScreenlifeScript {
     /// Optional custom continuous background beds (defaults to quiet PcCaseHum + NightSuspensePad).
     #[serde(default)]
     pub beds: Option<Vec<AudioBed>>,
+    /// Optional top-level instrumental BGM shorthand (`bgm: { track: "cold_case_piano", gain: 0.22 }`).
+    #[serde(default)]
+    pub bgm: Option<BgmTrackConfig>,
     /// Optional timeline-spanning procedural BGM tracks (auto-ducked under voiceover).
     #[serde(default)]
     pub soundtracks: Vec<TimelineAudioTrack>,
@@ -92,15 +95,86 @@ pub enum DesktopOs {
     XpBliss,
     XpClassic,
     DarkMonitor,
+    /// Classic Mac OS X Aqua / Snow Leopard (2005–2010): top menu bar, traffic-light chrome & 3D glass Dock.
+    #[serde(rename = "macos_aqua", alias = "macos", alias = "osx", alias = "mac_os_aqua")]
+    MacOsAqua,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AiSkin {
+    /// Official Gemini Web Dark UI (`#131314` canvas, bubble-less Markdown replies, asymmetric user bubble).
     #[default]
-    #[serde(alias = "claude")]
     Gemini,
+    /// Official Gemini Web Light UI.
+    GeminiLight,
+    /// Legacy dark agent bubble skin preserved for older scripts.
+    GeminiLegacy,
+    /// Official ChatGPT Web Light UI.
+    #[serde(alias = "gpt")]
     ChatGpt,
+    /// Official ChatGPT Web Dark UI.
+    #[serde(alias = "gpt_dark")]
+    ChatGptDark,
+    /// Official Anthropic Claude Web Light UI (warm parchment `#FAF9F5`, terracotta `#D97757`, serif headings).
+    Claude,
+    /// Official Anthropic Claude Web Dark UI (warm charcoal `#262624`).
+    ClaudeDark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AiRenderer {
+    /// Use high-fidelity Headless Chrome HTML/CSS templates when available, falling back to Rust.
+    #[default]
+    Auto,
+    /// Require Headless Chrome HTML/CSS templates (fail if browser is unavailable).
+    Web,
+    /// Force pure-Rust tiny-skia rendering.
+    Rust,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AiChromeMode {
+    /// Automatically choose realistic OS chrome (Safari tab bar on macOS Aqua, modern desktop frame on XP).
+    #[default]
+    Auto,
+    /// Embedded inside a clean browser tab + HTTPS URL bar (`gemini.google.com` / `chatgpt.com` / `claude.ai`).
+    BrowserTab,
+    /// Native OS titlebar frame.
+    Standalone,
+    /// Clean rounded frameless floating window.
+    Frameless,
+}
+
+/// Selective desktop icon item: either a plain label string (`"我的电脑"`) or an explicit
+/// `{ name, icon }` pair that resolves from project `assets_lib/icons/` or built-in icons.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum DesktopIconSpec {
+    Label(String),
+    Detailed {
+        name: String,
+        #[serde(default)]
+        icon: Option<String>,
+    },
+}
+
+impl DesktopIconSpec {
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Label(s) => s.as_str(),
+            Self::Detailed { name, .. } => name.as_str(),
+        }
+    }
+
+    pub fn icon_key(&self) -> Option<&str> {
+        match self {
+            Self::Label(_) => None,
+            Self::Detailed { icon, .. } => icon.as_deref(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -109,20 +183,29 @@ pub struct DesktopConfig {
     pub xp_assets: Option<XpAssets>,
     #[serde(default)]
     pub os: DesktopOs,
-    /// Optional custom wallpaper image path (defaults to procedural photographic XP Bliss meadow).
+    /// Optional custom wallpaper path OR built-in/project asset library short name (e.g. `aurora`, `aqua_wave`).
     #[serde(default)]
     pub wallpaper: Option<PathBuf>,
     #[serde(default)]
     pub ai_skin: AiSkin,
+    /// AI UI rendering backend: `auto` (Headless Chrome HTML/CSS with Rust fallback) | `web` | `rust`.
+    #[serde(default)]
+    pub ai_renderer: AiRenderer,
+    /// Optional outer window chrome for AI client: `auto` | `browser_tab` | `standalone` | `frameless`.
+    #[serde(default)]
+    pub ai_chrome: AiChromeMode,
     #[serde(default = "default_ai_name")]
     pub ai_name: String,
     #[serde(default = "default_ai_model")]
     pub ai_model: String,
     #[serde(default = "default_user_name")]
     pub user_name: String,
-    /// Expand Gemini left sidebar with navigation labels & history list (best for wide window shots).
+    /// Expand AI left sidebar with navigation labels & history list.
     #[serde(default)]
     pub ai_sidebar_expanded: bool,
+    /// Render the model+intensity selector (`氪 高 ∨`) in the top-left Gemini header.
+    #[serde(default)]
+    pub ai_header_model: bool,
     /// Optional subtle pill chip shown under the Gemini welcome greeting.
     #[serde(default)]
     pub ai_welcome_chip: Option<String>,
@@ -132,8 +215,15 @@ pub struct DesktopConfig {
     /// Optional subtle 2008 17" LCD monitor sheen (gentle vignette & faint pixel grid).
     #[serde(default)]
     pub monitor_look: bool,
+    /// Selective desktop icons (supports unlimited items with auto multi-column wrap and custom `assets_lib/icons/`).
     #[serde(default = "default_icons")]
-    pub icons: Vec<String>,
+    pub icons: Vec<DesktopIconSpec>,
+    /// Selective macOS Dock apps (e.g. `["finder", "safari", "claude", "notes", "music_player"]`).
+    #[serde(default)]
+    pub dock_apps: Option<Vec<String>>,
+    /// Optional explicit path to a project-local asset library (auto-discovers `./assets_lib/` by default).
+    #[serde(default)]
+    pub asset_library: Option<PathBuf>,
 }
 
 fn default_ai_name() -> String {
@@ -145,16 +235,19 @@ fn default_ai_model() -> String {
 fn default_user_name() -> String {
     "陈默".into()
 }
-fn default_icons() -> Vec<String> {
-    vec![
-        "我的文档".into(),
-        "我的电脑".into(),
-        "回收站".into(),
-        "Internet Explorer".into(),
-        "腾讯QQ".into(),
-        "暴风影音".into(),
-        "Microsoft Word".into(),
+fn default_icons() -> Vec<DesktopIconSpec> {
+    [
+        "我的文档",
+        "我的电脑",
+        "回收站",
+        "Internet Explorer",
+        "腾讯QQ",
+        "暴风影音",
+        "Microsoft Word",
     ]
+    .into_iter()
+    .map(|s| DesktopIconSpec::Label(s.into()))
+    .collect()
 }
 
 impl Default for DesktopConfig {
@@ -164,14 +257,19 @@ impl Default for DesktopConfig {
             xp_assets: None,
             wallpaper: None,
             ai_skin: AiSkin::Gemini,
+            ai_renderer: AiRenderer::Auto,
+            ai_chrome: AiChromeMode::Auto,
             ai_name: default_ai_name(),
             ai_model: default_ai_model(),
             user_name: default_user_name(),
             ai_sidebar_expanded: false,
+            ai_header_model: false,
             ai_welcome_chip: None,
             watermark: None,
             monitor_look: false,
             icons: default_icons(),
+            dock_apps: None,
+            asset_library: None,
         }
     }
 }
@@ -284,6 +382,109 @@ fn default_true() -> bool {
     true
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AiUserAttachment {
+    pub label: String,
+    #[serde(default)]
+    pub sublabel: Option<String>,
+    #[serde(default)]
+    pub image: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteNodeKind {
+    Origin,
+    #[default]
+    Cam,
+    Blind,
+    Excluded,
+    Target,
+    Intercept,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteEdgeStatus {
+    #[default]
+    Confirmed,
+    Excluded,
+    Predicted,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RouteMapNode {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub time: Option<String>,
+    /// Normalized map coordinate x in [0.0..1.0].
+    pub x: f32,
+    /// Normalized map coordinate y in [0.0..1.0].
+    pub y: f32,
+    #[serde(default)]
+    pub kind: RouteNodeKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RouteMapEdge {
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub status: RouteEdgeStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ChecklistRow {
+    #[serde(default)]
+    pub time: Option<String>,
+    pub label: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub status: ToolStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TrafficCamThumb {
+    pub label: String,
+    #[serde(default)]
+    pub time: Option<String>,
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub alert: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TrafficCamPage {
+    pub cam_name: String,
+    pub cam_id: String,
+    pub timestamp: String,
+    #[serde(default = "default_cam_refresh")]
+    pub refresh_note: String,
+    pub image: PathBuf,
+    #[serde(default)]
+    pub highlight_box: Option<NormRect>,
+    #[serde(default)]
+    pub highlight_label: Option<String>,
+    #[serde(default)]
+    pub status_banner: Option<String>,
+    #[serde(default)]
+    pub thumbs: Vec<TrafficCamThumb>,
+}
+
+fn default_cam_refresh() -> String {
+    "320×240 · 每15秒自动刷新 · 市交管局公开路况".into()
+}
+
+fn default_superres_engine() -> String {
+    "Nano Banana · 超分辨率重建".into()
+}
+
 /// Rich inline evidence card embedded inside an AI assistant message.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -313,6 +514,67 @@ pub enum AiEvidenceCard {
     FileChip {
         filename: String,
         meta: String,
+    },
+    /// Nano Banana super-resolution before/after comparison card.
+    SuperResCompare {
+        title: String,
+        #[serde(default = "default_superres_engine")]
+        engine_label: String,
+        before_image: PathBuf,
+        before_label: String,
+        after_image: PathBuf,
+        after_label: String,
+        #[serde(default)]
+        findings: Vec<String>,
+    },
+    /// Real-time road-network path inference vector map card.
+    RouteMap {
+        title: String,
+        #[serde(default)]
+        subtitle: Option<String>,
+        nodes: Vec<RouteMapNode>,
+        edges: Vec<RouteMapEdge>,
+        #[serde(default)]
+        footer: Option<String>,
+    },
+    /// Ledger decryption & automated police reporting checklist card.
+    ChecklistStatus {
+        title: String,
+        #[serde(default)]
+        badge: Option<String>,
+        items: Vec<ChecklistRow>,
+    },
+    /// Deterministic AI image-generation output card (prompt + rendered image + model badge).
+    GeneratedImage {
+        prompt: String,
+        image: PathBuf,
+        #[serde(default)]
+        model_label: String,
+        #[serde(default)]
+        aspect_label: String,
+    },
+    /// Deterministic AI speech/audio-generation output card (waveform player + voice badge + transcript preview).
+    GeneratedAudio {
+        title: String,
+        voice_label: String,
+        duration_label: String,
+        #[serde(default)]
+        script_preview: String,
+    },
+    /// Deterministic AI web-search source pills & query summary card.
+    WebSearchResults {
+        query: String,
+        #[serde(default)]
+        sources: Vec<String>,
+    },
+    /// Deterministic AI code/sandbox execution card (language header, snippet & stdout lines).
+    CodeExecution {
+        language: String,
+        code: String,
+        #[serde(default)]
+        output_lines: Vec<String>,
+        #[serde(default)]
+        alert: bool,
     },
 }
 
@@ -446,6 +708,23 @@ pub enum XpProp {
     Dismiss,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MailInboxItem {
+    pub sender: String,
+    pub subject: String,
+    #[serde(default)]
+    pub time: String,
+    #[serde(default)]
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ChatMessageItem {
+    pub text: String,
+    #[serde(default)]
+    pub is_self: bool,
+}
+
 /// Chronological desktop events compiled into a continuous Screenlife movie.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -471,6 +750,12 @@ pub enum ScreenlifeStep {
         subtitle: Option<String>,
         #[serde(default)]
         voiceover: Option<String>,
+        #[serde(default)]
+        audio_file: Option<PathBuf>,
+        #[serde(default)]
+        audio_broadcast: bool,
+        #[serde(default)]
+        instant: bool,
         #[serde(default)]
         clock: Option<String>,
         #[serde(default)]
@@ -539,6 +824,8 @@ pub enum ScreenlifeStep {
         #[serde(default)]
         subtitle: Option<String>,
         #[serde(default)]
+        instant: bool,
+        #[serde(default)]
         clock: Option<String>,
         #[serde(default)]
         camera: Option<CameraDirective>,
@@ -572,16 +859,19 @@ pub enum ScreenlifeStep {
         #[serde(default = "default_transfer_dur")]
         duration: f32,
     },
-    /// Protagonist typing into AI or QQ input box with optional Pinyin IME candidate bar & hesitate-delete beat!
+    /// Protagonist typing into AI or QQ input box with automatic dictionary-driven Pinyin IME candidate bar!
     UserType {
         /// Target window: "ai" | "qq"
         #[serde(default = "default_ai_target")]
         target: String,
         text: String,
-        /// Optional Pinyin pre-edit string shown inside floating IME candidate box (e.g. "sheng'che").
+        /// Automatic dictionary IME mode: `auto` (default, triggers IME whenever text has Chinese) | `always` | `off`.
+        #[serde(default)]
+        ime: crate::events::ImeMode,
+        /// Optional Pinyin pre-edit string override shown inside floating IME candidate box.
         #[serde(default)]
         ime_pinyin: Option<String>,
-        /// Optional IME candidate choices (e.g. ["1.省城", "2.省", "3.生", "4.声"]).
+        /// Optional IME candidate choices override (e.g. ["1.省城", "2.省", "3.生", "4.声"]).
         #[serde(default)]
         ime_choices: Vec<String>,
         /// Optional emotional/hesitant draft typed first, paused, then backspaced before typing `text`.
@@ -590,8 +880,66 @@ pub enum ScreenlifeStep {
         /// Whether pressing Enter sends the message into the chat stream at the end (default true).
         #[serde(default = "default_true")]
         send: bool,
+        /// Optional attachment chips displayed above the sent AI user bubble (pasted text / photos).
+        #[serde(default)]
+        attachments: Vec<AiUserAttachment>,
+        /// Mutate chat history silently without emitting clips (used for seamless cross-chapter seeding).
+        #[serde(default)]
+        instant: bool,
         #[serde(default)]
         subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default)]
+        duration: Option<f32>,
+    },
+    /// Deterministic typing event: automatically looks up Chinese pinyin in the built-in dictionary
+    /// and pops up the OS-appropriate IME candidate bar without requiring manual pinyin annotations.
+    Typing {
+        /// Target window: "ai" | "qq"
+        #[serde(default = "default_ai_target")]
+        target: String,
+        text: String,
+        #[serde(default)]
+        ime: crate::events::ImeMode,
+        #[serde(default)]
+        hesitate_delete: Option<String>,
+        /// Optional word substring to inject a natural 1-key typo + backspace fix.
+        #[serde(default)]
+        typo_word: Option<String>,
+        #[serde(default = "default_true")]
+        send: bool,
+        #[serde(default)]
+        attachments: Vec<AiUserAttachment>,
+        #[serde(default)]
+        instant: bool,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default)]
+        duration: Option<f32>,
+    },
+    /// Deterministic AI response / tool-call event (`text_reply` | `tool_call` | `deep_think`).
+    AiEvent {
+        #[serde(flatten)]
+        payload: crate::events::AiEventPayload,
+        #[serde(default)]
+        processing_status: Option<String>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        voiceover: Option<String>,
+        #[serde(default)]
+        audio_file: Option<PathBuf>,
+        #[serde(default)]
+        audio_broadcast: bool,
+        #[serde(default)]
+        instant: bool,
         #[serde(default)]
         clock: Option<String>,
         #[serde(default)]
@@ -617,8 +965,19 @@ pub enum ScreenlifeStep {
     AiThink {
         #[serde(default = "default_think_sec")]
         seconds: f32,
+        /// Optional vertical-hairline reasoning lines (normal-mode deep thinking stream).
+        #[serde(default)]
+        thoughts: Vec<String>,
+        /// Optional collapsed header summary once thinking completes (e.g. "核验了营业执照与合影细节").
+        #[serde(default)]
+        summary: Option<String>,
+        /// Optional Agent top-bar status pill under the rainbow star (e.g. "正在处理").
+        #[serde(default)]
+        processing_status: Option<String>,
         #[serde(default)]
         tools: Vec<AiToolCall>,
+        #[serde(default)]
+        instant: bool,
         #[serde(default)]
         subtitle: Option<String>,
         #[serde(default)]
@@ -634,10 +993,22 @@ pub enum ScreenlifeStep {
         segments: Vec<String>,
         #[serde(default)]
         card: Option<AiEvidenceCard>,
+        /// Optional proactive Agent alert header (e.g. "刚刚 · 后台监测触发").
+        #[serde(default)]
+        proactive_badge: Option<String>,
+        /// Optional update to top-bar processing status pill (`Some("")` clears it).
+        #[serde(default)]
+        processing_status: Option<String>,
         #[serde(default)]
         subtitle: Option<String>,
         #[serde(default)]
         voiceover: Option<String>,
+        #[serde(default)]
+        audio_file: Option<PathBuf>,
+        #[serde(default)]
+        audio_broadcast: bool,
+        #[serde(default)]
+        instant: bool,
         #[serde(default)]
         clock: Option<String>,
         #[serde(default)]
@@ -691,10 +1062,21 @@ pub enum ScreenlifeStep {
         post_body: Option<String>,
         #[serde(default)]
         post_image: Option<PathBuf>,
+        /// Optional 2008 municipal traffic-camera live snapshot page inside IE 6.0.
+        #[serde(default)]
+        traffic_cam: Option<TrafficCamPage>,
         #[serde(default)]
         rect: Option<NormRect>,
         #[serde(default)]
         subtitle: Option<String>,
+        #[serde(default)]
+        voiceover: Option<String>,
+        #[serde(default)]
+        audio_file: Option<PathBuf>,
+        #[serde(default)]
+        audio_broadcast: bool,
+        #[serde(default)]
+        instant: bool,
         #[serde(default)]
         clock: Option<String>,
         #[serde(default)]
@@ -738,6 +1120,10 @@ pub enum ScreenlifeStep {
         caption: Option<String>,
         #[serde(default)]
         voiceover: Option<String>,
+        #[serde(default)]
+        audio_file: Option<PathBuf>,
+        #[serde(default)]
+        audio_broadcast: bool,
         #[serde(default)]
         vhs_look: bool,
         #[serde(default = "default_cutaway_dur")]
@@ -853,10 +1239,119 @@ pub enum ScreenlifeStep {
         #[serde(default)]
         voiceover: Option<String>,
         #[serde(default)]
+        audio_file: Option<PathBuf>,
+        #[serde(default)]
+        audio_broadcast: bool,
+        #[serde(default)]
+        instant: bool,
+        #[serde(default)]
         clock: Option<String>,
         #[serde(default = "default_short_dur")]
         duration: f32,
     },
+    /// Built-in Mail client (Outlook Express on XP / Apple Mail on macOS Aqua).
+    MailOpen {
+        #[serde(default = "default_mail_title")]
+        title: String,
+        #[serde(default)]
+        inbox: Vec<MailInboxItem>,
+        #[serde(default)]
+        selected_index: usize,
+        from: String,
+        subject: String,
+        #[serde(default)]
+        date: String,
+        body: String,
+        #[serde(default)]
+        attachment: Option<String>,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
+    /// Built-in Music Player (千千静听 on XP / Classic iTunes on macOS Aqua).
+    MusicPlayerOpen {
+        #[serde(default = "default_music_title")]
+        title: String,
+        track_title: String,
+        #[serde(default)]
+        artist: String,
+        #[serde(default = "default_music_timecode")]
+        timecode: String,
+        #[serde(default = "default_player_progress")]
+        progress: f32,
+        #[serde(default)]
+        lyric_line: Option<String>,
+        #[serde(default = "default_true")]
+        playing: bool,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
+    /// Built-in Notes / Sticky Note window (Yellow Legal Pad on macOS Aqua / Sticky Note on XP).
+    NotesOpen {
+        #[serde(default = "default_notes_title")]
+        title: String,
+        #[serde(default)]
+        date_label: Option<String>,
+        lines: Vec<String>,
+        #[serde(default)]
+        highlight_line: Option<usize>,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
+    /// Built-in Modern Desktop Chat window (WeChat / macOS iMessage).
+    ChatAppOpen {
+        /// `"wechat"` | `"imessage"` (defaults to iMessage on macOS Aqua, WeChat on XP).
+        #[serde(default)]
+        style: String,
+        contact: String,
+        messages: Vec<ChatMessageItem>,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_step_dur")]
+        duration: f32,
+    },
+}
+
+fn default_mail_title() -> String {
+    "收件箱 — 邮件".into()
+}
+fn default_music_title() -> String {
+    "iTunes / 千千静听".into()
+}
+fn default_music_timecode() -> String {
+    "01:24 / 03:48".into()
+}
+fn default_notes_title() -> String {
+    "备忘录".into()
 }
 
 fn default_step_dur() -> f32 {

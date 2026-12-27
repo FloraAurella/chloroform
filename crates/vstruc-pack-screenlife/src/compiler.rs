@@ -1,3 +1,5 @@
+use crate::events::{AiEventPayload, AiToolEventKind, ImeMode};
+use crate::ime_dict::{build_auto_ime_ops, contains_hanzi};
 use crate::schema::{
     CameraDirective, DesktopOs, InputEditOp, InputEditOpKind, Screenlife3dScene, ScreenlifeScript,
     ScreenlifeStep, SogouPhrase, ToastApp, ToolStatus,
@@ -6,15 +8,18 @@ use crate::state::{
     AiDraft, AiEntry, DesktopState, ImeOverlayState, InputFrame, InputTrack, QqEntry, ToastState,
     AI_DRAFT_MAX_BYTES, IME_MAX_BYTES,
 };
-use crate::wallpaper::ensure_procedural_bliss_wallpaper;
+use crate::wallpaper::{
+    ensure_macos_aqua_wave_wallpaper, ensure_macos_aurora_wallpaper,
+    ensure_procedural_bliss_wallpaper,
+};
 use crate::widgets::{build_desktop_layers, build_input_layers, FrameOverlay};
 use anyhow::{ensure, Context, Result};
 use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 use vstruc_core::{
-    AudioBed, AudioClipFx, AudioEvent, AudioMasterConfig, AudioSource, BedKind, Camera2d,
-    CameraEase, Clip, CursorStyle, DurationSpec, EffectConfig, ImageFit, Layer, NormRect, Rgba,
-    SynthPreset, TextAlign, Timeline, Transition, VideoSpec,
+    AssetKind, AssetLibraryResolver, AudioBed, AudioClipFx, AudioEvent, AudioMasterConfig,
+    AudioSource, BedKind, Camera2d, CameraEase, Clip, CursorStyle, DurationSpec, EffectConfig,
+    ImageFit, Layer, NormRect, Rgba, SynthPreset, TextAlign, Timeline, Transition, VideoSpec,
 };
 use vstruc_render::text::TextCompiler;
 use vstruc_sandbox::{render_scene3d_video, Scene3dSpec};
@@ -25,6 +30,8 @@ pub struct ScreenlifeCompileContext {
     pub cache_dir: PathBuf,
     pub materialize_3d: bool,
     pub draft_3d: bool,
+    /// Enable high-fidelity Headless Chrome HTML/CSS rendering for AI UI windows (when `ai_renderer != rust`).
+    pub materialize_web_ui: bool,
 }
 
 impl Default for ScreenlifeCompileContext {
@@ -34,6 +41,7 @@ impl Default for ScreenlifeCompileContext {
             cache_dir: PathBuf::from(".vstruc-cache"),
             materialize_3d: false,
             draft_3d: false,
+            materialize_web_ui: false,
         }
     }
 }
@@ -42,15 +50,52 @@ pub fn compile_screenlife_script_with_context(
     script: &ScreenlifeScript,
     ctx: &ScreenlifeCompileContext,
 ) -> Result<Timeline> {
+    let web_ui_scope = crate::web_ui::WebUiScope::enter(
+        ctx.base_dir.clone(),
+        ctx.cache_dir.clone(),
+        ctx.materialize_web_ui,
+        script.desktop.ai_renderer,
+    );
     let mut state = DesktopState::new(script.desktop.clone(), script.meta.clock_start.clone());
+    state.asset_resolver = AssetLibraryResolver::for_project(
+        Some(&ctx.base_dir),
+        script.desktop.asset_library.as_deref(),
+    );
     let qc = script.desktop.xp_assets.is_some();
     ensure!(
-        !qc || script.desktop.os != DesktopOs::DarkMonitor,
+        !qc || !matches!(
+            script.desktop.os,
+            DesktopOs::DarkMonitor | DesktopOs::MacOsAqua
+        ),
         "desktop.xp_assets: qingchuan_2008 requires xp_bliss or xp_classic"
     );
-    if qc && script.desktop.wallpaper.is_none() {
+    // Resolve wallpaper: explicit path -> built-in wallpaper id -> project assets_lib/wallpapers/ -> OS default
+    if let Some(wp_ref) = &script.desktop.wallpaper {
+        let wp_str = wp_ref.to_string_lossy();
+        let norm = wp_str.trim().to_ascii_lowercase();
+        if norm == "aurora" || norm == "macos_aurora" {
+            state.resolved_wallpaper = ensure_macos_aurora_wallpaper(&ctx.cache_dir).ok();
+            state.config.wallpaper = None;
+        } else if norm == "aqua_wave" || norm == "macos_aqua_wave" {
+            state.resolved_wallpaper = ensure_macos_aqua_wave_wallpaper(&ctx.cache_dir).ok();
+            state.config.wallpaper = None;
+        } else if !ctx.base_dir.join(wp_ref).is_file() && !wp_ref.is_absolute() {
+            if let Some(found) = state
+                .asset_resolver
+                .resolve(AssetKind::Wallpaper, &wp_str)
+                .and_then(|a| a.path)
+            {
+                state.resolved_wallpaper = Some(found);
+                state.config.wallpaper = None;
+            }
+        }
+    } else if qc {
         state.resolved_wallpaper = Some(crate::wallpaper::qingchuan(&ctx.cache_dir)?);
-    } else if script.desktop.wallpaper.is_none() && script.desktop.os == DesktopOs::XpBliss {
+    } else if script.desktop.os == DesktopOs::MacOsAqua {
+        if let Ok(wp) = ensure_macos_aurora_wallpaper(&ctx.cache_dir) {
+            state.resolved_wallpaper = Some(wp);
+        }
+    } else if script.desktop.os == DesktopOs::XpBliss {
         if let Ok(wp) = ensure_procedural_bliss_wallpaper(&ctx.cache_dir) {
             state.resolved_wallpaper = Some(wp);
         }
@@ -101,7 +146,7 @@ pub fn compile_screenlife_script_with_context(
                         pre_layers,
                         vec![sfx_event(
                             click_dur * 0.76,
-                            0.28,
+                            0.62,
                             SynthPreset::MouseClick,
                             0.12,
                         )],
@@ -163,6 +208,9 @@ pub fn compile_screenlife_script_with_context(
                 greeting,
                 subtitle,
                 voiceover,
+                audio_file,
+                audio_broadcast,
+                instant,
                 clock,
                 camera,
                 duration,
@@ -237,6 +285,15 @@ pub fn compile_screenlife_script_with_context(
                     _ => {}
                 }
                 state.focus(window);
+                if *instant {
+                    if let Some(cam) = camera {
+                        let next = state.resolve_camera(cam);
+                        state.cam_cx = next.0;
+                        state.cam_cy = next.1;
+                        state.cam_zoom = next.2;
+                    }
+                    continue;
+                }
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
 
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
@@ -251,9 +308,11 @@ pub fn compile_screenlife_script_with_context(
                         active_cam,
                     },
                 );
-                let mut audio_events = vec![sfx_event(0.05, 0.28, SynthPreset::MouseClick, 0.14)];
-                let dur = attach_voiceover(
+                let mut audio_events = vec![sfx_event(0.05, 0.52, SynthPreset::MouseClick, 0.12)];
+                let dur = attach_voiceover_or_file(
                     voiceover.as_deref(),
+                    audio_file.as_deref(),
+                    *audio_broadcast,
                     &script.voice,
                     *duration,
                     &mut audio_events,
@@ -296,7 +355,7 @@ pub fn compile_screenlife_script_with_context(
                         seconds: duration.max(0.4),
                     },
                     layers,
-                    vec![sfx_event(0.04, 0.30, SynthPreset::MouseClick, 0.14)],
+                    vec![sfx_event(0.04, 0.54, SynthPreset::MouseClick, 0.12)],
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
                 ));
             }
@@ -333,7 +392,7 @@ pub fn compile_screenlife_script_with_context(
                 let audio = if clicked_tb {
                     vec![]
                 } else {
-                    vec![sfx_event(0.04, 0.28, SynthPreset::MouseClick, 0.14)]
+                    vec![sfx_event(0.04, 0.52, SynthPreset::MouseClick, 0.12)]
                 };
                 clips.push(make_clip(
                     format!("{step_tag}_focus_{window}"),
@@ -420,9 +479,9 @@ pub fn compile_screenlife_script_with_context(
                 if *cursor_click {
                     audio.push(sfx_event(
                         (duration * 0.76).max(0.2),
-                        0.42,
+                        0.64,
                         SynthPreset::MouseClick,
-                        0.14,
+                        0.12,
                     ));
                 }
                 clips.push(make_clip(
@@ -452,6 +511,7 @@ pub fn compile_screenlife_script_with_context(
                 text,
                 system_notice,
                 subtitle,
+                instant,
                 clock,
                 camera,
                 duration,
@@ -488,6 +548,9 @@ pub fn compile_screenlife_script_with_context(
                     text: text.clone(),
                     system_notice: system_notice.clone(),
                 });
+                if *instant {
+                    continue;
+                }
 
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
@@ -612,10 +675,13 @@ pub fn compile_screenlife_script_with_context(
             ScreenlifeStep::UserType {
                 target,
                 text,
+                ime,
                 ime_pinyin,
                 ime_choices,
                 hesitate_delete,
                 send,
+                attachments,
+                instant,
                 subtitle,
                 clock,
                 camera,
@@ -630,27 +696,74 @@ pub fn compile_screenlife_script_with_context(
                     state.qq.open = true;
                 }
                 state.focus(target);
-                // Place I-Beam cursor inside the active composer when typing in XP or QQ
-                let composer_pt = composer_cursor_point(&state, target, qc);
-                if qc || target == "qq" {
-                    state.cursor_x = composer_pt.0;
-                    state.cursor_y = composer_pt.1;
+                if *instant {
+                    if *send {
+                        if target == "ai" {
+                            state.push_ai_user_message_with_attachments(
+                                text.clone(),
+                                attachments.clone(),
+                            );
+                        } else if target == "qq" {
+                            state.qq.entries.push(QqEntry::Message {
+                                sender: state.config.user_name.clone(),
+                                is_self: true,
+                                time: format!("{}:08", state.clock),
+                                text: text.clone(),
+                                system_notice: None,
+                            });
+                        }
+                    }
+                    continue;
                 }
+                // Deterministic auto-IME:
+                // - Causal mode (Qingchuan XP, QQ, unified AI header, or explicit `ime: always`)
+                //   expands via built-in Pinyin dictionary so EVERY Chinese phrase pops up IME.
+                // - Legacy UserType mode preserves exact legacy clip structure while auto-filling
+                //   dictionary Pinyin/candidates whenever `ime_pinyin` was omitted!
+                let auto_dict_ime = *ime != ImeMode::Off
+                    && (*ime == ImeMode::Always || contains_hanzi(text));
+                let use_causal_ime =
+                    *ime == ImeMode::Always || qc || target == "qq" || state.config.ai_header_model;
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
 
-                // In Qingchuan XP / QQ mode, compile causal keystroke-synced Sogou Pinyin typing
-                // (pinyin keys -> Sogou candidate popup -> space commit -> enter send) via InputEdit!
-                if qc || target == "qq" {
-                    let fps = script.video.fps;
-                    let (ops, total_dur) = build_causal_user_type_ops(
-                        text,
-                        ime_pinyin.as_deref(),
-                        ime_choices,
-                        hesitate_delete.as_deref(),
-                        *send,
-                        *duration,
+                if use_causal_ime {
+                    emit_composer_click(
+                        &mut state,
+                        &mut tc,
+                        target,
+                        qc,
+                        subtitle.as_deref(),
+                        &step_tag,
+                        &mut clips,
                     );
+                    if target == "ai" && !attachments.is_empty() {
+                        state
+                            .ai_draft
+                            .get_or_insert_with(AiDraft::default)
+                            .set_pending_attachments(attachments.clone());
+                    }
+                    let fps = script.video.fps;
+                    let (ops, total_dur) = if auto_dict_ime {
+                        build_auto_ime_ops(
+                            text,
+                            ime_pinyin.as_deref(),
+                            ime_choices,
+                            hesitate_delete.as_deref(),
+                            None,
+                            *send,
+                            *duration,
+                        )
+                    } else {
+                        build_causal_user_type_ops(
+                            text,
+                            ime_pinyin.as_deref(),
+                            ime_choices,
+                            hesitate_delete.as_deref(),
+                            *send,
+                            *duration,
+                        )
+                    };
                     let edit_context = || format!("{step_tag} user_type at {fps} FPS");
                     let plan =
                         InputEditPlan::new(&ops, total_dur, fps).with_context(edit_context)?;
@@ -736,7 +849,28 @@ pub fn compile_screenlife_script_with_context(
                     }
                 }
 
-                // Main typing clip (with optional Pinyin IME candidate box!)
+                // Main typing clip (auto-populates Pinyin IME from built-in dictionary if omitted!)
+                let (resolved_py, resolved_choices) =
+                    if ime_pinyin.is_none() && auto_dict_ime {
+                        crate::ime_dict::segment_text_for_ime(text)
+                            .into_iter()
+                            .find_map(|seg| match seg {
+                                crate::ime_dict::ImeSegment::Chinese {
+                                    pinyin, candidates, ..
+                                } => Some((
+                                    Some(pinyin),
+                                    candidates
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(|(i, c)| format!("{}.{}", i + 1, c))
+                                        .collect(),
+                                )),
+                                _ => None,
+                            })
+                            .unwrap_or_else(|| (ime_pinyin.clone(), ime_choices.clone()))
+                    } else {
+                        (ime_pinyin.clone(), ime_choices.clone())
+                    };
                 let main_dur = duration
                     .unwrap_or_else(|| (text.chars().count() as f32 * 0.11 + 0.85).clamp(1.6, 3.6));
                 let layers_type = build_desktop_layers(
@@ -747,8 +881,8 @@ pub fn compile_screenlife_script_with_context(
                             target: target.clone(),
                             typed_text: text.clone(),
                             animate_typewriter: true,
-                            pinyin: ime_pinyin.clone(),
-                            choices: ime_choices.clone(),
+                            pinyin: resolved_py,
+                            choices: resolved_choices,
                             ime_vis_start: 0.48,
                             ime_vis_end: 0.90,
                         }),
@@ -783,7 +917,10 @@ pub fn compile_screenlife_script_with_context(
                 // Commit sent message into the chat stream
                 if *send {
                     if target == "ai" {
-                        state.push_ai_user_message(text.clone());
+                        state.push_ai_user_message_with_attachments(
+                            text.clone(),
+                            attachments.clone(),
+                        );
                     } else if target == "qq" {
                         state.qq.entries.push(QqEntry::Message {
                             sender: state.config.user_name.clone(),
@@ -811,6 +948,421 @@ pub fn compile_screenlife_script_with_context(
                         vec![],
                         Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
                     ));
+                }
+            }
+
+            ScreenlifeStep::Typing {
+                target,
+                text,
+                ime,
+                hesitate_delete,
+                typo_word,
+                send,
+                attachments,
+                instant,
+                subtitle,
+                clock,
+                camera,
+                duration,
+            } => {
+                ensure!(
+                    target == "ai" || target == "qq",
+                    "{step_tag} typing event only supports target `ai` or `qq`, got `{target}`"
+                );
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                if target == "ai" {
+                    state.ai.open = true;
+                } else {
+                    state.qq.open = true;
+                }
+                state.focus(target);
+                if *instant {
+                    if *send {
+                        if target == "ai" {
+                            state.push_ai_user_message_with_attachments(
+                                text.clone(),
+                                attachments.clone(),
+                            );
+                        } else {
+                            state.qq.entries.push(QqEntry::Message {
+                                sender: state.config.user_name.clone(),
+                                is_self: true,
+                                time: format!("{}:08", state.clock),
+                                text: text.clone(),
+                                system_notice: None,
+                            });
+                        }
+                    }
+                    continue;
+                }
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
+                emit_composer_click(
+                    &mut state,
+                    &mut tc,
+                    target,
+                    qc,
+                    subtitle.as_deref(),
+                    &step_tag,
+                    &mut clips,
+                );
+                if target == "ai" && !attachments.is_empty() {
+                    state
+                        .ai_draft
+                        .get_or_insert_with(AiDraft::default)
+                        .set_pending_attachments(attachments.clone());
+                }
+                let fps = script.video.fps;
+                let (ops, total_dur) = if *ime == ImeMode::Off {
+                    build_causal_user_type_ops(
+                        text,
+                        None,
+                        &[],
+                        hesitate_delete.as_deref(),
+                        *send,
+                        *duration,
+                    )
+                } else {
+                    build_auto_ime_ops(
+                        text,
+                        None,
+                        &[],
+                        hesitate_delete.as_deref(),
+                        typo_word.as_deref(),
+                        *send,
+                        *duration,
+                    )
+                };
+                let edit_context = || format!("{step_tag} typing event at {fps} FPS");
+                let plan = InputEditPlan::new(&ops, total_dur, fps).with_context(edit_context)?;
+                emit_input_edit(
+                    &mut state,
+                    &mut tc,
+                    &mut clips,
+                    &step_tag,
+                    target,
+                    subtitle.as_deref(),
+                    plan,
+                )
+                .with_context(edit_context)?;
+            }
+
+            ScreenlifeStep::AiEvent {
+                payload,
+                processing_status,
+                subtitle,
+                voiceover,
+                audio_file,
+                audio_broadcast,
+                instant,
+                clock,
+                camera,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                state.ai.open = true;
+                state.focus("ai");
+                if let Some(ps) = processing_status {
+                    state.ai.processing_status = if ps.trim().is_empty() {
+                        None
+                    } else {
+                        Some(ps.clone())
+                    };
+                }
+
+                match payload {
+                    AiEventPayload::DeepThink {
+                        thoughts,
+                        summary,
+                        seconds,
+                    } => {
+                        let sec = seconds.unwrap_or(2.2).clamp(1.0, 9.0);
+                        if *instant {
+                            state.ai.entries.push(AiEntry::AssistantThink {
+                                seconds: sec,
+                                thoughts: thoughts.clone(),
+                                summary: summary.clone(),
+                                tools: vec![],
+                                active: false,
+                            });
+                            continue;
+                        }
+                        emit_camera_transition(
+                            &mut state,
+                            &mut tc,
+                            camera.as_ref(),
+                            &step_tag,
+                            &mut clips,
+                        );
+                        state.ai.entries.push(AiEntry::AssistantThink {
+                            seconds: sec,
+                            thoughts: thoughts.clone(),
+                            summary: summary.clone(),
+                            tools: vec![],
+                            active: true,
+                        });
+                        state.ai.anim_phase = Some(crate::state::AiAnimPhase::Thinking {
+                            duration_sec: sec,
+                        });
+                        let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                        let layers = build_desktop_layers(
+                            &state,
+                            &mut tc,
+                            &FrameOverlay {
+                                ime: None,
+                                cursor_move: None,
+                                cursor_style: CursorStyle::Arrow,
+                                subtitle: subtitle.clone(),
+                                active_cam,
+                            },
+                        );
+                        state.ai.anim_phase = None;
+                        clips.push(make_clip(
+                            format!("{step_tag}_ai_event_think"),
+                            DurationSpec::Fixed { seconds: sec },
+                            layers,
+                            vec![sfx_event(0.12, 0.26, SynthPreset::AiThinkPulse, 0.28)],
+                            Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                        ));
+                    }
+                    AiEventPayload::TextReply {
+                        text,
+                        segments,
+                        proactive_badge,
+                    } => {
+                        for entry in &mut state.ai.entries {
+                            if let AiEntry::AssistantThink { active, .. } = entry {
+                                *active = false;
+                            }
+                        }
+                        let resolved_segments: Vec<String> = if !segments.is_empty() {
+                            segments
+                                .iter()
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect()
+                        } else {
+                            let parts: Vec<String> = text
+                                .split("\n\n")
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            if parts.is_empty() {
+                                vec![text.clone()]
+                            } else {
+                                parts
+                            }
+                        };
+                        if *instant {
+                            state.ai.entries.push(AiEntry::AssistantReply {
+                                segments: resolved_segments,
+                                card: None,
+                                proactive_badge: proactive_badge.clone(),
+                                animate_stream: false,
+                            });
+                            continue;
+                        }
+                        let char_count: usize =
+                            resolved_segments.iter().map(|s| s.chars().count()).sum();
+                        emit_camera_transition(
+                            &mut state,
+                            &mut tc,
+                            camera.as_ref(),
+                            &step_tag,
+                            &mut clips,
+                        );
+                        state.ai.entries.push(AiEntry::AssistantReply {
+                            segments: resolved_segments,
+                            card: None,
+                            proactive_badge: proactive_badge.clone(),
+                            animate_stream: true,
+                        });
+                        let fallback_dur = duration
+                            .unwrap_or_else(|| (char_count as f32 * 0.048 + 1.3).clamp(2.2, 6.5));
+                        state.ai.anim_phase = Some(crate::state::AiAnimPhase::StreamingReply {
+                            duration_sec: fallback_dur,
+                        });
+                        let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                        let layers = build_desktop_layers(
+                            &state,
+                            &mut tc,
+                            &FrameOverlay {
+                                ime: None,
+                                cursor_move: None,
+                                cursor_style: CursorStyle::Arrow,
+                                subtitle: subtitle.clone(),
+                                active_cam,
+                            },
+                        );
+                        state.ai.anim_phase = None;
+                        let mut audio = vec![sfx_event(0.08, 0.24, SynthPreset::AiThinkPulse, 0.26)];
+                        let dur = attach_voiceover_or_file(
+                            voiceover.as_deref(),
+                            audio_file.as_deref(),
+                            *audio_broadcast,
+                            &script.voice,
+                            fallback_dur,
+                            &mut audio,
+                        );
+                        clips.push(make_clip(
+                            format!("{step_tag}_ai_event_reply"),
+                            dur,
+                            layers,
+                            audio,
+                            Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                        ));
+                    }
+                    AiEventPayload::ToolCall {
+                        tool,
+                        think_sec,
+                        thoughts,
+                        summary,
+                        reply_text,
+                    } => {
+                        let tool_card = tool.to_running_tool_call();
+                        let is_alert = tool_card.status == ToolStatus::Alert;
+                        let run_sec = think_sec.unwrap_or(2.0).clamp(0.9, 6.0);
+                        let summary_text = summary.clone().unwrap_or_else(|| tool.default_summary());
+                        let evidence = tool.to_evidence_card();
+                        let reply = reply_text
+                            .clone()
+                            .unwrap_or_else(|| tool.default_reply_text());
+                        let speech_audio = match tool {
+                            AiToolEventKind::SpeechGenerate { audio_file: af, .. } => af.as_deref(),
+                            _ => None,
+                        };
+
+                        if *instant {
+                            state.ai.entries.push(AiEntry::AssistantThink {
+                                seconds: run_sec,
+                                thoughts: thoughts.clone(),
+                                summary: Some(summary_text),
+                                tools: vec![tool_card],
+                                active: false,
+                            });
+                            state.ai.entries.push(AiEntry::AssistantReply {
+                                segments: vec![reply],
+                                card: evidence,
+                                proactive_badge: None,
+                                animate_stream: false,
+                            });
+                            continue;
+                        }
+
+                        emit_camera_transition(
+                            &mut state,
+                            &mut tc,
+                            camera.as_ref(),
+                            &step_tag,
+                            &mut clips,
+                        );
+                        let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+
+                        // Beat 1: Deterministic running tool card + animated Gemini particle thinking wave
+                        state.ai.entries.push(AiEntry::AssistantThink {
+                            seconds: run_sec,
+                            thoughts: thoughts.clone(),
+                            summary: Some(summary_text),
+                            tools: vec![tool_card],
+                            active: true,
+                        });
+                        state.ai.anim_phase = Some(crate::state::AiAnimPhase::Thinking {
+                            duration_sec: run_sec,
+                        });
+                        let layers_run = build_desktop_layers(
+                            &state,
+                            &mut tc,
+                            &FrameOverlay {
+                                ime: None,
+                                cursor_move: None,
+                                cursor_style: CursorStyle::Arrow,
+                                subtitle: None,
+                                active_cam,
+                            },
+                        );
+                        state.ai.anim_phase = None;
+                        let run_audio = vec![
+                            sfx_event(0.10, 0.25, SynthPreset::AiThinkPulse, 0.26),
+                            sfx_event(
+                                (run_sec * 0.72).max(0.4),
+                                if is_alert { 0.42 } else { 0.28 },
+                                if is_alert {
+                                    SynthPreset::XpError
+                                } else {
+                                    SynthPreset::AiThinkPulse
+                                },
+                                0.34,
+                            ),
+                        ];
+                        clips.push(make_clip(
+                            format!("{step_tag}_ai_tool_run"),
+                            DurationSpec::Fixed { seconds: run_sec },
+                            layers_run,
+                            run_audio,
+                            Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                        ));
+
+                        // Beat 2: Collapse thinking + reveal deterministic tool output card + reply
+                        for entry in &mut state.ai.entries {
+                            if let AiEntry::AssistantThink { active, .. } = entry {
+                                *active = false;
+                            }
+                        }
+                        let segments: Vec<String> = reply
+                            .split("\n\n")
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        let char_count: usize = segments.iter().map(|s| s.chars().count()).sum();
+                        state.ai.entries.push(AiEntry::AssistantReply {
+                            segments: if segments.is_empty() {
+                                vec![reply]
+                            } else {
+                                segments
+                            },
+                            card: evidence,
+                            proactive_badge: None,
+                            animate_stream: true,
+                        });
+                        let reply_dur = duration
+                            .unwrap_or_else(|| (char_count as f32 * 0.045 + 2.2).clamp(2.6, 6.0));
+                        state.ai.anim_phase = Some(crate::state::AiAnimPhase::StreamingReply {
+                            duration_sec: reply_dur,
+                        });
+                        let layers_done = build_desktop_layers(
+                            &state,
+                            &mut tc,
+                            &FrameOverlay {
+                                ime: None,
+                                cursor_move: None,
+                                cursor_style: CursorStyle::Arrow,
+                                subtitle: subtitle.clone(),
+                                active_cam,
+                            },
+                        );
+                        state.ai.anim_phase = None;
+                        let mut done_audio =
+                            vec![sfx_event(0.06, 0.24, SynthPreset::AiThinkPulse, 0.24)];
+                        let effective_audio = audio_file.as_deref().or(speech_audio);
+                        let dur = attach_voiceover_or_file(
+                            voiceover.as_deref(),
+                            effective_audio,
+                            *audio_broadcast,
+                            &script.voice,
+                            reply_dur,
+                            &mut done_audio,
+                        );
+                        clips.push(make_clip(
+                            format!("{step_tag}_ai_tool_done"),
+                            dur,
+                            layers_done,
+                            done_audio,
+                            Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                        ));
+                    }
                 }
             }
 
@@ -858,7 +1410,11 @@ pub fn compile_screenlife_script_with_context(
 
             ScreenlifeStep::AiThink {
                 seconds,
+                thoughts,
+                summary,
+                processing_status,
                 tools,
+                instant,
                 subtitle,
                 clock,
                 camera,
@@ -868,13 +1424,32 @@ pub fn compile_screenlife_script_with_context(
                 }
                 state.ai.open = true;
                 state.focus("ai");
+                if let Some(ps) = processing_status {
+                    state.ai.processing_status = if ps.trim().is_empty() {
+                        None
+                    } else {
+                        Some(ps.clone())
+                    };
+                }
+                if *instant {
+                    state.ai.entries.push(AiEntry::AssistantThink {
+                        seconds: *seconds,
+                        thoughts: thoughts.clone(),
+                        summary: summary.clone(),
+                        tools: tools.clone(),
+                        active: false,
+                    });
+                    continue;
+                }
+
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 state.ai.entries.push(AiEntry::AssistantThink {
                     seconds: *seconds,
+                    thoughts: thoughts.clone(),
+                    summary: summary.clone(),
                     tools: tools.clone(),
                     active: true,
                 });
-
-                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
                 let layers = build_desktop_layers(
                     &state,
@@ -888,23 +1463,23 @@ pub fn compile_screenlife_script_with_context(
                     },
                 );
                 let has_alert = tools.iter().any(|t| t.status == ToolStatus::Alert);
-                let dur = seconds.clamp(1.2, 4.0);
-                let mut audio = vec![sfx_event(
-                    (dur * 0.55).max(0.3),
-                    0.36,
-                    if has_alert {
-                        SynthPreset::XpError
-                    } else {
-                        SynthPreset::AiThinkPulse
-                    },
-                    0.45,
-                )];
-                if tools.len() >= 2 {
+                let dur = seconds.clamp(1.0, 9.0);
+                let mut audio = vec![sfx_event(0.12, 0.26, SynthPreset::AiThinkPulse, 0.28)];
+                let tool_count = tools.len().max(1);
+                for ti in 0..tool_count.min(4) {
+                    let frac = ((ti as f32 + 0.65) / tool_count as f32).clamp(0.25, 0.90);
+                    let is_tool_alert = tools
+                        .get(ti)
+                        .is_some_and(|t| t.status == ToolStatus::Alert);
                     audio.push(sfx_event(
-                        (dur * 0.80).max(0.5),
-                        0.30,
-                        SynthPreset::AiThinkPulse,
-                        0.35,
+                        (dur * frac).max(0.35),
+                        if is_tool_alert { 0.42 } else { 0.30 },
+                        if is_tool_alert || (has_alert && ti + 1 == tool_count) {
+                            SynthPreset::XpError
+                        } else {
+                            SynthPreset::AiThinkPulse
+                        },
+                        0.38,
                     ));
                 }
                 clips.push(make_clip(
@@ -920,8 +1495,13 @@ pub fn compile_screenlife_script_with_context(
                 text,
                 segments,
                 card,
+                proactive_badge,
+                processing_status,
                 subtitle,
                 voiceover,
+                audio_file,
+                audio_broadcast,
+                instant,
                 clock,
                 camera,
                 duration,
@@ -931,6 +1511,19 @@ pub fn compile_screenlife_script_with_context(
                 }
                 state.ai.open = true;
                 state.focus("ai");
+                if let Some(ps) = processing_status {
+                    state.ai.processing_status = if ps.trim().is_empty() {
+                        None
+                    } else {
+                        Some(ps.clone())
+                    };
+                }
+                // Collapse any prior active thinking block once the reply begins
+                for entry in &mut state.ai.entries {
+                    if let AiEntry::AssistantThink { active, .. } = entry {
+                        *active = false;
+                    }
+                }
                 let resolved_segments: Vec<String> = if !segments.is_empty() {
                     segments
                         .iter()
@@ -950,25 +1543,19 @@ pub fn compile_screenlife_script_with_context(
                     }
                 };
                 let char_count: usize = resolved_segments.iter().map(|s| s.chars().count()).sum();
-                state.ai.entries.push(AiEntry::AssistantReply {
-                    segments: resolved_segments,
-                    card: card.clone(),
-                    animate_stream: true,
-                });
+                let seg_count = resolved_segments.len().max(1);
+                if *instant {
+                    state.ai.entries.push(AiEntry::AssistantReply {
+                        segments: resolved_segments,
+                        card: card.clone(),
+                        proactive_badge: proactive_badge.clone(),
+                        animate_stream: false,
+                    });
+                    continue;
+                }
 
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
-                let layers = build_desktop_layers(
-                    &state,
-                    &mut tc,
-                    &FrameOverlay {
-                        ime: None,
-                        cursor_move: None,
-                        cursor_style: CursorStyle::Arrow,
-                        subtitle: subtitle.clone(),
-                        active_cam,
-                    },
-                );
                 let default_dur = duration.unwrap_or_else(|| {
                     let base = (char_count as f32 * 0.085 + 1.4).clamp(2.4, 5.4);
                     if card.is_some() {
@@ -977,16 +1564,99 @@ pub fn compile_screenlife_script_with_context(
                         base
                     }
                 });
-                let mut audio = vec![sfx_event(0.05, 0.28, SynthPreset::AiThinkPulse, 0.32)];
-                let dur_spec =
-                    attach_voiceover(voiceover.as_deref(), &script.voice, default_dur, &mut audio);
-                clips.push(make_clip(
-                    format!("{step_tag}_ai_reply"),
-                    dur_spec,
-                    layers,
-                    audio,
-                    Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
-                ));
+
+                // Phase 1: Fast, realistic 2026 LLM streaming (~60 chars/sec, capped at ~2.4s),
+                // decoupled from reading hold duration so text NEVER crawls slowly!
+                let has_spoken = voiceover.as_deref().is_some_and(|v| !v.trim().is_empty())
+                    || audio_file.is_some();
+                let stream_dur =
+                    ((char_count as f32 / 60.0) + (seg_count.saturating_sub(1) as f32 * 0.16))
+                        .clamp(0.55, 2.40)
+                        .min((default_dur - 0.8).max(0.55));
+                let hold_dur = (default_dur - stream_dur).max(0.8);
+
+                state.ai.entries.push(AiEntry::AssistantReply {
+                    segments: resolved_segments,
+                    card: card.clone(),
+                    proactive_badge: proactive_badge.clone(),
+                    animate_stream: true,
+                });
+
+                if !has_spoken && default_dur >= 1.8 {
+                    let stream_layers = build_desktop_layers(
+                        &state,
+                        &mut tc,
+                        &FrameOverlay {
+                            ime: None,
+                            cursor_move: None,
+                            cursor_style: CursorStyle::Arrow,
+                            subtitle: subtitle.clone(),
+                            active_cam,
+                        },
+                    );
+                    clips.push(make_clip(
+                        format!("{step_tag}_ai_stream"),
+                        DurationSpec::Fixed {
+                            seconds: stream_dur,
+                        },
+                        stream_layers,
+                        vec![sfx_event(0.04, 0.24, SynthPreset::AiThinkPulse, 0.26)],
+                        Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                    ));
+
+                    // Phase 2: Crisp, rock-solid static hold for comfortable reading
+                    if let Some(AiEntry::AssistantReply { animate_stream, .. }) =
+                        state.ai.entries.last_mut()
+                    {
+                        *animate_stream = false;
+                    }
+                    let hold_layers = build_desktop_layers(
+                        &state,
+                        &mut tc,
+                        &FrameOverlay {
+                            ime: None,
+                            cursor_move: None,
+                            cursor_style: CursorStyle::Arrow,
+                            subtitle: subtitle.clone(),
+                            active_cam,
+                        },
+                    );
+                    clips.push(make_clip(
+                        format!("{step_tag}_ai_reply"),
+                        DurationSpec::Fixed { seconds: hold_dur },
+                        hold_layers,
+                        vec![],
+                        Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                    ));
+                } else {
+                    let layers = build_desktop_layers(
+                        &state,
+                        &mut tc,
+                        &FrameOverlay {
+                            ime: None,
+                            cursor_move: None,
+                            cursor_style: CursorStyle::Arrow,
+                            subtitle: subtitle.clone(),
+                            active_cam,
+                        },
+                    );
+                    let mut audio = vec![sfx_event(0.05, 0.28, SynthPreset::AiThinkPulse, 0.32)];
+                    let dur_spec = attach_voiceover_or_file(
+                        voiceover.as_deref(),
+                        audio_file.as_deref(),
+                        *audio_broadcast,
+                        &script.voice,
+                        default_dur,
+                        &mut audio,
+                    );
+                    clips.push(make_clip(
+                        format!("{step_tag}_ai_reply"),
+                        dur_spec,
+                        layers,
+                        audio,
+                        Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                    ));
+                }
             }
 
             ScreenlifeStep::ExplorerOpen {
@@ -1099,8 +1769,13 @@ pub fn compile_screenlife_script_with_context(
                 post_meta,
                 post_body,
                 post_image,
+                traffic_cam,
                 rect,
                 subtitle,
+                voiceover,
+                audio_file,
+                audio_broadcast,
+                instant,
                 clock,
                 camera,
                 duration,
@@ -1124,7 +1799,11 @@ pub fn compile_screenlife_script_with_context(
                 state.browser.post_meta = post_meta.clone();
                 state.browser.post_body = post_body.clone();
                 state.browser.post_image = post_image.clone();
+                state.browser.traffic_cam = traffic_cam.clone();
                 state.focus("browser");
+                if *instant {
+                    continue;
+                }
 
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
@@ -1139,13 +1818,20 @@ pub fn compile_screenlife_script_with_context(
                         active_cam,
                     },
                 );
+                let mut audio = vec![sfx_event(0.05, 0.56, SynthPreset::MouseClick, 0.12)];
+                let dur = attach_voiceover_or_file(
+                    voiceover.as_deref(),
+                    audio_file.as_deref(),
+                    *audio_broadcast,
+                    &script.voice,
+                    duration.max(1.5),
+                    &mut audio,
+                );
                 clips.push(make_clip(
                     format!("{step_tag}_browser"),
-                    DurationSpec::Fixed {
-                        seconds: duration.max(1.5),
-                    },
+                    dur,
                     layers,
-                    vec![sfx_event(0.05, 0.34, SynthPreset::MouseClick, 0.14)],
+                    audio,
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
                 ));
             }
@@ -1212,6 +1898,8 @@ pub fn compile_screenlife_script_with_context(
                 scene_3d,
                 caption,
                 voiceover,
+                audio_file,
+                audio_broadcast,
                 vhs_look,
                 duration,
             } => {
@@ -1305,8 +1993,14 @@ pub fn compile_screenlife_script_with_context(
                     });
                 }
                 let mut audio = vec![sfx_event(0.02, 0.36, SynthPreset::SubBassHit, 0.70)];
-                let dur =
-                    attach_voiceover(voiceover.as_deref(), &script.voice, *duration, &mut audio);
+                let dur = attach_voiceover_or_file(
+                    voiceover.as_deref(),
+                    audio_file.as_deref(),
+                    *audio_broadcast,
+                    &script.voice,
+                    *duration,
+                    &mut audio,
+                );
                 let clip_fx = if *vhs_look {
                     vec![
                         EffectConfig::Vhs {
@@ -1366,9 +2060,15 @@ pub fn compile_screenlife_script_with_context(
                 }
                 state.focus(target);
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
-                let composer_pt = composer_cursor_point(&state, target, qc);
-                state.cursor_x = composer_pt.0;
-                state.cursor_y = composer_pt.1;
+                emit_composer_click(
+                    &mut state,
+                    &mut tc,
+                    target,
+                    qc,
+                    subtitle.as_deref(),
+                    &step_tag,
+                    &mut clips,
+                );
                 let fps = script.video.fps;
                 let (ops, total_dur) =
                     expand_sogou_phrases(phrases, punct.as_deref(), *send, *duration);
@@ -1629,6 +2329,9 @@ pub fn compile_screenlife_script_with_context(
                 camera,
                 subtitle,
                 voiceover,
+                audio_file,
+                audio_broadcast,
+                instant,
                 clock,
                 duration,
             } => {
@@ -1640,6 +2343,9 @@ pub fn compile_screenlife_script_with_context(
                 state.cam_cx = next.0;
                 state.cam_cy = next.1;
                 state.cam_zoom = next.2;
+                if *instant {
+                    continue;
+                }
 
                 let layers = build_desktop_layers(
                     &state,
@@ -1671,7 +2377,11 @@ pub fn compile_screenlife_script_with_context(
                     }),
                 ));
 
-                if subtitle.is_some() || voiceover.is_some() || *duration > 0.25 {
+                if subtitle.is_some()
+                    || voiceover.is_some()
+                    || audio_file.is_some()
+                    || *duration > 0.25
+                {
                     let hold_layers = build_desktop_layers(
                         &state,
                         &mut tc,
@@ -1684,8 +2394,10 @@ pub fn compile_screenlife_script_with_context(
                         },
                     );
                     let mut audio = Vec::new();
-                    let dur = attach_voiceover(
+                    let dur = attach_voiceover_or_file(
                         voiceover.as_deref(),
+                        audio_file.as_deref(),
+                        *audio_broadcast,
                         &script.voice,
                         duration.max(0.6),
                         &mut audio,
@@ -1698,6 +2410,208 @@ pub fn compile_screenlife_script_with_context(
                         Some(Camera2d::hold(next.0, next.1, next.2)),
                     ));
                 }
+            }
+
+            ScreenlifeStep::MailOpen {
+                title,
+                inbox,
+                selected_index,
+                from,
+                subject,
+                date,
+                body,
+                attachment,
+                rect,
+                subtitle,
+                clock,
+                camera,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                state.mail.open = true;
+                if let Some(r) = rect {
+                    state.mail.rect = *r;
+                }
+                state.mail.title = title.clone();
+                if !inbox.is_empty() {
+                    state.mail.inbox = inbox.clone();
+                }
+                state.mail.selected_index = *selected_index;
+                state.mail.from = from.clone();
+                state.mail.subject = subject.clone();
+                state.mail.date = date.clone();
+                state.mail.body = body.clone();
+                state.mail.attachment = attachment.clone();
+                state.focus("mail");
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
+                let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                let layers = build_desktop_layers(
+                    &state,
+                    &mut tc,
+                    &FrameOverlay {
+                        ime: None,
+                        cursor_move: None,
+                        cursor_style: CursorStyle::Arrow,
+                        subtitle: subtitle.clone(),
+                        active_cam,
+                    },
+                );
+                clips.push(make_clip(
+                    format!("{step_tag}_mail"),
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.2),
+                    },
+                    layers,
+                    vec![sfx_event(0.05, 0.30, SynthPreset::MouseClick, 0.14)],
+                    Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                ));
+            }
+
+            ScreenlifeStep::MusicPlayerOpen {
+                title,
+                track_title,
+                artist,
+                timecode,
+                progress,
+                lyric_line,
+                playing,
+                rect,
+                subtitle,
+                clock,
+                camera,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                state.music_player.open = true;
+                if let Some(r) = rect {
+                    state.music_player.rect = *r;
+                }
+                state.music_player.title = title.clone();
+                state.music_player.track_title = track_title.clone();
+                state.music_player.artist = artist.clone();
+                state.music_player.timecode = timecode.clone();
+                state.music_player.progress = *progress;
+                state.music_player.lyric_line = lyric_line.clone();
+                state.music_player.playing = *playing;
+                state.focus("music_player");
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
+                let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                let layers = build_desktop_layers(
+                    &state,
+                    &mut tc,
+                    &FrameOverlay {
+                        ime: None,
+                        cursor_move: None,
+                        cursor_style: CursorStyle::Arrow,
+                        subtitle: subtitle.clone(),
+                        active_cam,
+                    },
+                );
+                clips.push(make_clip(
+                    format!("{step_tag}_music"),
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.2),
+                    },
+                    layers,
+                    vec![sfx_event(0.05, 0.28, SynthPreset::MouseClick, 0.14)],
+                    Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                ));
+            }
+
+            ScreenlifeStep::NotesOpen {
+                title,
+                date_label,
+                lines,
+                highlight_line,
+                rect,
+                subtitle,
+                clock,
+                camera,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                state.notes.open = true;
+                if let Some(r) = rect {
+                    state.notes.rect = *r;
+                }
+                state.notes.title = title.clone();
+                state.notes.date_label = date_label.clone();
+                state.notes.lines = lines.clone();
+                state.notes.highlight_line = *highlight_line;
+                state.focus("notes");
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
+                let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                let layers = build_desktop_layers(
+                    &state,
+                    &mut tc,
+                    &FrameOverlay {
+                        ime: None,
+                        cursor_move: None,
+                        cursor_style: CursorStyle::Arrow,
+                        subtitle: subtitle.clone(),
+                        active_cam,
+                    },
+                );
+                clips.push(make_clip(
+                    format!("{step_tag}_notes"),
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.2),
+                    },
+                    layers,
+                    vec![sfx_event(0.05, 0.28, SynthPreset::MouseClick, 0.14)],
+                    Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                ));
+            }
+
+            ScreenlifeStep::ChatAppOpen {
+                style,
+                contact,
+                messages,
+                rect,
+                subtitle,
+                clock,
+                camera,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                state.chat_app.open = true;
+                if let Some(r) = rect {
+                    state.chat_app.rect = *r;
+                }
+                state.chat_app.style = style.clone();
+                state.chat_app.contact = contact.clone();
+                state.chat_app.messages = messages.clone();
+                state.focus("chat_app");
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
+                let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                let layers = build_desktop_layers(
+                    &state,
+                    &mut tc,
+                    &FrameOverlay {
+                        ime: None,
+                        cursor_move: None,
+                        cursor_style: CursorStyle::Arrow,
+                        subtitle: subtitle.clone(),
+                        active_cam,
+                    },
+                );
+                clips.push(make_clip(
+                    format!("{step_tag}_chat_app"),
+                    DurationSpec::Fixed {
+                        seconds: duration.max(1.2),
+                    },
+                    layers,
+                    vec![sfx_event(0.06, 0.34, SynthPreset::ImMessagePing, 0.28)],
+                    Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                ));
             }
         }
     }
@@ -1726,6 +2640,13 @@ pub fn compile_screenlife_script_with_context(
         vec![]
     };
 
+    let mut audio_tracks = script.soundtracks.clone();
+    if let Some(bgm) = &script.bgm {
+        audio_tracks.push(bgm.into_timeline_track());
+    }
+
+    web_ui_scope.finish()?;
+
     Ok(Timeline {
         spec: VideoSpec {
             width: script.video.width,
@@ -1738,7 +2659,7 @@ pub fn compile_screenlife_script_with_context(
         clips,
         global_fx,
         audio_beds,
-        audio_tracks: script.soundtracks.clone(),
+        audio_tracks,
         audio_master: AudioMasterConfig {
             sample_rate: 48_000,
             broadcast_glue: false,
@@ -1985,10 +2906,9 @@ fn composer_cursor_point(state: &DesktopState, target: &str, qc: bool) -> (f32, 
             let q = state.qq.rect;
             NormRect::new(q.x + 0.012, q.y + q.h - 0.165, q.w - 0.024, 0.105)
         };
-        (r.x + r.w * 0.74, r.y + r.h * 0.42)
+        (r.x + r.w * 0.38, r.y + r.h * 0.42)
     } else {
-        let a = state.ai.rect;
-        (a.x + a.w * 0.42, a.y + a.h * 0.85)
+        crate::ai_skins::ai_composer_click_point(state)
     }
 }
 
@@ -2020,7 +2940,13 @@ fn build_causal_user_type_ops(
 ) -> (Vec<InputEditOp>, f32) {
     let mut ops = Vec::new();
     let mut t = 0.10f32;
-    let key_step = 0.095f32;
+    let total_graphemes = text.graphemes(true).count();
+    let key_step = if total_graphemes > 28 {
+        0.068f32
+    } else {
+        0.082f32
+    };
+    let py_step = 0.075f32;
 
     if let Some(draft) = hesitate_delete.filter(|d| !d.trim().is_empty()) {
         let n = draft.graphemes(true).count();
@@ -2031,15 +2957,15 @@ fn build_causal_user_type_ops(
                 interval: key_step,
             },
         });
-        t += n as f32 * key_step + 0.28;
+        t += n as f32 * key_step + 0.24;
         ops.push(InputEditOp {
             at: t,
             kind: InputEditOpKind::Backspace {
                 count: n,
-                interval: 0.068,
+                interval: 0.062,
             },
         });
-        t += n as f32 * 0.068 + 0.22;
+        t += n as f32 * 0.062 + 0.18;
     }
 
     let cleaned: Vec<String> = ime_choices
@@ -2048,14 +2974,16 @@ fn build_causal_user_type_ops(
         .filter(|c| !c.is_empty())
         .take(9)
         .collect();
-    if let (Some(py), Some(first_word)) =
-        (ime_pinyin.filter(|p| !p.trim().is_empty()), cleaned.first())
-    {
-        let (prefix, suffix) = if let Some(idx) = text.find(first_word.as_str()) {
-            (&text[..idx], &text[idx + first_word.len()..])
-        } else {
-            (text, "")
-        };
+    let matched_ime = ime_pinyin
+        .filter(|p| !p.trim().is_empty())
+        .and_then(|py| {
+            cleaned
+                .iter()
+                .enumerate()
+                .find_map(|(idx, word)| text.find(word.as_str()).map(|pos| (py, idx + 1, pos, word.len())))
+        });
+    if let Some((py, choice_idx, pos, word_len)) = matched_ime {
+        let (prefix, suffix) = (&text[..pos], &text[pos + word_len..]);
         if !prefix.is_empty() {
             let n = prefix.graphemes(true).count();
             ops.push(InputEditOp {
@@ -2065,23 +2993,23 @@ fn build_causal_user_type_ops(
                     interval: key_step,
                 },
             });
-            t += n as f32 * key_step + 0.12;
+            t += n as f32 * key_step + 0.10;
         }
-        let py_n = py.graphemes(true).count();
+        let py_n = py.graphemes(true).filter(|g| *g != "'").count().max(1);
         ops.push(InputEditOp {
             at: t,
             kind: InputEditOpKind::ImeType {
                 pinyin: py.to_owned(),
                 choices: cleaned,
-                interval: 0.085,
+                interval: py_step,
             },
         });
-        t += py_n as f32 * 0.085 + 0.24;
+        t += py_n as f32 * py_step + 0.20;
         ops.push(InputEditOp {
             at: t,
-            kind: InputEditOpKind::ImeCommit { choice: 1 },
+            kind: InputEditOpKind::ImeCommit { choice: choice_idx },
         });
-        t += 0.16;
+        t += 0.14;
         if !suffix.is_empty() {
             let n = suffix.graphemes(true).count();
             ops.push(InputEditOp {
@@ -2091,7 +3019,7 @@ fn build_causal_user_type_ops(
                     interval: key_step,
                 },
             });
-            t += n as f32 * key_step + 0.14;
+            t += n as f32 * key_step + 0.12;
         }
     } else if !text.is_empty() {
         let n = text.graphemes(true).count();
@@ -2102,7 +3030,7 @@ fn build_causal_user_type_ops(
                 interval: key_step,
             },
         });
-        t += n as f32 * key_step + 0.16;
+        t += n as f32 * key_step + 0.14;
     }
 
     if send {
@@ -2110,9 +3038,9 @@ fn build_causal_user_type_ops(
             at: t,
             kind: InputEditOpKind::Send,
         });
-        t += 0.52;
+        t += 0.48;
     } else {
-        t += 0.30;
+        t += 0.28;
     }
     let min_dur = (t + 0.08).max(0.8);
     let total_dur = explicit_duration.map_or(min_dur, |d| d.max(min_dur));
@@ -2420,7 +3348,7 @@ fn emit_input_edit(
         let (gain, preset) = if send {
             send_target_draft(state, target);
             finish_target_edit(state, target);
-            (0.56, SynthPreset::KeyboardEnter)
+            (0.76, SynthPreset::KeyboardEnter)
         } else {
             let draft = draft_slot(state, target).get_or_insert_with(AiDraft::default);
             let (changed, preset) = apply_edit_key(draft, key.kind)
@@ -2429,9 +3357,9 @@ fn emit_input_edit(
                 segment.snapshot(frame, draft.overlay_for(target));
             }
             let gain = match preset {
-                SynthPreset::KeyboardSpace => 0.56,
-                SynthPreset::KeyboardBackspace => 0.52,
-                _ => 0.50,
+                SynthPreset::KeyboardSpace => 0.72,
+                SynthPreset::KeyboardBackspace => 0.68,
+                _ => 0.66,
             };
             (gain, preset)
         };
@@ -2463,6 +3391,102 @@ fn apply_edit_key(draft: &mut AiDraft, kind: InputKeyKind<'_>) -> Result<(bool, 
         }
         InputKeyKind::Send => unreachable!("send changes the chat history and starts a segment"),
     }
+}
+
+/// Moves the mouse cursor along a natural human arc into the exact target composer input box,
+/// transitions Arrow -> I-Beam as it enters the text field, and clicks with a crisp microswitch
+/// click BEFORE any keystroke can appear (true OS causality).
+fn emit_composer_click(
+    state: &mut DesktopState,
+    tc: &mut TextCompiler,
+    target: &str,
+    qc: bool,
+    subtitle: Option<&str>,
+    step_tag: &str,
+    clips: &mut Vec<Clip>,
+) {
+    let (tx, ty) = composer_cursor_point(state, target, qc);
+    let start = (state.cursor_x, state.cursor_y);
+    let dist = (tx - start.0).hypot(ty - start.1);
+    let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+
+    let (dur, click_at) = if dist > 0.025 {
+        ((0.36 + dist * 0.52).clamp(0.40, 0.58), 0.74f32)
+    } else {
+        (0.24f32, 0.46f32)
+    };
+
+    let mut layers = build_desktop_layers(
+        state,
+        tc,
+        &FrameOverlay {
+            ime: None,
+            cursor_move: Some((start.0, start.1, tx, ty, Some(click_at))),
+            cursor_style: CursorStyle::IBeam,
+            subtitle: subtitle.map(str::to_owned),
+            active_cam,
+        },
+    );
+
+    // When gliding in from outside the input box, show Arrow across the desktop/chrome and
+    // seamlessly morph into I-Beam right as the cursor enters the composer capsule.
+    if dist > 0.025 {
+        if let Some(pos) = layers
+            .iter()
+            .rposition(|l| matches!(l, Layer::Cursor { .. }))
+        {
+            if let Layer::Cursor {
+                start_x,
+                start_y,
+                end_x,
+                end_y,
+                move_start,
+                move_end,
+                size_px,
+                ..
+            } = layers[pos]
+            {
+                let split = 0.50f32;
+                let arrow_layer = Layer::Cursor {
+                    style: CursorStyle::Arrow,
+                    start_x,
+                    start_y,
+                    end_x,
+                    end_y,
+                    move_start,
+                    move_end,
+                    click_at: None,
+                    size_px,
+                    visible_start: 0.0,
+                    visible_end: split,
+                };
+                let ibeam_layer = Layer::Cursor {
+                    style: CursorStyle::IBeam,
+                    start_x,
+                    start_y,
+                    end_x,
+                    end_y,
+                    move_start,
+                    move_end,
+                    click_at: Some(click_at),
+                    size_px,
+                    visible_start: split + 0.0001,
+                    visible_end: 1.0,
+                };
+                layers.splice(pos..=pos, [arrow_layer, ibeam_layer]);
+            }
+        }
+    }
+
+    clips.push(make_clip(
+        format!("{step_tag}_composer_click"),
+        DurationSpec::Fixed { seconds: dur },
+        layers,
+        vec![sfx_event(dur * click_at, 0.64, SynthPreset::MouseClick, 0.12)],
+        Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+    ));
+    state.cursor_x = tx;
+    state.cursor_y = ty;
 }
 
 /// Emits a snappy confirmation click on the currently highlighted Start Menu item right
@@ -2502,7 +3526,7 @@ fn emit_start_menu_confirm_click(
         format!("{step_tag}_menu_click"),
         DurationSpec::Fixed { seconds: dur },
         layers,
-        vec![sfx_event(dur * 0.42, 0.28, SynthPreset::MouseClick, 0.12)],
+        vec![sfx_event(dur * 0.42, 0.62, SynthPreset::MouseClick, 0.12)],
         Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
     ));
 }
@@ -2536,7 +3560,7 @@ fn emit_taskbar_click(
         format!("{step_tag}_tb_click"),
         DurationSpec::Fixed { seconds: dur },
         layers,
-        vec![sfx_event(dur * 0.76, 0.28, SynthPreset::MouseClick, 0.12)],
+        vec![sfx_event(dur * 0.76, 0.62, SynthPreset::MouseClick, 0.12)],
         Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
     ));
     state.cursor_x = tx;
@@ -2575,8 +3599,8 @@ fn emit_file_double_click(
         DurationSpec::Fixed { seconds: dur },
         layers,
         vec![
-            sfx_event(dur * 0.64, 0.28, SynthPreset::MouseClick, 0.10),
-            sfx_event(dur * 0.80, 0.30, SynthPreset::MouseClick, 0.10),
+            sfx_event(dur * 0.64, 0.62, SynthPreset::MouseClick, 0.10),
+            sfx_event(dur * 0.80, 0.65, SynthPreset::MouseClick, 0.10),
         ],
         Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
     ));
@@ -2664,6 +3688,39 @@ fn resolve_optional_3d(
         }
     }
     Ok(None)
+}
+
+fn attach_voiceover_or_file(
+    voiceover: Option<&str>,
+    audio_file: Option<&std::path::Path>,
+    broadcast_filter: bool,
+    voice: &crate::schema::ScreenlifeVoiceConfig,
+    fallback_sec: f32,
+    audio_events: &mut Vec<AudioEvent>,
+) -> DurationSpec {
+    if let Some(path) = audio_file {
+        let mut fx = AudioClipFx::default();
+        fx.broadcast_filter = broadcast_filter;
+        audio_events.push(AudioEvent {
+            offset_sec: 0.14,
+            gain: 0.98,
+            source: AudioSource::File {
+                path: path.to_path_buf(),
+                trim_start_sec: 0.0,
+                max_duration_sec: None,
+                optional_stream: false,
+            },
+            fx,
+            allow_tail_bleed: false,
+            duck_under_speech: Some(false),
+        });
+        return DurationSpec::AutoAudio {
+            pad_before: 0.14,
+            pad_after: 0.42,
+            min_sec: fallback_sec.max(1.5),
+        };
+    }
+    attach_voiceover(voiceover, voice, fallback_sec, audio_events)
 }
 
 fn attach_voiceover(
@@ -2905,8 +3962,10 @@ mod tests {
                 );
                 previous = current;
             }
-            assert_eq!(visible_text(edit, frame(0.80), "2.等  3.登"), 1);
-            assert_eq!(visible_text(edit, frame(1.20), "2.等  3.登"), 0);
+            for expected in ["2.", "等", "3.", "登"] {
+                assert_eq!(visible_text(edit, frame(0.80), expected), 1);
+                assert_eq!(visible_text(edit, frame(1.20), expected), 0);
+            }
             assert_eq!(
                 visible_text(edit, frame(1.20), "今天 19:28"),
                 0,
@@ -3171,6 +4230,7 @@ mod tests {
             desktop: DesktopConfig { os: DesktopOs::XpClassic, ..DesktopConfig::default() },
             voice: ScreenlifeVoiceConfig::default(),
             beds: None,
+            bgm: None,
             soundtracks: vec![],
             steps: vec![
                 ScreenlifeStep::OpenWindow {
@@ -3180,6 +4240,9 @@ mod tests {
                     greeting: Some("晚上好，许寻".into()),
                     subtitle: Some("三天后，我哥会去自首。".into()),
                     voiceover: None,
+                    audio_file: None,
+                    audio_broadcast: false,
+                    instant: false,
                     clock: None,
                     camera: None,
                     duration: 2.0,
@@ -3212,6 +4275,7 @@ mod tests {
                     text: "内存卡放房东那了。".into(),
                     system_notice: None,
                     subtitle: None,
+                    instant: false,
                     clock: None,
                     camera: Some(CameraDirective {
                         target: "qq".into(),
@@ -3226,10 +4290,13 @@ mod tests {
                 ScreenlifeStep::UserType {
                     target: "ai".into(),
                     text: "帮我查省城急诊单。".into(),
+                    ime: ImeMode::Auto,
                     ime_pinyin: Some("sheng'che".into()),
                     ime_choices: vec!["1.省城".into(), "2.省".into(), "3.生".into()],
                     hesitate_delete: Some("我哥真的".into()),
                     send: true,
+                    attachments: vec![],
+                    instant: false,
                     subtitle: None,
                     clock: None,
                     camera: Some(CameraDirective {
@@ -3244,11 +4311,15 @@ mod tests {
                 },
                 ScreenlifeStep::AiThink {
                     seconds: 2.0,
+                    thoughts: vec![],
+                    summary: None,
+                    processing_status: None,
                     tools: vec![AiToolCall {
                         label: "展开 MOV_0891 频谱与声波图".into(),
                         detail: None,
                         status: ToolStatus::Done,
                     }],
+                    instant: false,
                     subtitle: None,
                     clock: None,
                     camera: Some(CameraDirective {
@@ -3279,8 +4350,13 @@ mod tests {
                         ],
                         span_label: Some("3.5 秒".into()),
                     }),
+                    proactive_badge: None,
+                    processing_status: None,
                     subtitle: None,
                     voiceover: None,
+                    audio_file: None,
+                    audio_broadcast: false,
+                    instant: false,
                     clock: None,
                     camera: None,
                     duration: Some(3.0),
@@ -3645,5 +4721,175 @@ steps:
             .layers
             .iter()
             .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "北站最后一天")));
+    }
+
+    #[test]
+    fn ai_header_model_uses_causal_ime_with_attachments_and_two_phase_reply_stream() {
+        let yaml = r#"
+pack: screenlife
+meta: {title: causal_gemini, year: '2008', clock_start: '21:19', seed: 7}
+desktop:
+  os: xp_bliss
+  ai_name: Gemini
+  ai_model: 氪 高
+  ai_header_model: true
+steps:
+  - action: user_type
+    target: ai
+    text: 帮我核一下这份扫描件
+    ime_pinyin: he'yi'xia
+    ime_choices: ['1.核一下', '2.合一下']
+    attachments:
+      - label: 营业执照_副本扫描.png
+        sublabel: 扫描件 · 1.2 MB
+    duration: 3.5
+  - action: ai_reply
+    text: 第一段回复先快速输出。
+    segments:
+      - 第一段回复先快速输出。
+      - 第二段回复紧接着快速流式出来。
+    duration: 4.5
+"#;
+        let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
+        let tl = compile_screenlife_script_with_context(&script, &Default::default()).unwrap();
+        let input0 = tl
+            .clips
+            .iter()
+            .find(|c| c.id == "s01_input_0")
+            .expect("causal pre-send input_0 clip");
+        // Must NOT use legacy linear typewriter
+        assert!(!input0
+            .layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { typewriter: Some(_), .. })));
+        // Must show Sogou pinyin preedit keystroke progression
+        assert!(input0
+            .layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "he'yi'xia")));
+        let input1 = tl
+            .clips
+            .iter()
+            .find(|c| c.id == "s01_input_1")
+            .expect("causal post-send input_1 clip");
+        // Sent bubble must preserve both text and attachment chip
+        assert!(input1
+            .layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "帮我核一下这份扫描件")));
+        assert!(input1
+            .layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { text, .. } if text == "营业执照_副本扫描.png")));
+        // AiReply must split into fast streaming clip + static reading hold clip
+        let stream_clip = tl
+            .clips
+            .iter()
+            .find(|c| c.id == "s02_ai_stream")
+            .expect("two-phase ai_stream clip");
+        let hold_clip = tl
+            .clips
+            .iter()
+            .find(|c| c.id == "s02_ai_reply")
+            .expect("two-phase ai_reply hold clip");
+        assert!(stream_clip
+            .layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { typewriter: Some(_), .. })));
+        assert!(!hold_clip
+            .layers
+            .iter()
+            .any(|l| matches!(l, Layer::TextBox { typewriter: Some(_), .. })));
+    }
+
+    #[test]
+    fn typing_moves_cursor_and_clicks_composer_before_first_keystroke() {
+        let yaml = r#"
+pack: screenlife
+meta: {title: click_before_type, year: '2008', clock_start: '21:18', seed: 42}
+video: {width: 1920, height: 1080, fps: 30}
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  ai_skin: gemini
+  ai_chrome: frameless
+  ai_name: Gemini
+  ai_model: 氪 高
+steps:
+  - action: open_window
+    window: ai
+    rect: {x: 0.295, y: 0.04, w: 0.41, h: 0.86}
+    greeting: 有什么可以帮你的？
+    duration: 1.0
+  - action: typing
+    target: ai
+    text: 你好世界
+    camera: {target: ai, focus: input, zoom: 1.52, pan_sec: 0.45}
+"#;
+        let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
+        let tl = compile_screenlife_script_with_context(&script, &Default::default()).unwrap();
+        let ids: Vec<&str> = tl.clips.iter().map(|c| c.id.as_str()).collect();
+        let pan_idx = ids.iter().position(|&id| id == "s02_pan").expect("pan clip");
+        let click_idx = ids
+            .iter()
+            .position(|&id| id == "s02_composer_click")
+            .expect("composer click clip before typing");
+        let input_idx = ids
+            .iter()
+            .position(|&id| id == "s02_input_0")
+            .expect("typing input clip");
+        assert!(pan_idx < click_idx && click_idx < input_idx, "clip order: {ids:?}");
+
+        let click_clip = &tl.clips[click_idx];
+        assert!(
+            click_clip.audio_events.iter().any(|e| matches!(
+                e.source,
+                AudioSource::Synth {
+                    preset: SynthPreset::MouseClick,
+                    ..
+                }
+            )),
+            "composer click clip must play a MouseClick SFX"
+        );
+        // Must transition Arrow -> IBeam and click at target composer coordinates
+        let mut saw_arrow = false;
+        let mut click_target = None;
+        for l in &click_clip.layers {
+            if let Layer::Cursor {
+                style,
+                start_x,
+                end_x,
+                end_y,
+                click_at,
+                ..
+            } = l
+            {
+                if *style == CursorStyle::Arrow {
+                    saw_arrow = true;
+                    assert!((*start_x - *end_x).abs() > 0.05, "cursor should glide from desktop");
+                }
+                if *style == CursorStyle::IBeam && click_at.is_some() {
+                    click_target = Some((*end_x, *end_y));
+                }
+            }
+        }
+        assert!(saw_arrow, "expected Arrow glide phase before entering composer");
+        let (tx, ty) = click_target.expect("expected IBeam click inside composer");
+        // Input clip must keep resting IBeam at the exact clicked composer coordinates
+        let input_cursor = tl.clips[input_idx]
+            .layers
+            .iter()
+            .find_map(|l| match l {
+                Layer::Cursor {
+                    style,
+                    start_x,
+                    start_y,
+                    ..
+                } => Some((*style, *start_x, *start_y)),
+                _ => None,
+            })
+            .expect("input cursor");
+        assert_eq!(input_cursor.0, CursorStyle::IBeam);
+        assert!((input_cursor.1 - tx).abs() < 1e-4 && (input_cursor.2 - ty).abs() < 1e-4);
     }
 }
