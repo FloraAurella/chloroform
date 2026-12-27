@@ -1273,7 +1273,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vstruc-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hound",
@@ -1284,7 +1284,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1302,18 +1302,20 @@ dependencies = [
 
 [[package]]
 name = "vstruc-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "schemars",
  "serde",
  "serde_json",
+ "serde_yaml",
+ "sha2",
  "thiserror",
 ]
 
 [[package]]
 name = "vstruc-pack-analog"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "schemars",
@@ -1326,14 +1328,16 @@ dependencies = [
 
 [[package]]
 name = "vstruc-pack-screenlife"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "image",
  "rayon",
  "schemars",
  "serde",
+ "serde_json",
  "serde_yaml",
+ "sha2",
  "unicode-segmentation",
  "vstruc-core",
  "vstruc-render",
@@ -1342,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cosmic-text",
@@ -1359,7 +1363,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-sandbox"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "fs2",
