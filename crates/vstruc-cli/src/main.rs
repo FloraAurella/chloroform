@@ -1,11 +1,18 @@
 mod audio_cmd;
 mod inspect;
+mod output_paths;
+mod preset_cmd;
 mod qa;
 mod sandbox_cmd;
 
 use anyhow::{bail, Context, Result};
 use audio_cmd::{handle_audio_command, AudioAction};
 use clap::{Parser, Subcommand, ValueEnum};
+use output_paths::{
+    default_inspect_output, default_qa_report_dir, default_render_output, ensure_parent_dir,
+    handle_out_command, OutAction,
+};
+use preset_cmd::{handle_lib_command, handle_preset_command, LibAction, PresetAction};
 use sandbox_cmd::{handle_sandbox_command, SandboxAction};
 use schemars::schema_for;
 use serde::Serialize;
@@ -52,6 +59,16 @@ enum Commands {
         #[command(subcommand)]
         action: TemplateAction,
     },
+    /// Export, import, and list portable modular preset packages (.vspreset / directory).
+    Preset {
+        #[command(subcommand)]
+        action: PresetAction,
+    },
+    /// Initialize and list same-permission project/workspace/global asset libraries.
+    Lib {
+        #[command(subcommand)]
+        action: LibAction,
+    },
     /// Programmatic procedural audio generation (25 SFX presets, 11 generative beds, multi-track music & DSP).
     Audio {
         #[command(subcommand)]
@@ -97,11 +114,23 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect or organize per-project output directories under `out/`.
+    Out {
+        #[command(subcommand)]
+        action: OutAction,
+    },
     /// Compile, synthesize audio, and render a script to MP4 at high speed.
     Render {
         script: PathBuf,
+        /// Optional output MP4 path. Omit to auto-organize into `out/<project>/(renders|drafts)/<stem>.mp4`.
         #[arg(short, long)]
-        output: PathBuf,
+        output: Option<PathBuf>,
+        /// Optional project folder name used when auto-organizing output directories.
+        #[arg(long)]
+        project: Option<String>,
+        /// Save QA report & metadata automatically into `out/<project>/qa/<stem>/`.
+        #[arg(long)]
+        save_qa: bool,
         /// Fast low-res draft mode (preserves 4:3 or 16:9 @ 15fps) for sub-second AI iteration.
         #[arg(long)]
         draft: bool,
@@ -131,8 +160,12 @@ enum Commands {
     /// Probe an MP4 and generate a tiled contact-sheet PNG for visual QA.
     Inspect {
         video: PathBuf,
+        /// Optional output PNG path. Omit to auto-save into `out/<project>/inspect/<stem>_sheet.png`.
         #[arg(short, long)]
-        output: PathBuf,
+        output: Option<PathBuf>,
+        /// Optional project folder name used when auto-organizing inspect output.
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long, default_value_t = 4)]
         cols: u32,
         #[arg(long, default_value_t = 3)]
@@ -263,6 +296,8 @@ fn main() -> Result<ExitCode> {
     match cli.command {
         Commands::Channels { json } => cmd_channels(json),
         Commands::Template { action } => cmd_template(action),
+        Commands::Preset { action } => handle_preset_command(action),
+        Commands::Lib { action } => handle_lib_command(action),
         Commands::Audio { action } => handle_audio_command(action),
         Commands::Sandbox { action } => handle_sandbox_command(action),
         Commands::Init { dir, channel } => cmd_init(&dir, &channel),
@@ -287,9 +322,12 @@ fn main() -> Result<ExitCode> {
             }
             return Ok(report.exit());
         }
+        Commands::Out { action } => handle_out_command(action),
         Commands::Render {
             script,
             output,
+            project,
+            save_qa,
             draft,
             width,
             height,
@@ -299,12 +337,22 @@ fn main() -> Result<ExitCode> {
             benchmark,
             qa,
             preview,
-            export,
+            mut export,
             json,
         } => {
+            let resolved_output = output.unwrap_or_else(|| {
+                default_render_output(Path::new("out"), &script, project.as_deref(), draft)
+            });
+            ensure_parent_dir(&resolved_output)?;
+            if save_qa && export.report_dir.is_none() {
+                let qa_dir =
+                    default_qa_report_dir(Path::new("out"), &script, project.as_deref(), draft);
+                std::fs::create_dir_all(&qa_dir)?;
+                export.report_dir = Some(qa_dir);
+            }
             return cmd_render(
                 &script,
-                &output,
+                &resolved_output,
                 draft,
                 width,
                 height,
@@ -312,20 +360,24 @@ fn main() -> Result<ExitCode> {
                 hwaccel.into(),
                 cache_dir.as_deref(),
                 benchmark,
-                qa,
+                qa || save_qa,
                 preview,
                 export,
                 json,
-            )
+            );
         }
         Commands::Inspect {
             video,
             output,
+            project,
             cols,
             rows,
             json,
         } => {
-            let report = inspect::inspect_video(&video, &output, cols, rows)?;
+            let resolved_output =
+                output.unwrap_or_else(|| default_inspect_output(&video, project.as_deref()));
+            ensure_parent_dir(&resolved_output)?;
+            let report = inspect::inspect_video(&video, &resolved_output, cols, rows)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -1193,6 +1245,7 @@ fn load_timeline(
             cache_dir: cache,
             materialize_3d,
             draft_3d,
+            materialize_web_ui: materialize_3d,
         };
         compile_screenlife_script_with_context(&sl, &ctx)?
     } else if val.get("scenes").is_some() || val.get("pack").is_some() {

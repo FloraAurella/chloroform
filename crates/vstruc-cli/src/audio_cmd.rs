@@ -1,12 +1,13 @@
+use crate::output_paths::{default_audio_output, ensure_parent_dir};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vstruc_audio::{
-    apply_audio_fx_chain, inspect_wav_file, mix_audio_score, synth_bed, synth_preset,
-    write_wav_stereo_i16,
+    apply_audio_fx_chain, inspect_wav_file, list_bgm_catalog, mix_audio_score,
+    resolve_external_bgm_file, synth_bed, synth_builtin_bgm, synth_preset, write_wav_stereo_i16,
 };
-use vstruc_core::{AudioClipFx, AudioScoreDocument, BedKind, SynthPreset};
+use vstruc_core::{normalize_asset_id, AudioClipFx, AudioScoreDocument, BedKind, SynthPreset};
 
 #[derive(Subcommand, Debug)]
 pub enum AudioAction {
@@ -23,9 +24,12 @@ pub enum AudioAction {
         /// Duration in seconds.
         #[arg(long, default_value_t = 1.5)]
         duration: f32,
-        /// Output WAV file path.
+        /// Optional output WAV file path (omit to auto-save in `out/<project>/audio/`).
         #[arg(short, long)]
-        output: PathBuf,
+        output: Option<PathBuf>,
+        /// Optional project folder name when omitting `-o`.
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long, default_value_t = 48_000)]
         sample_rate: u32,
         #[arg(long, default_value_t = 19980714)]
@@ -71,9 +75,12 @@ pub enum AudioAction {
         /// Duration in seconds.
         #[arg(long, default_value_t = 8.0)]
         duration: f32,
-        /// Output WAV file path.
+        /// Optional output WAV file path (omit to auto-save in `out/<project>/audio/`).
         #[arg(short, long)]
-        output: PathBuf,
+        output: Option<PathBuf>,
+        /// Optional project folder name when omitting `-o`.
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long, default_value_t = 0.85)]
         gain: f32,
         #[arg(long, default_value_t = 48_000)]
@@ -87,16 +94,72 @@ pub enum AudioAction {
     Compose {
         /// Path to an AudioScoreDocument YAML/JSON file.
         score: PathBuf,
-        /// Output WAV file path.
+        /// Optional output WAV file path (omit to auto-save in `out/<project>/audio/`).
         #[arg(short, long)]
-        output: PathBuf,
+        output: Option<PathBuf>,
+        /// Optional project folder name when omitting `-o`.
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long)]
         json: bool,
+    },
+    /// Browse, preview, or add pure-instrumental BGM tracks (16 built-in presets + drop-in external files).
+    Bgm {
+        #[command(subcommand)]
+        action: BgmAction,
     },
     /// Inspect any WAV file for duration, loudness (RMS/Peak dBFS), silence, and clipping.
     Inspect {
         /// Input WAV file path.
         file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum BgmAction {
+    /// List all built-in instrumental BGM presets and custom drop-in BGM audio files.
+    List {
+        /// Optional mood filter: suspense | nostalgia | calm | horror | custom | all
+        #[arg(long)]
+        mood: Option<String>,
+        /// Optional project directory to include project-local `assets_lib/bgm/` tracks.
+        #[arg(long)]
+        project: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Synthesize or render a preview WAV clip for any built-in instrumental BGM track.
+    Preview {
+        /// BGM track ID (e.g. cold_case_piano, summer_2008_nostalgia, quiet_morning_piano).
+        name: String,
+        #[arg(long, default_value_t = 12.0)]
+        duration: f32,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long, default_value_t = 48_000)]
+        sample_rate: u32,
+        #[arg(long, default_value_t = 20260101)]
+        seed: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Copy an external `.mp3`/`.wav`/`.flac`/`.ogg`/`.m4a` instrumental track into a BGM library.
+    Add {
+        /// Source audio file path.
+        file: PathBuf,
+        /// Optional short track ID (defaults to file stem).
+        #[arg(long)]
+        name: Option<String>,
+        /// Install into `<project>/assets_lib/bgm/` (same permission as built-in library).
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Install globally into `~/.vstruc/assets/bgm/`.
+        #[arg(long)]
+        global: bool,
         #[arg(long)]
         json: bool,
     },
@@ -136,6 +199,9 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
                     "bell",
                     "guzheng_pluck",
                     "lofi_drum",
+                    "warm_piano",
+                    "soft_strings",
+                    "nylon_guitar",
                 ],
                 tone_waveforms: vec![
                     "sine",
@@ -187,6 +253,7 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
             preset,
             duration,
             output,
+            project,
             sample_rate,
             seed,
             reverb,
@@ -201,6 +268,10 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
             pan,
             json,
         } => {
+            let output = output.unwrap_or_else(|| {
+                default_audio_output(Path::new("out"), project.as_deref(), &format!("sfx_{preset}"))
+            });
+            ensure_parent_dir(&output)?;
             let parsed: SynthPreset = serde_json::from_value(serde_json::Value::String(
                 preset.trim().to_ascii_lowercase().replace('-', "_"),
             ))
@@ -244,11 +315,16 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
             kind,
             duration,
             output,
+            project,
             gain,
             sample_rate,
             seed,
             json,
         } => {
+            let output = output.unwrap_or_else(|| {
+                default_audio_output(Path::new("out"), project.as_deref(), &format!("bed_{kind}"))
+            });
+            ensure_parent_dir(&output)?;
             let parsed: BedKind = serde_json::from_value(serde_json::Value::String(
                 kind.trim().to_ascii_lowercase().replace('-', "_"),
             ))
@@ -279,8 +355,17 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
         AudioAction::Compose {
             score,
             output,
+            project,
             json,
         } => {
+            let stem = score
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("score");
+            let output = output.unwrap_or_else(|| {
+                default_audio_output(Path::new("out"), project.as_deref(), stem)
+            });
+            ensure_parent_dir(&output)?;
             let raw = std::fs::read_to_string(&score)
                 .with_context(|| format!("Failed reading audio score {}", score.display()))?;
             let ext = score
@@ -313,6 +398,128 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
             }
             Ok(())
         }
+        AudioAction::Bgm { action } => match action {
+            BgmAction::List {
+                mood,
+                project,
+                json,
+            } => {
+                let list = list_bgm_catalog(project.as_deref(), mood.as_deref());
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&list)?);
+                } else {
+                    println!("Available pure-instrumental BGM tracks ({}):", list.len());
+                    for item in list {
+                        println!(
+                            "  - {:<24} [{:<9} | {:?}] {}",
+                            item.id, item.mood, item.scope, item.title
+                        );
+                        println!("    {}", item.description);
+                    }
+                }
+                Ok(())
+            }
+            BgmAction::Preview {
+                name,
+                duration,
+                output,
+                project,
+                sample_rate,
+                seed,
+                json,
+            } => {
+                let out_path = output.unwrap_or_else(|| {
+                    default_audio_output(
+                        Path::new("out"),
+                        project.as_deref(),
+                        &format!("bgm_{name}"),
+                    )
+                });
+                ensure_parent_dir(&out_path)?;
+                let pcm = synth_builtin_bgm(&name, duration, sample_rate, seed)
+                    .with_context(|| {
+                        if let Some(ext) = resolve_external_bgm_file(&name, None) {
+                            format!("'{name}' is an external file at {}; play it directly or reference it via `bgm: {{ track: \"{name}\" }}`", ext.display())
+                        } else {
+                            format!("Unknown BGM preset '{name}'. Run `vstruc audio bgm list` to view available tracks.")
+                        }
+                    })?;
+                write_wav_stereo_i16(&pcm, sample_rate, &out_path)?;
+                let report = inspect_wav_file(&out_path)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Previewed BGM '{}' -> {} ({:.2}s, peak {:.1} dBFS, rms {:.1} dBFS, clips={})",
+                        name,
+                        out_path.display(),
+                        report.duration_sec,
+                        report.peak_dbfs,
+                        report.rms_dbfs,
+                        report.clipping_samples
+                    );
+                }
+                Ok(())
+            }
+            BgmAction::Add {
+                file,
+                name,
+                project,
+                global,
+                json,
+            } => {
+                if !file.is_file() {
+                    bail!("Source audio file not found: {}", file.display());
+                }
+                let ext = file
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if !matches!(ext.as_str(), "mp3" | "wav" | "flac" | "ogg" | "m4a") {
+                    bail!("Unsupported BGM format '.{ext}'. Use .mp3, .wav, .flac, .ogg, or .m4a.");
+                }
+                let raw_id = name.unwrap_or_else(|| {
+                    file.file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("bgm_track")
+                        .to_string()
+                });
+                let id = normalize_asset_id(&raw_id);
+                let target_dir = if let Some(pd) = project {
+                    pd.join("assets_lib").join("bgm")
+                } else if global {
+                    let home = std::env::var("HOME").context("HOME env var not set")?;
+                    PathBuf::from(home).join(".vstruc").join("assets").join("bgm")
+                } else {
+                    std::env::current_dir()?
+                        .join(".vstruc")
+                        .join("assets")
+                        .join("bgm")
+                };
+                std::fs::create_dir_all(&target_dir)?;
+                let dest = target_dir.join(format!("{id}.{ext}"));
+                std::fs::copy(&file, &dest)?;
+                if json {
+                    #[derive(Serialize)]
+                    struct AddedBgm {
+                        id: String,
+                        installed_path: PathBuf,
+                    }
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&AddedBgm {
+                            id,
+                            installed_path: dest,
+                        })?
+                    );
+                } else {
+                    println!("Added BGM track '{}' -> {}", id, dest.display());
+                    println!("Use it in any script with `bgm: {{ track: \"{id}\" }}`.");
+                }
+                Ok(())
+            }
+        },
         AudioAction::Inspect { file, json } => {
             if !file.exists() {
                 bail!("Audio file not found: {}", file.display());

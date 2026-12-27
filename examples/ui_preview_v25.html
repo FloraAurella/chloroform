@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>vstruc V2.5 — 1:1 HTML/CSS AI UI Preview (Gemini / Claude / ChatGPT)</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif;
+    --serif: Georgia, "New York", "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  html, body {
+    width: 100%; height: 100%;
+    background: #080809;
+    font-family: var(--sans);
+    color: #ececec;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* ===== Top Preview Switcher Bar (hidden in headless ?app=... capture mode) ===== */
+  .preview-bar {
+    height: 44px;
+    background: #111113;
+    border-bottom: 1px solid #26262a;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    gap: 12px;
+    font-size: 12.5px;
+    user-select: none;
+  }
+  body.clean-mode .preview-bar { display: none; }
+  body.clean-mode .stage { height: 100vh; padding: 0; }
+  body.clean-mode .app-frame { border-radius: 0; border: none; box-shadow: none; width: 100vw !important; height: 100vh !important; }
+
+  .preview-group { display: flex; align-items: center; gap: 6px; }
+  .preview-title { color: #8e8e96; font-weight: 500; margin-right: 6px; }
+  .tab-btn {
+    background: #1c1c20;
+    color: #b4b4bc;
+    border: 1px solid #2c2c32;
+    border-radius: 7px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .tab-btn:hover { color: #fff; background: #26262c; }
+  .tab-btn.active { background: #ececef; color: #111; border-color: #ececef; font-weight: 600; }
+
+  /* ===== Preview Stage ===== */
+  .stage {
+    width: 100vw;
+    height: calc(100vh - 44px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: radial-gradient(circle at 50% 0%, #17181d 0%, #09090b 75%);
+  }
+  .app-frame {
+    width: 100%;
+    height: 100%;
+    max-width: 1440px;
+    max-height: 900px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.09);
+    box-shadow: 0 28px 80px rgba(0,0,0,0.68);
+    display: none;
+    position: relative;
+  }
+  .app-frame.visible { display: flex; }
+  .app-frame.narrow {
+    max-width: 560px;
+    max-height: 820px;
+  }
+
+  /* Common SVG helper */
+  svg.ic { width: 18px; height: 18px; flex-shrink: 0; display: block; }
+  svg.ic-sm { width: 15px; height: 15px; flex-shrink: 0; display: block; }
+  svg.ic-chev { width: 13px; height: 13px; flex-shrink: 0; display: inline-block; vertical-align: middle; opacity: 0.72; }
+
+  /* =========================================================================
+     1. GEMINI 2026 (1:1 from user screenshots: #0F0F0F + #1B1B1B + #242424)
+     ========================================================================= */
+  .gemini-app {
+    background: #0f0f0f;
+    color: #e8e8e8;
+  }
+  .gemini-sidebar {
+    width: 262px;
+    background: #1b1b1b;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 10px 12px;
+    flex-shrink: 0;
+  }
+  .gemini-app.narrow .gemini-sidebar { display: none; }
+  .gem-sb-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 10px 16px;
+  }
+  .gem-wordmark { font-size: 18px; font-weight: 400; color: #e8e8e8; letter-spacing: -0.01em; }
+  .gem-sb-top-icons { display: flex; align-items: center; gap: 14px; color: #b5b5b5; }
+  .gem-nav-item {
+    display: flex; align-items: center; gap: 12px;
+    height: 36px; padding: 0 12px;
+    border-radius: 18px;
+    font-size: 13.5px; color: #e2e2e2;
+    cursor: pointer;
+  }
+  .gem-nav-item:hover { background: rgba(255,255,255,0.06); }
+  .gem-nav-item svg { width: 17px; height: 17px; color: #c8c8c8; }
+  .gem-sec-label {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 12px 6px;
+    font-size: 12px; color: #808080;
+  }
+  .gem-chat-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .gem-chat-row {
+    height: 34px; line-height: 34px;
+    padding: 0 12px;
+    border-radius: 17px;
+    font-size: 13px; color: #b8b8b8;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .gem-chat-row:hover { background: rgba(255,255,255,0.05); color: #ececec; }
+  .gem-chat-row.active { background: #0f0f0f; color: #f0f0f0; }
+  .gem-sb-footer {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 10px 2px;
+  }
+  .gem-user { display: flex; align-items: center; gap: 10px; }
+  .gem-avatar {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: linear-gradient(135deg, #4b74d8, #3050a8);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12.5px; font-weight: 600; color: #fff;
+  }
+  .gem-user-meta { display: flex; flex-direction: column; line-height: 1.25; }
+  .gem-user-name { font-size: 13px; color: #ececec; }
+  .gem-user-plan { font-size: 11px; color: #8c8c8c; }
+
+  .gemini-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    min-width: 0;
+    background: #0f0f0f;
+  }
+  .gem-topbar {
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 18px;
+    flex-shrink: 0;
+  }
+  .gemini-app.narrow .gem-topbar { justify-content: space-between; padding: 0 16px; }
+  .gem-compact-left { display: none; align-items: center; gap: 14px; font-size: 16px; color: #ececec; }
+  .gemini-app.narrow .gem-compact-left { display: flex; }
+  .gem-compact-right { display: flex; align-items: center; gap: 16px; color: #c8c8c8; }
+  .gem-compact-new { display: none !important; }
+  .gemini-app.narrow .gem-compact-new { display: block !important; }
+
+  .gem-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 28px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 90%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 90%, transparent 100%);
+  }
+  .gem-col { width: 100%; max-width: 740px; }
+
+  /* Gemini Welcome */
+  .gem-welcome {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 28px 70px;
+  }
+  .gem-welcome-head {
+    width: 100%; max-width: 720px;
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 24px;
+    font-size: 28px; font-weight: 400; color: #ececec;
+    letter-spacing: -0.015em;
+  }
+
+  /* Gemini Chat prose (1:1 from user's screenshots!) */
+  .gem-user-row { display: flex; justify-content: flex-end; margin-bottom: 24px; }
+  .gem-user-bubble {
+    background: #262628;
+    color: #efefef;
+    padding: 11px 18px;
+    border-radius: 22px 4px 22px 22px;
+    font-size: 15px; line-height: 1.55;
+    max-width: 78%;
+  }
+  .gem-prose { color: #e6e6e6; font-size: 15px; line-height: 1.72; }
+  .gem-prose h3 { font-size: 16.5px; font-weight: 600; color: #f4f4f4; margin: 0 0 12px; }
+  .gem-prose p { margin-bottom: 14px; color: #dcdcdc; }
+  .gem-prose ol { padding-left: 26px; margin: 0 0 18px; }
+  .gem-prose ol li { margin-bottom: 12px; padding-left: 6px; color: #dcdcdc; }
+  .gem-prose ol li strong { color: #f5f5f5; font-weight: 600; }
+  .gem-prose ul.hollow { list-style: none; padding-left: 16px; margin: 0 0 18px; }
+  .gem-prose ul.hollow li { position: relative; padding-left: 22px; margin-bottom: 12px; color: #dcdcdc; }
+  .gem-prose ul.hollow li::before {
+    content: "";
+    position: absolute; left: 2px; top: 9px;
+    width: 6px; height: 6px; border-radius: 50%;
+    border: 1.4px solid #bdbdbd;
+  }
+  .gem-prose ul.hollow li strong { color: #f5f5f5; font-weight: 600; }
+  .gem-next-q { font-size: 16px; font-weight: 600; color: #f2f2f2; margin: 20px 0 14px; }
+  .gem-suggest-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .gemini-app.narrow .gem-suggest-grid { grid-template-columns: 1fr; }
+  .gem-suggest-card {
+    background: #1a1a1a;
+    border-radius: 16px;
+    padding: 16px 18px 14px;
+    font-size: 13.5px; line-height: 1.55;
+    color: #d8d8d8;
+    display: flex; flex-direction: column; justify-content: space-between;
+    min-height: 102px;
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+  .gem-suggest-card:hover { background: #232323; }
+  .gem-suggest-arrow { color: #8c8c8c; font-size: 15px; margin-top: 10px; }
+  .gem-actions {
+    display: flex; align-items: center; gap: 18px;
+    color: #9e9e9e; padding: 2px 0 8px;
+  }
+  .gem-actions svg { width: 17px; height: 17px; cursor: pointer; }
+  .gem-actions svg:hover { color: #ececec; }
+
+  /* Gemini Composer Pill */
+  .gem-composer-wrap {
+    padding: 8px 28px 12px;
+    display: flex; flex-direction: column; align-items: center;
+    background: linear-gradient(180deg, rgba(15,15,15,0) 0%, #0f0f0f 24%);
+    flex-shrink: 0;
+  }
+  .gem-pill {
+    width: 100%; max-width: 740px;
+    height: 56px;
+    background: #242424;
+    border-radius: 28px;
+    display: flex; align-items: center;
+    padding: 0 14px 0 18px;
+    gap: 12px;
+  }
+  .gem-pill input {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: #f0f0f0; font-size: 15px; font-family: inherit;
+  }
+  .gem-pill input::placeholder { color: #9c9c9c; }
+  .gem-model-btn {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 13.5px; color: #dcdcdc;
+    padding: 6px 10px; border-radius: 16px; cursor: pointer;
+  }
+  .gem-model-btn:hover { background: rgba(255,255,255,0.07); }
+  .gemini-app.narrow .gem-model-btn { display: none; }
+  .gem-disclaimer {
+    margin-top: 10px;
+    font-size: 11.5px; color: #787878; text-align: center;
+  }
+
+  /* =========================================================================
+     2. CLAUDE 2026 DESKTOP (1:1 from user screenshots: #191918 + #1D1D1C + Mascot!)
+     ========================================================================= */
+  .claude-app {
+    background: #191918;
+    color: #eceae3;
+  }
+  .claude-sidebar {
+    width: 262px;
+    background: #1d1d1c;
+    border-right: 1px solid #2a2a28;
+    display: flex; flex-direction: column;
+    flex-shrink: 0;
+  }
+  .claude-app.narrow .claude-sidebar { display: none; }
+  .cl-sb-header {
+    height: 46px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px 0 14px;
+  }
+  .traffic-lights { display: flex; align-items: center; gap: 8px; }
+  .tl { width: 12px; height: 12px; border-radius: 50%; }
+  .tl.red { background: #ff5f56; }
+  .tl.yel { background: #ffbd2e; }
+  .tl.grn { background: #27c93f; }
+  .cl-header-nav { display: flex; align-items: center; gap: 10px; color: #9e9d97; margin-left: 14px; }
+  .cl-mode-pill {
+    display: flex; align-items: center;
+    background: #272725;
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .cl-mode-opt {
+    width: 28px; height: 24px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 6px; color: #9e9d97; font-size: 11px; font-family: var(--mono);
+  }
+  .cl-mode-opt.active { background: #454542; color: #f2f0ea; }
+
+  .cl-sb-body { flex: 1; overflow-y: auto; padding: 6px 10px; }
+  .cl-new-btn {
+    display: flex; align-items: center; gap: 10px;
+    height: 36px; padding: 0 12px;
+    border-radius: 9px;
+    background: #363634;
+    color: #f2f0ea; font-size: 13.5px;
+    margin-bottom: 4px; cursor: pointer;
+  }
+  .cl-nav-item {
+    display: flex; align-items: center; gap: 10px;
+    height: 34px; padding: 0 12px;
+    border-radius: 8px;
+    color: #dad8d0; font-size: 13.5px; cursor: pointer;
+  }
+  .cl-nav-item:hover { background: rgba(255,255,255,0.05); }
+  .cl-nav-item svg { width: 16px; height: 16px; color: #a8a69f; }
+  .cl-group-title {
+    padding: 18px 10px 6px;
+    font-size: 12px; color: #8c8a84;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .cl-session-item {
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 13px; color: #e2e0d8;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .cl-session-item:hover { background: rgba(255,255,255,0.05); }
+  .cl-sb-footer {
+    height: 48px;
+    border-top: 1px solid #2a2a28;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px;
+  }
+  .cl-user { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #e6e4dc; }
+  .cl-avatar {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: #4e80ce; color: #fff;
+    font-size: 11px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .claude-main {
+    flex: 1; display: flex; flex-direction: column;
+    min-width: 0; background: #191918;
+  }
+  .cl-topbar {
+    height: 46px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 16px;
+    flex-shrink: 0;
+  }
+  .cl-topbar-left { display: flex; align-items: center; gap: 12px; font-size: 13.5px; color: #a4a29b; }
+  .cl-narrow-chrome { display: none; align-items: center; gap: 12px; }
+  .claude-app.narrow .cl-narrow-chrome { display: flex; }
+
+  .cl-welcome {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 0 28px 60px;
+  }
+  .cl-greeting {
+    font-family: var(--serif);
+    font-size: 36px; font-weight: 400;
+    color: #f0eee8; letter-spacing: -0.018em;
+    margin-bottom: 28px; text-align: center;
+  }
+  .cl-composer-shell {
+    width: 100%; max-width: 650px;
+    position: relative;
+  }
+  /* Iconic pixel terracotta mascot sitting right on the composer top-right edge! */
+  .cl-mascot {
+    position: absolute;
+    right: 22px;
+    top: -22px;
+    width: 38px;
+    height: 24px;
+    pointer-events: none;
+  }
+  .cl-composer-box {
+    background: #2a2a28;
+    border: 1px solid #3f3f3c;
+    border-radius: 16px;
+    padding: 16px 16px 12px 18px;
+    min-height: 108px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .cl-composer-box textarea {
+    width: 100%; background: transparent; border: none; outline: none; resize: none;
+    color: #f0eee8; font-size: 14.5px; font-family: inherit; line-height: 1.5;
+    min-height: 44px;
+  }
+  .cl-composer-box textarea::placeholder { color: #8c8a84; }
+  .cl-composer-bottom {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 8px;
+  }
+  .cl-send-arrow {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    color: #7d7c76; cursor: pointer;
+  }
+  .cl-send-arrow.ready { background: #d97757; color: #fff; }
+  .cl-external-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 6px 0;
+    font-size: 13px; color: #d6d4cc;
+  }
+  .cl-ext-left { display: flex; align-items: center; gap: 18px; }
+  .cl-ext-item { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .cl-ext-muted { color: #96948d; }
+
+  .cl-chat-scroll {
+    flex: 1; overflow-y: auto;
+    padding: 12px 28px 24px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .cl-chat-col { width: 100%; max-width: 680px; }
+  .cl-user-msg {
+    background: #2a2a27;
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 14.5px; line-height: 1.6; color: #f0eee8;
+    margin-bottom: 22px;
+    display: inline-block; max-width: 86%;
+  }
+  .cl-think-block {
+    border-left: 2px solid #3c3c38;
+    padding: 2px 0 2px 14px;
+    margin-bottom: 18px;
+    font-size: 13px; color: #96948c; line-height: 1.6;
+  }
+  .cl-think-head { font-size: 12.5px; color: #b6b4ac; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .cl-artifact-card {
+    background: #232321;
+    border: 1px solid #383834;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 18px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .cl-artifact-left { display: flex; align-items: center; gap: 12px; }
+  .cl-artifact-icon {
+    width: 36px; height: 36px; border-radius: 9px;
+    background: rgba(217,119,87,0.14); color: #d97757;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cl-prose { font-size: 15px; line-height: 1.7; color: #eae8e1; }
+  .cl-prose h3 { font-family: var(--serif); font-size: 19px; font-weight: 400; color: #f5f3ed; margin: 0 0 10px; }
+  .cl-prose p { margin-bottom: 12px; }
+  .cl-prose ul { padding-left: 20px; margin-bottom: 14px; }
+  .cl-prose li { margin-bottom: 8px; }
+  .cl-chat-footer { padding: 8px 28px 16px; display: flex; justify-content: center; }
+
+  /* =========================================================================
+     3. CHATGPT 2026 (1:1 from live chatgpt.com screenshots!)
+     ========================================================================= */
+  .gpt-app { background: #0d0d0d; color: #ececec; }
+  .gpt-app.light { background: #ffffff; color: #0d0d0d; }
+  .gpt-sidebar {
+    width: 256px; background: #171717;
+    border-right: 1px solid #242424;
+    display: flex; flex-direction: column;
+    padding: 12px 10px;
+    flex-shrink: 0;
+  }
+  .gpt-app.light .gpt-sidebar { background: #f9f9f9; border-right-color: #ececec; }
+  .gpt-app.narrow .gpt-sidebar { display: none; }
+  .gpt-sb-top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 8px 16px;
+  }
+  .gpt-nav-item {
+    display: flex; align-items: center; gap: 11px;
+    height: 36px; padding: 0 10px;
+    border-radius: 8px; font-size: 13.5px; cursor: pointer;
+  }
+  .gpt-nav-item:hover { background: rgba(128,128,128,0.12); }
+  .gpt-sec { padding: 18px 10px 6px; font-size: 11.5px; color: #8c8c8c; }
+  .gpt-chat-row {
+    height: 34px; line-height: 34px; padding: 0 10px;
+    border-radius: 8px; font-size: 13px; color: #bdbdbd;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .gpt-app.light .gpt-chat-row { color: #525252; }
+  .gpt-chat-row.active { background: #262626; color: #fff; }
+  .gpt-app.light .gpt-chat-row.active { background: #eaeaea; color: #0d0d0d; }
+
+  .gpt-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .gpt-topbar {
+    height: 52px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px; flex-shrink: 0;
+  }
+  .gpt-model-pick { font-size: 16px; font-weight: 500; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .gpt-top-right { display: flex; align-items: center; gap: 12px; }
+  .gpt-share-pill {
+    padding: 6px 14px; border-radius: 18px;
+    border: 1px solid #353535; font-size: 12.5px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .gpt-app.light .gpt-share-pill { border-color: #dcdcdc; }
+  .gpt-welcome {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 0 28px 64px;
+    position: relative;
+  }
+  .gpt-welcome-disclaimer {
+    position: absolute;
+    bottom: 12px;
+    left: 0; right: 0;
+    text-align: center;
+    font-size: 11.5px; color: #787878;
+  }
+  .gpt-sb-footer {
+    margin-top: auto;
+    padding: 10px 8px 2px;
+    border-top: 1px solid #242424;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .gpt-app.light .gpt-sb-footer { border-top-color: #ececec; }
+  .gpt-plan-icon {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 1px solid #383838;
+    display: flex; align-items: center; justify-content: center;
+    color: #c8c8c8; flex-shrink: 0;
+  }
+  .gpt-app.light .gpt-plan-icon { border-color: #d4d4d4; color: #444; }
+  .gpt-welcome-h1 { font-size: 28px; font-weight: 500; margin-bottom: 26px; letter-spacing: -0.015em; }
+  .gpt-pill {
+    width: 100%; max-width: 720px;
+    height: 54px; border-radius: 27px;
+    background: #242424;
+    border: 1px solid #363636;
+    display: flex; align-items: center;
+    padding: 0 10px 0 18px; gap: 12px;
+  }
+  .gpt-app.light .gpt-pill {
+    background: #fff; border-color: #dfdfdf;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.06);
+  }
+  .gpt-pill input {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: inherit; font-size: 15px; font-family: inherit;
+  }
+  .gpt-pill input::placeholder { color: #9a9a9a; }
+  .gpt-send-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: #2d66db; color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .gpt-app.light .gpt-send-btn { background: #0d0d0d; }
+  .gpt-suggest-pill {
+    margin-top: 16px;
+    padding: 9px 18px; border-radius: 20px;
+    background: #1a1a1a; border: 1px solid #323232;
+    font-size: 13.5px; color: #dcdcdc; cursor: pointer;
+  }
+  .gpt-app.light .gpt-suggest-pill { background: #f5f5f5; border-color: #e4e4e4; color: #333; }
+
+  .gpt-chat-scroll {
+    flex: 1; overflow-y: auto;
+    padding: 12px 28px 20px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .gpt-col { width: 100%; max-width: 720px; }
+  .gpt-user-row { display: flex; justify-content: flex-end; margin-bottom: 24px; }
+  .gpt-user-bubble {
+    background: #142766; color: #edf2ff;
+    padding: 10px 18px; border-radius: 22px;
+    font-size: 15px; max-width: 75%;
+  }
+  .gpt-app.light .gpt-user-bubble { background: #f4f4f4; color: #0d0d0d; }
+  .gpt-prose { font-size: 15px; line-height: 1.72; }
+  .gpt-prose h3 { font-size: 16.5px; font-weight: 600; margin: 16px 0 8px; }
+  .gpt-prose p { margin-bottom: 12px; }
+  .gpt-prose ul { padding-left: 22px; margin-bottom: 14px; }
+  .gpt-prose li { margin-bottom: 6px; }
+  .gpt-code {
+    background: #161618; border: 1px solid #2c2c30; border-radius: 12px;
+    overflow: hidden; margin: 14px 0 18px;
+  }
+  .gpt-app.light .gpt-code { background: #f8f8f9; border-color: #e4e4e8; }
+  .gpt-code-hdr {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 14px; background: #222226; font-size: 12px; color: #9c9ca6;
+  }
+  .gpt-app.light .gpt-code-hdr { background: #efefef; color: #606068; }
+  .gpt-code pre { padding: 12px 14px; font-family: var(--mono); font-size: 13px; line-height: 1.55; color: #cde4ff; overflow-x: auto; }
+  .gpt-app.light .gpt-code pre { color: #1b2a44; }
+  .gpt-footer {
+    padding: 6px 28px 12px;
+    display: flex; flex-direction: column; align-items: center; flex-shrink: 0;
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="preview-bar">
+  <div class="preview-group">
+    <span class="preview-title">AI 皮肤</span>
+    <button class="tab-btn active" data-app="gemini">Gemini 2026</button>
+    <button class="tab-btn" data-app="claude">Claude Desktop 2026</button>
+    <button class="tab-btn" data-app="chatgpt">ChatGPT 2026</button>
+  </div>
+  <div class="preview-group">
+    <span class="preview-title">视图</span>
+    <button class="tab-btn active" data-view="chat">对话态</button>
+    <button class="tab-btn" data-view="welcome">欢迎页</button>
+    <button class="tab-btn" id="btnNarrow">宽屏 / 窄屏</button>
+    <button class="tab-btn" id="btnLight">ChatGPT 浅色</button>
+  </div>
+</div>
+
+<div class="stage">
+
+  <!-- ======================= 1. GEMINI 2026 ======================= -->
+  <div class="app-frame gemini-app visible" id="frame-gemini">
+    <aside class="gemini-sidebar">
+      <div class="gem-sb-top">
+        <span class="gem-wordmark">Gemini</span>
+        <div class="gem-sb-top-icons">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </div>
+      </div>
+
+      <div class="gem-nav-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3Q13 11 21 12Q13 13 12 21Q11 13 3 12Q11 11 12 3Z"/></svg>
+        Agent
+      </div>
+      <div class="gem-nav-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.5l3 3L10 17l-4 1 1-4 9.5-9.5z"/></svg>
+        发起新对话
+      </div>
+      <div class="gem-nav-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>
+        库
+      </div>
+      <div class="gem-nav-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>
+        已安排
+      </div>
+      <div class="gem-nav-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><polygon points="12,3.5 19.5,7.8 19.5,16.2 12,20.5 4.5,16.2 4.5,7.8"/><circle cx="12" cy="12" r="2.8"/></svg>
+        自定义
+      </div>
+      <div class="gem-nav-item">
+        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>
+        更多
+      </div>
+
+      <div class="gem-sec-label"><span>笔记本</span></div>
+      <div class="gem-nav-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        新建笔记本
+      </div>
+
+      <div class="gem-sec-label">
+        <span>全部</span>
+        <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><polygon points="3,5 21,5 14,13 14,19 10,17 10,13"/></svg>
+      </div>
+      <div class="gem-chat-list">
+        <div class="gem-chat-row">解读学术难句</div>
+        <div class="gem-chat-row active">开源果蝇大脑图谱</div>
+        <div class="gem-chat-row">北站末班车监控核查</div>
+        <div class="gem-chat-row">查看云盘照片</div>
+        <div class="gem-chat-row">走廊异象排查</div>
+        <div class="gem-chat-row">日常问候与交流</div>
+      </div>
+
+      <div class="gem-sb-footer">
+        <div class="gem-user">
+          <div class="gem-avatar">陈</div>
+          <div class="gem-user-meta">
+            <span class="gem-user-name">陈默</span>
+            <span class="gem-user-plan">Pro</span>
+          </div>
+        </div>
+        <svg class="ic" style="color:#a8a8a8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </div>
+    </aside>
+
+    <main class="gemini-main">
+      <header class="gem-topbar">
+        <div class="gem-compact-left">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="17" y2="15"/></svg>
+          <span style="display:inline-flex;align-items:center;gap:5px">Neon 中 <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
+        </div>
+        <div class="gem-compact-right">
+          <svg class="ic gem-compact-new" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.5l3 3L10 17l-4 1 1-4 9.5-9.5z"/></svg>
+          <svg class="ic" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="6" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="18" r="1.4"/></svg>
+        </div>
+      </header>
+
+      <!-- Gemini Welcome View -->
+      <section class="gem-welcome hidden" data-pane="welcome">
+        <div class="gem-welcome-head">
+          <svg width="28" height="28" viewBox="0 0 48 48">
+            <defs><linearGradient id="gSp" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4285F4"/><stop offset="45%" stop-color="#9B72CB"/><stop offset="100%" stop-color="#D96570"/></linearGradient></defs>
+            <path d="M24 4C25.5 16.5 31.5 22.5 44 24C31.5 25.5 25.5 31.5 24 44C22.5 31.5 16.5 25.5 4 24C16.5 22.5 22.5 16.5 24 4Z" fill="url(#gSp)"/>
+          </svg>
+          <span>你好，陈默</span>
+        </div>
+        <div class="gem-pill">
+          <svg class="ic" style="color:#d4d4d4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <input type="text" placeholder="问问 Gemini" />
+          <div class="gem-model-btn">Neon 中 <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></div>
+          <svg class="ic" style="color:#d4d4d4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg>
+        </div>
+      </section>
+
+      <!-- Gemini Active Chat View -->
+      <section class="gem-scroll" data-pane="chat">
+        <div class="gem-col">
+          <div class="gem-user-row">
+            <div class="gem-user-bubble">帮我核对昨晚北站末班车的监控时间戳和广播录音差异</div>
+          </div>
+
+          <article class="gem-prose">
+            <h3>3. 怎么科学判断你的新线索“真有用”？</h3>
+            <p>为了排除时钟漂移干扰，需要同时比对 3 组完全对齐时间基准的原始记录：</p>
+            <ol>
+              <li><strong>基线 A（市交管局公开路况快照）：</strong>每 15 秒自动刷新一次，可以作为站外道路车辆进入的绝对时间锚点。</li>
+              <li><strong>基线 B（北站站台原始录像带）：</strong>画面右上角叠印的是本地主机时间，用来验证主机系统时钟是否被人为回调过 4 分钟。</li>
+              <li><strong>证据组 C（MOV_0891 原声轨）：</strong>同时记录了火车鸣笛与集合号广播，间隔精确锁定在 3.5 秒。</li>
+            </ol>
+            <p>盯死这三个关键核验指标：</p>
+            <ul class="hollow">
+              <li><strong>声学同步误差（核心指标）：</strong>在 21:14 至 21:18 区间内，原声轨中的列车进站摩擦声与视频车厢画面必须完全吻合。</li>
+              <li><strong>文件修改痕迹：</strong>检查附件压缩包内 EXIF 拍摄时间与文件系统创建时间的差值，确认是否存在二次导出。</li>
+              <li><strong>实测路径覆盖：</strong>导出坐标后在路网图上回放，城北老桥 11 号卡口正好覆盖了所有绕行通道。</li>
+            </ul>
+            <p>只要这三条全部对上，你手里就握着一条完全立得住的铁证链，后面无论是核对证词还是移交档案，底气就完全不一样了。</p>
+            <div class="gem-next-q">可以直接进入下一步，想先从哪一项开始查？</div>
+            <div class="gem-suggest-grid">
+              <div class="gem-suggest-card">
+                <span>展开 MOV_0891 完整声波图并标记鸣笛时间戳</span>
+                <span class="gem-suggest-arrow">↳</span>
+              </div>
+              <div class="gem-suggest-card">
+                <span>写一份交叉核验 EXIF 与系统日志的 Python 脚本</span>
+                <span class="gem-suggest-arrow">↳</span>
+              </div>
+              <div class="gem-suggest-card">
+                <span>把今晚所有关键时间点排成可视化时间线</span>
+                <span class="gem-suggest-arrow">↳</span>
+              </div>
+            </div>
+            <div class="gem-actions">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v11M2 10h5v11H2zM7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.4l-1.3 6.5A2 2 0 0 1 17.7 21H7"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V3M22 14h-5V3h5zM17 14l-4 7a2 2 0 0 1-3-2l1-5H5a2 2 0 0 1-2-2.4l1.3-6.5A2 2 0 0 1 6.3 3H17"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <footer class="gem-composer-wrap" data-pane="chat">
+        <div class="gem-pill">
+          <svg class="ic" style="color:#d4d4d4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <input type="text" placeholder="问问 Gemini" />
+          <div class="gem-model-btn">Neon 中 <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></div>
+          <svg class="ic" style="color:#d4d4d4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg>
+        </div>
+        <div class="gem-disclaimer">Gemini 是一款 AI 工具，其回答未必正确无误。</div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ======================= 2. CLAUDE DESKTOP 2026 ======================= -->
+  <div class="app-frame claude-app" id="frame-claude">
+    <aside class="claude-sidebar">
+      <div class="cl-sb-header">
+        <div style="display:flex;align-items:center">
+          <div class="traffic-lights"><span class="tl red"></span><span class="tl yel"></span><span class="tl grn"></span></div>
+          <div class="cl-header-nav">
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </div>
+        </div>
+        <div class="cl-mode-pill">
+          <div class="cl-mode-opt">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          </div>
+          <div class="cl-mode-opt active">&lt;/&gt;</div>
+        </div>
+      </div>
+
+      <div class="cl-sb-body">
+        <div class="cl-new-btn">
+          <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New</span>
+        </div>
+        <div class="cl-nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          Search
+        </div>
+        <div class="cl-nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 6V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-2"/></svg>
+          Artifacts
+        </div>
+        <div class="cl-nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+          Plugins
+        </div>
+        <div class="cl-nav-item">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>
+          More
+        </div>
+
+        <div class="cl-group-title">video-struc <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></div>
+        <div class="cl-session-item">V2.5 UI 前端界面规划</div>
+        <div class="cl-session-item">北站雨夜复原与校验</div>
+
+        <div class="cl-group-title">3dbox <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></div>
+        <div class="cl-session-item">Project progress and sandbox bugs</div>
+
+        <div class="cl-group-title">sprig <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></div>
+        <div class="cl-session-item">前端界面规划</div>
+      </div>
+
+      <div class="cl-sb-footer">
+        <div class="cl-user">
+          <div class="cl-avatar">Q</div>
+          <span>qxc</span>
+        </div>
+        <svg class="ic-chev" style="color:#8c8a84" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </div>
+    </aside>
+
+    <main class="claude-main">
+      <header class="cl-topbar">
+        <div class="cl-topbar-left">
+          <div class="cl-narrow-chrome">
+            <div class="traffic-lights"><span class="tl red"></span><span class="tl yel"></span><span class="tl grn"></span></div>
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="15 18 9 12 15 6"/></svg>
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="9 18 15 12 9 6"/></svg>
+          </div>
+          <span>New session</span>
+        </div>
+        <svg class="ic-sm" style="color:#a4a29b" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+      </header>
+
+      <!-- Claude Welcome View (1:1 from user's screenshots!) -->
+      <section class="cl-welcome hidden" data-pane="welcome">
+        <h1 class="cl-greeting">What’s up next?</h1>
+        <div class="cl-composer-shell">
+          <svg class="cl-mascot" viewBox="0 0 36 24" shape-rendering="crispEdges">
+            <rect x="6" y="2" width="24" height="14" fill="#D97757"/>
+            <rect x="2" y="7" width="4" height="5" fill="#D97757"/>
+            <rect x="30" y="7" width="4" height="5" fill="#D97757"/>
+            <rect x="10" y="7" width="3" height="4" fill="#191918"/>
+            <rect x="23" y="7" width="3" height="4" fill="#191918"/>
+            <rect x="7" y="16" width="3" height="6" fill="#D97757"/>
+            <rect x="12" y="16" width="3" height="6" fill="#D97757"/>
+            <rect x="21" y="16" width="3" height="6" fill="#D97757"/>
+            <rect x="26" y="16" width="3" height="6" fill="#D97757"/>
+          </svg>
+          <div class="cl-composer-box">
+            <textarea placeholder="Describe a task or ask a question"></textarea>
+            <div class="cl-composer-bottom">
+              <svg class="ic" style="color:#d4d2ca" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              <div class="cl-send-arrow">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+              </div>
+            </div>
+          </div>
+          <div class="cl-external-bar">
+            <div class="cl-ext-left">
+              <div class="cl-ext-item">
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span>video-struc</span><svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+              <div class="cl-ext-item">
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 19h20"/></svg>
+                <span>Local</span><svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+            </div>
+            <div class="cl-ext-item">
+              <span>Opus 5.6</span>
+              <span class="cl-ext-muted" style="display:inline-flex;align-items:center;gap:4px">High <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Claude Active Chat View -->
+      <section class="cl-chat-scroll" data-pane="chat">
+        <div class="cl-chat-col">
+          <div class="cl-user-msg">帮我分析北站雨夜监控原图，并生成一份时间线核验报告</div>
+          <div class="cl-think-block">
+            <div class="cl-think-head">Thinking · 2.4s <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></div>
+            提取 2009 年北站老式高压钠灯色温与站台积水倒影特征，比对系统日志 21:14 与实拍 21:18 的 4 分钟时钟偏移。
+          </div>
+          <div class="cl-artifact-card">
+            <div class="cl-artifact-left">
+              <div class="cl-artifact-icon">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              </div>
+              <div>
+                <div style="font-size:13.5px;font-weight:500;color:#f0eee8">北站雨夜增强对比图 · Artifact</div>
+                <div style="font-size:12px;color:#8e8c85">Nano Banana Pro · 1920×1080 · 已完成</div>
+              </div>
+            </div>
+            <span style="font-size:12px;color:#b8b6ae;padding:5px 10px;border:1px solid #3c3c38;border-radius:7px">Open</span>
+          </div>
+          <article class="cl-prose">
+            <h3>站台时间线核验结论</h3>
+            <p>经过逐帧比对，系统主机时钟与真实列车进站时间存在整整 <strong>4 分钟</strong> 的偏差：</p>
+            <ul>
+              <li><strong>21:14:06</strong> — 广播语音触发，站台空无一人</li>
+              <li><strong>21:18:11</strong> — 末班车实际进站，远光灯在积水中形成清晰倒影</li>
+            </ul>
+            <div class="gem-actions" style="color:#8c8a84">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 10v11M2 10h5v11H2zM7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.4l-1.3 6.5A2 2 0 0 1 17.7 21H7"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <footer class="cl-chat-footer" data-pane="chat">
+        <div class="cl-composer-shell">
+          <div class="cl-composer-box" style="min-height:84px;padding:12px 14px 10px 16px">
+            <textarea style="min-height:26px" placeholder="Reply to Claude..."></textarea>
+            <div class="cl-composer-bottom" style="margin-top:4px">
+              <svg class="ic" style="color:#d4d2ca" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              <div class="cl-send-arrow ready">
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+              </div>
+            </div>
+          </div>
+          <div class="cl-external-bar" style="padding-top:8px">
+            <div class="cl-ext-left">
+              <div class="cl-ext-item">
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span>video-struc</span><svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+              <div class="cl-ext-item">
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 19h20"/></svg>
+                <span>Local</span><svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+            </div>
+            <div class="cl-ext-item"><span>Opus 5.6</span><span class="cl-ext-muted" style="display:inline-flex;align-items:center;gap:4px">High <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></div>
+          </div>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ======================= 3. CHATGPT 2026 ======================= -->
+  <div class="app-frame gpt-app" id="frame-chatgpt">
+    <aside class="gpt-sidebar">
+      <div class="gpt-sb-top">
+        <svg width="22" height="22" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2"><circle cx="32" cy="21" r="11"/><circle cx="42" cy="27" r="11"/><circle cx="42" cy="38" r="11"/><circle cx="32" cy="43" r="11"/><circle cx="22" cy="38" r="11"/><circle cx="22" cy="27" r="11"/></svg>
+        <svg class="ic" style="color:#9e9e9e" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+      </div>
+      <div class="gpt-nav-item">
+        <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M16.5 4.5l3 3L10 17l-4 1 1-4 9.5-9.5z"/></svg>
+        新聊天
+      </div>
+      <div class="gpt-nav-item">
+        <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        搜索聊天
+      </div>
+      <div class="gpt-nav-item">
+        <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        图像
+      </div>
+      <div class="gpt-nav-item">
+        <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        深度研究
+      </div>
+      <div class="gpt-sec">今天</div>
+      <div class="gpt-chat-row active">校验日志时间差脚本</div>
+      <div class="gpt-chat-row">你都有哪些功能？</div>
+      <div class="gpt-chat-row">2008 站台时刻表核对</div>
+      <div class="gpt-sb-footer">
+        <div class="gpt-plan-icon">
+          <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l2.2 5.2L19.5 10l-4.1 3.5 1.3 5.5L12 16l-4.7 3 1.3-5.5L4.5 10l5.3-1.8z"/></svg>
+        </div>
+        <div style="display:flex;flex-direction:column;line-height:1.25">
+          <span style="font-size:12.5px;font-weight:500">升级套餐</span>
+          <span style="font-size:11px;color:#8c8c8c">解锁更多模型与深度研究</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="gpt-main">
+      <header class="gpt-topbar">
+        <div class="gpt-model-pick">ChatGPT <span style="color:#8c8c8c;font-weight:400;display:inline-flex;align-items:center;gap:4px">5.2 <svg class="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></div>
+        <div class="gpt-top-right">
+          <div class="gpt-share-pill">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+            共享
+          </div>
+          <div class="gem-avatar" style="background:#10a37f;width:28px;height:28px">陈</div>
+        </div>
+      </header>
+
+      <section class="gpt-welcome hidden" data-pane="welcome">
+        <h1 class="gpt-welcome-h1">你想做点什么？</h1>
+        <div class="gpt-pill">
+          <svg class="ic" style="color:#a8a8a8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <input type="text" placeholder="询问 ChatGPT" />
+          <svg class="ic" style="color:#b8b8b8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg>
+          <div class="gpt-send-btn">
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+          </div>
+        </div>
+        <div class="gpt-suggest-pill">你都有哪些功能？</div>
+        <div class="gpt-welcome-disclaimer">ChatGPT 是 AI，可能会犯错。请核查重要信息。</div>
+      </section>
+
+      <section class="gpt-chat-scroll" data-pane="chat">
+        <div class="gpt-col">
+          <div class="gpt-user-row">
+            <div class="gpt-user-bubble">帮我写一段 Python 脚本校验昨晚北站广播和进站日志的时间差</div>
+          </div>
+          <article class="gpt-prose">
+            <p>我可以直接帮你写一段零依赖的时间差校验脚本，把原始广播时间戳和列车进站时间自动对齐：</p>
+            <div class="gpt-code">
+              <div class="gpt-code-hdr"><span>python</span><span>复制代码</span></div>
+              <pre>from datetime import datetime
+
+t_broadcast = datetime.strptime("21:14:06", "%H:%M:%S")
+t_arrival   = datetime.strptime("21:18:11", "%H:%M:%S")
+delta = (t_arrival - t_broadcast).total_seconds()
+print(f"偏移量: +{int(delta // 60)} 分 {int(delta % 60)} 秒")</pre>
+            </div>
+            <h3>核验结果说明</h3>
+            <ul>
+              <li><strong>偏差值：</strong>列车实际进站比广播触发晚了 <strong>4 分 05 秒</strong>。</li>
+              <li><strong>下一步建议：</strong>对照邮件附件中的三张原图 EXIF 时间戳，确认是否为本地主机时钟漂移。</li>
+            </ul>
+            <div class="gem-actions">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 10v11M2 10h5v11H2zM7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.4l-1.3 6.5A2 2 0 0 1 17.7 21H7"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M17 14V3M22 14h-5V3h5zM17 14l-4 7a2 2 0 0 1-3-2l1-5H5a2 2 0 0 1-2-2.4l1.3-6.5A2 2 0 0 1 6.3 3H17"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <footer class="gpt-footer" data-pane="chat">
+        <div class="gpt-pill">
+          <svg class="ic" style="color:#a8a8a8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <input type="text" placeholder="询问 ChatGPT" />
+          <svg class="ic" style="color:#b8b8b8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg>
+          <div class="gpt-send-btn">
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+          </div>
+        </div>
+        <div class="gem-disclaimer">ChatGPT 是 AI，可能会犯错。请核查重要信息。</div>
+      </footer>
+    </main>
+  </div>
+
+</div>
+
+<script>
+  const state = { app: 'gemini', view: 'chat', narrow: false, light: false };
+  const params = new URLSearchParams(location.search);
+  if (params.get('app')) state.app = params.get('app');
+  if (params.get('view')) state.view = params.get('view');
+  if (params.get('narrow') === '1') state.narrow = true;
+  if (params.get('light') === '1') state.light = true;
+  if (params.get('clean') === '1') document.body.classList.add('clean-mode');
+
+  function apply() {
+    document.querySelectorAll('.app-frame').forEach(el => {
+      const id = el.id.replace('frame-', '');
+      el.classList.toggle('visible', id === state.app);
+      el.classList.toggle('narrow', state.narrow);
+      if (id === 'chatgpt') el.classList.toggle('light', state.light);
+      el.querySelectorAll('[data-pane]').forEach(p => {
+        p.classList.toggle('hidden', p.dataset.pane !== state.view);
+      });
+    });
+    document.querySelectorAll('[data-app]').forEach(b => b.classList.toggle('active', b.dataset.app === state.app));
+    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+    document.getElementById('btnNarrow').classList.toggle('active', state.narrow);
+    document.getElementById('btnLight').classList.toggle('active', state.light);
+  }
+  document.querySelectorAll('[data-app]').forEach(b => b.onclick = () => { state.app = b.dataset.app; apply(); });
+  document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { state.view = b.dataset.view; apply(); });
+  document.getElementById('btnNarrow').onclick = () => { state.narrow = !state.narrow; apply(); };
+  document.getElementById('btnLight').onclick = () => { state.light = !state.light; apply(); };
+  apply();
+</script>
+</body>
+</html>

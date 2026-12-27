@@ -1,0 +1,120 @@
+pack: screenlife
+meta:
+  title: "Video-Struc V2.5 · Mac OS X Aqua & Deterministic AI Showcase"
+  year: "2009"
+  clock_start: "21:18"
+  seed: 20090814
+
+video:
+  width: 1280
+  height: 720
+  fps: 24
+
+bgm:
+  track: "cold_case_piano"
+  gain: 0.24
+  fade_in_sec: 1.0
+  fade_out_sec: 1.5
+  duck_under_speech: true
+
+desktop:
+  os: macos_aqua
+  ai_skin: claude
+  ai_chrome: browser_tab
+  ai_name: "Claude"
+  ai_model: "Claude Sonnet 4.5"
+  user_name: "陈默"
+  ai_sidebar_expanded: true
+  icons:
+    - { name: "Macintosh HD", icon: "mac_hd" }
+    - { name: "北站照片", icon: "photos" }
+    - { name: "案卷资料.pdf", icon: "pdf" }
+    - { name: "录音备忘", icon: "voice_memo" }
+  dock_apps: ["finder", "safari", "claude", "mail", "notes", "music_player", "imessage", "terminal"]
+
+steps:
+  # 1. Welcome state: Official Claude warm parchment UI inside macOS Aqua Safari frame
+  - action: open_window
+    window: ai
+    rect: { x: 0.05, y: 0.06, w: 0.58, h: 0.80 }
+    greeting: "陈默，晚上好"
+    clock: "21:18"
+    duration: 2.2
+
+  # 2. Deterministic typing event: NO manual pinyin needed — built-in dictionary auto-pops macOS Pinyin IME!
+  - action: typing
+    target: ai
+    text: "帮我生成一张北站雨夜照片"
+    clock: "21:19"
+    camera: { target: "ai", focus: "input", zoom: 1.55 }
+
+  # 3. Deterministic Image Generation Tool Event
+  - action: ai_event
+    event: tool_call
+    think_sec: 1.8
+    thoughts:
+      - "提取 2009 年北站老式雨棚与钠灯色温特征"
+      - "合成低照度雨夜湿滑站台质感"
+    tool:
+      kind: image_generate
+      prompt: "2009年雨夜老火车站站台，暖黄钠灯与湿润地面积水倒影"
+      result_image: "assets/qingchuan/photo_1_platform.jpg"
+      model_label: "Nano Banana Pro"
+      aspect_label: "16:9"
+    reply_text: |
+      ### 站台雨夜重建完成
+      - **主光源**：老式高压钠灯，色温偏暖黄
+      - **细节还原**：湿滑站台积水倒影与远处列车轮廓
+    camera: { target: "ai", focus: "bottom", zoom: 1.48 }
+    duration: 2.8
+
+  # 4. Deterministic Speech Generation Tool Event
+  - action: ai_event
+    event: tool_call
+    think_sec: 1.5
+    tool:
+      kind: speech_generate
+      script_text: "各位旅客请注意，开往省城的末班车即将停止检票。"
+      voice_label: "Fola · 站台广播女声"
+      duration_label: "0:05"
+    reply_text: "广播语音已合成，可直接点击播放条核对声学特征。"
+    clock: "21:20"
+    camera: { target: "ai", focus: "bottom", zoom: 1.48 }
+    duration: 2.6
+
+  # 5. Pull back to full Mac OS X Aqua desktop and open Apple Mail + Notes + iTunes
+  - action: mail_open
+    title: "收件箱 — 邮件"
+    from: "林工 <lin@beizhan.cn>"
+    subject: "昨晚值班记录与末班车监控截图"
+    date: "2009-08-14 21:12"
+    body: "陈默：\n\n你托我查的末班车进站记录已经整理好了，时间确实比系统日志晚了整整四分钟。\n\n附件里有三张原图，千万别外传。"
+    attachment: "beizhan_0814.zip"
+    inbox:
+      - { sender: "林工", subject: "昨晚值班记录与末班车监控截图", time: "21:12", unread: true }
+      - { sender: "档案室", subject: "2008年秋季借阅清单回执", time: "昨天", unread: false }
+    rect: { x: 0.44, y: 0.08, w: 0.50, h: 0.56 }
+    camera: { target: "desktop", zoom: 1.0 }
+    duration: 2.2
+
+  - action: notes_open
+    title: "备忘录"
+    date_label: "2009年8月14日  21:21"
+    lines:
+      - "1. 核对北站 21:14 广播录音"
+      - "2. 对比林工邮件里的三张原图"
+      - "3. 检查邮件时间戳为何晚了 4 分钟"
+    highlight_line: 2
+    rect: { x: 0.52, y: 0.24, w: 0.36, h: 0.48 }
+    clock: "21:21"
+    duration: 2.0
+
+  - action: music_player_open
+    title: "iTunes"
+    track_title: "Cold Case Piano"
+    artist: "vstruc Pure Instrumental"
+    timecode: "00:18 / 02:40"
+    progress: 0.34
+    lyric_line: "♪ 纯音乐背景演奏中 · Cold Case Piano ♪"
+    rect: { x: 0.58, y: 0.52, w: 0.36, h: 0.32 }
+    duration: 2.2

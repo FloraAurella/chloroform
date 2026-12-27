@@ -197,4 +197,26 @@ In `tape.yaml`, embed 3D scenes directly with `type: scene3d` (optional `camera_
 
 
 ### 局部迭代与交付
-先 `render SCRIPT -o full.mp4 --qa --json`，读 qa.shots 与 issues 的 shot/layer/bounds，再用 `--clip ID` 或 `--range 0.5:1.25` 定位；预览时间从零开始，最终重新验全片。`--report-dir NEW_DIR --screenshots` 生成离线报告及可选敏感截图，交付时保留整个目录。通用 IR 示例见 examples/film_qa.yaml。持续迭代可始终传 `--stable-seed --frame-cache`，保持镜头 ID 不变；按 render.cache_hits、cache_misses、cache_bypassed 核实复用，不推断加速比例。独立 qa 不包含排版审查。
+先 `render SCRIPT --qa --json`（省略 `-o` 自动归档到 `out/<project>/(renders|drafts)/`，`inspect` 自动落盘到 `out/<project>/inspect/`），读 qa.shots 与 issues 的 shot/layer/bounds，再用 `--clip ID` 或 `--range 0.5:1.25` 定位；预览时间从零开始，最终重新验全片。`--report-dir NEW_DIR --screenshots` 或 `--save-qa` 生成离线报告及可选敏感截图，交付时保留整个目录。通用 IR 示例见 examples/film_qa.yaml。持续迭代可始终传 `--stable-seed --frame-cache`，保持镜头 ID 不变；按 render.cache_hits、cache_misses、cache_bypassed 核实复用，不推断加速比例。独立 qa 不包含排版审查。
+
+## V2.5 Upgrade Highlights (Modular Presets, Same-Permission Project Library, Deterministic Events, macOS Aqua & BGM)
+
+1. **Per-Project Output Isolation (`vstruc out`)**:
+   - Omit `-o` on `vstruc render`, `vstruc inspect`, and `vstruc audio` to automatically organize files under `out/<project>/{renders,drafts,inspect,qa,audio}/` (override folder name with `--project <name>`).
+   - Run `vstruc out list` or `vstruc out organize --apply` to inspect and keep `out/` clean.
+2. **Modular Presets & Same-Permission Project Asset Library (`vstruc preset` / `vstruc lib`)**:
+   - Export/import self-contained `.vspreset.tar.gz` preset packages with SHA-256 asset verification:
+     `vstruc preset export <id> -o my_pack.vspreset.tar.gz` / `vstruc preset import my_pack.vspreset.tar.gz --project ./projects/my_film`
+   - Create a project-local asset library via `vstruc lib init ./projects/my_film`. Assets dropped into `<project>/assets_lib/{icons,wallpapers,bgm,skins,templates,props}/` have the **exact same lookup & override permissions** as the built-in engine library!
+3. **Deterministic Screenlife Events, Pure-Rust Chinese Tokenizer & Auto-Dictionary IME (Zero Hallucination)**:
+   - Prefer `action: typing` (or `action: user_type` with default `ime: auto`) — the built-in 12,067-char / 89,649-word lexicon + pure-Rust DAG+Viterbi tokenizer and DP semantic burst grouper automatically drive realistic multi-character Sogou 2008 (XP) or native macOS Pinyin IME without manual `ime_pinyin`, moving the cursor into the measured composer box and clicking before the first keystroke with crisp keyboard/mouse foley.
+   - Prefer `action: ai_event` with strongly-typed `event: text_reply | tool_call | deep_think` (`tool.kind: image_generate | speech_generate | web_search | code_run | file_analyze`) so AI responses & tool cards render deterministically with full Markdown formatting (`###`, `**bold**`, lists, code blocks) and authentic Gemini/Claude/ChatGPT 2026 motion (`ai_renderer: web | auto | rust`).
+4. **Expanded OS, Official Web AI Skins, Software & Selective Opt-in Assets**:
+   - OS themes: `xp_bliss`, `xp_classic`, `dark_monitor`, **`macos_aqua`** (Snow Leopard menu bar, traffic lights, 3D glass Dock, Aurora/Aqua Wave wallpapers).
+   - Official Web AI skins: `gemini`, `gemini_light`, `chat_gpt`, `chat_gpt_dark`, `claude`, `claude_dark` (plus `ai_chrome: auto | browser_tab | standalone | frameless`).
+   - New software actions: `mail_open`, `music_player_open`, `notes_open`, `chat_app_open`.
+   - Selectively pick only needed `desktop.icons` (strings or `{ name, icon }`) and `desktop.dock_apps` per project.
+5. **Dual-Track Pure-Instrumental BGM Library (`vstruc audio bgm`)**:
+   - Use top-level `bgm: { track: "cold_case_piano", gain: 0.22 }` in any Screenlife or Analog script!
+   - Choose from 16 built-in multi-track instrumental presets (`vstruc audio bgm list --json`) OR drop external `.mp3`/`.wav`/`.flac` files into `assets_lib/bgm/` (`vstruc audio bgm add track.mp3 --project ...`) with automatic crossfade looping and speech ducking.
+

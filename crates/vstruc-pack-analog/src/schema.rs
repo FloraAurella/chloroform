@@ -2,7 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use vstruc_core::{
-    AudioBed, AudioEvent, ImageFit, NormRect, Rgba, TimecodeMode, TimelineAudioTrack,
+    AudioBed, AudioEvent, BgmTrackConfig, ImageFit, NormRect, Rgba, TimecodeMode,
+    TimelineAudioTrack,
 };
 use vstruc_sandbox::{SandboxBackend, Scene3dPreset};
 
@@ -49,6 +50,9 @@ pub struct AnalogTapeScript {
     /// Optional custom background audio beds; if omitted, uses channel template defaults.
     #[serde(default)]
     pub beds: Option<Vec<AudioBed>>,
+    /// Optional top-level instrumental BGM shorthand (`bgm: { track: "county_tv_evening", gain: 0.22 }`).
+    #[serde(default)]
+    pub bgm: Option<BgmTrackConfig>,
     /// Optional timeline-spanning programmatic BGM / music / soundscape tracks
     /// (auto-ducked under narration and muted on `dead_air`).
     #[serde(default)]

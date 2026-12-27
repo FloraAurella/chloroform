@@ -118,12 +118,17 @@ pub fn compile_analog_script_with_context(
         clips.push(clip);
     }
 
+    let mut audio_tracks = script.soundtracks.clone();
+    if let Some(bgm) = &script.bgm {
+        audio_tracks.push(bgm.into_timeline_track());
+    }
+
     Ok(Timeline {
         spec,
         clips,
         global_fx,
         audio_beds,
-        audio_tracks: script.soundtracks.clone(),
+        audio_tracks,
         audio_master: AudioMasterConfig::default(),
     })
 }
@@ -5092,6 +5097,7 @@ mod tests {
             tv_overlay: None,
             voice: VoiceConfig::default(),
             beds: None,
+            bgm: None,
             soundtracks: vec![],
             scenes: vec![
                 AnalogScene::TvBroadcast {
@@ -5173,6 +5179,7 @@ mod tests {
                 tv_overlay: None,
                 voice: VoiceConfig::default(),
                 beds: None,
+                bgm: None,
                 soundtracks: vec![],
                 scenes: vec![
                     AnalogScene::CamcorderPov {

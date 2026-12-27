@@ -284,10 +284,30 @@ vstruc audio inspect out/composed_horror.wav --json
 
 本仓库内置了面向 AI Coding Agent 的完整技能规范文档 **[docs/SKILL.md](docs/SKILL.md)** 与视听导演规范 **[docs/NARRATION_GUIDE.md](docs/NARRATION_GUIDE.md)**（明确约束 Agent **遵循画面驱动、严禁旁白概括情节、善用留白与画内拟音**）。你只需将 `vstruc` 加入 `PATH` 并把这两份文档挂载给 Antigravity / Codex / Claude Code，Agent 即可按以下闭环全自动出片：
 
-1. `vstruc channels --json` 选定频道，或 `vstruc template create` 新建自定义复古频道。
-2. 生成或导入外部素材（PNG/JPG/SVG/MP4）至 `assets/`。
-3. 编写 `tape.yaml`（含视觉分镜、外部视频画中画坐标、程序化配乐 `soundtracks:` 与场景音效 `audio:`）。
-4. `vstruc validate tape.yaml --json` 静态体检 → `vstruc render --draft` 极速出草稿 → `vstruc inspect` 抽帧看图自检 → 全高清极速渲染交付。
+1. `vstruc channels --json` / `vstruc preset list` 选定频道与预设，或用 `vstruc preset export/import` 跨项目迁移模块化预设包。
+2. `vstruc lib init ./projects/<name>` 创建同权项目素材库（图标/壁纸/纯音乐/模板与内置库同权覆盖），按需在剧本中选用 `desktop.icons` 与 `desktop.dock_apps`。
+3. 编写 `script.yaml` / `tape.yaml`（Screenlife 推荐使用 `macos_aqua` / `xp_bliss`、`claude` / `chat_gpt` / `gemini` 官方皮肤、自动查词表打字事件 `typing`、强类型 AI 工具事件 `ai_event` 与 `bgm:` 纯音乐曲库）。
+4. `vstruc validate script.yaml --json` 静态体检 → `vstruc render script.yaml --draft`（自动落盘 `out/<project>/drafts/`）→ `vstruc inspect`（自动落盘 `out/<project>/inspect/`）视觉自检 → `vstruc render script.yaml --qa --save-qa` 全高清交付至 `out/<project>/renders/`。
+
+### V2.5 常用新命令速查
+```bash
+# 分项目输出管理与整理
+vstruc render examples/v25_showcase.yaml --qa --json         # 省略 -o 自动落盘 out/v25_showcase/renders/
+vstruc inspect out/v25_showcase/renders/v25_showcase.mp4     # 省略 -o 自动落盘 out/v25_showcase/inspect/
+vstruc out list
+vstruc out organize --apply
+
+# 模块化预设导入导出 & 同权项目素材库
+vstruc preset export county_tv -o out/county_tv.vspreset.tar.gz
+vstruc preset import out/county_tv.vspreset.tar.gz --project projects/my_film
+vstruc lib init projects/my_film
+vstruc lib list --project projects/my_film --json
+
+# 双轨纯音乐背景曲库（16 首内置多轨纯音乐 + 外部 mp3/wav 热插拔）
+vstruc audio bgm list
+vstruc audio bgm preview cold_case_piano --duration 12 --project v25_showcase
+vstruc audio bgm add my_piano.mp3 --name campus_theme --project projects/my_film
+```
 
 ---
 

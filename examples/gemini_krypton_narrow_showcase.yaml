@@ -1,0 +1,123 @@
+pack: screenlife
+meta:
+  title: "窄屏 Gemini 氪·高 · 打字 / 深度思考 / 多工具调用演示"
+  year: "2008"
+  clock_start: "21:18"
+  seed: 20261227
+
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+
+bgm:
+  track: "cold_case_piano"
+  gain: 0.22
+  fade_in_sec: 0.8
+  fade_out_sec: 1.2
+  duck_under_speech: true
+
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  ai_skin: gemini
+  ai_renderer: web
+  ai_chrome: frameless
+  ai_name: "Gemini"
+  ai_model: "氪 高"
+  user_name: "林屿"
+  ai_sidebar_expanded: false
+  monitor_look: false
+
+steps:
+  # 1. 窄屏 Gemini「氪·高」欢迎页全景建立（XP 2008 桌面 + 搜狗悬浮状态栏）
+  - action: open_window
+    window: ai
+    rect: { x: 0.295, y: 0.04, w: 0.41, h: 0.86 }
+    greeting: "有什么可以帮你的？"
+    clock: "21:18"
+    duration: 1.6
+
+  # 2. 事件化打字：内置词库自动触发 2008 搜狗拼音 3.6/4.0 候选框 + 自然错字回删 + 帧同步键盘音
+  - action: typing
+    target: ai
+    text: "帮我查一下北站末班车的监控时间，并生成站台复原图"
+    typo_word: "监控"
+    clock: "21:18"
+    camera: { target: "ai", focus: "input", zoom: 1.52, pan_sec: 0.45 }
+
+  # 3. 深度思考流（4点粒子加载 -> 单行左右扫光切换 -> 联网检索）+ 羽化流式回答
+  - action: ai_event
+    event: tool_call
+    processing_status: "正在深入思考..."
+    think_sec: 3.4
+    thoughts:
+      - "正在分析北站 3 号机监控画面与站台时钟偏差"
+      - "正在搜索网络"
+      - "正在整理 2008 年江城铁路调度档案关键时间节点"
+    tool:
+      kind: web_search
+      query: "2008 北站 末班车 调度日志 3号机校时"
+      sources: ["江城铁路局调度档", "北站3号机校时表", "江城晚报 2008-08"]
+    summary: "已检索 3 份档案来源"
+    reply_text: |
+      ### 监控时间核验
+      - **原始画面时间**：21:14:06（列车前灯越过 1 号标线）
+      - **调度系统实录**：21:18:11（比监控快 **4 分 05 秒**）
+    clock: "21:19"
+    camera: { target: "ai", focus: "center", zoom: 1.14, pan_sec: 0.45 }
+    duration: 3.2
+
+  # 4. 代码沙盒工具调用（滚动多步骤思考窗 + Python 校时代码流式输出）
+  - action: ai_event
+    event: tool_call
+    processing_status: "正在深入思考..."
+    think_sec: 2.6
+    thoughts:
+      - "准备编写 Python 校时脚本计算秒级偏差"
+      - "核对 21:14:06 与 21:18:11 之间的跨分进位"
+    tool:
+      kind: code_run
+      language: "python"
+      code: |
+        from datetime import datetime
+        fmt = "%H:%M:%S"
+        cam = datetime.strptime("21:14:06", fmt)
+        log = datetime.strptime("21:18:11", fmt)
+        diff = int((log - cam).total_seconds())
+        print(f"偏移量: +{diff}s ({diff//60}分{diff%60:02d}秒)")
+      output_lines:
+        - "偏移量: +245s (4分05秒)"
+        - "校验状态: CONFIRMED (3号机时钟滞后)"
+    summary: "已完成 Python 校时计算"
+    reply_text: "校时脚本确认 3 号机时钟稳定滞后 **245 秒**，接下来根据档案光照参数重建站台雨夜画面。"
+    clock: "21:19"
+    camera: { target: "ai", focus: "bottom", zoom: 1.24, pan_sec: 0.40 }
+    duration: 3.2
+
+  # 5. 图像生成工具调用（Nano Banana 滚动工具步骤 + 羽化渐显复原图 + 拉回全景）
+  - action: ai_event
+    event: tool_call
+    processing_status: "正在深入思考..."
+    think_sec: 2.6
+    thoughts:
+      - "匹配 2008 年老式高压钠灯色温（2200K）与雨夜湿滑站台反光"
+      - "按校正时间 21:18:11 进站角度生成复原画面"
+    tool:
+      kind: image_generate
+      prompt: "2008年雨夜老火车站站台，暖黄高压钠灯与湿润地面积水倒影"
+      result_image: "assets/qingchuan/photo_1_platform.jpg"
+      model_label: "Nano Banana Pro"
+      aspect_label: "16:9"
+    summary: "已生成站台复原图"
+    reply_text: |
+      ### 站台雨夜复原完成
+      - **光照还原**：2200K 老式钠灯 + 湿滑站台镜面反射
+      - **时间戳锚点**：已按校正后的 **21:18:11** 进站角度重建
+    clock: "21:20"
+    camera: { target: "ai", focus: "bottom", zoom: 1.20, pan_sec: 0.40 }
+    duration: 3.4
+
+  - action: camera_move
+    camera: { target: "desktop", zoom: 1.0, pan_sec: 0.65 }
+    duration: 1.4

@@ -825,16 +825,22 @@ fn svec(items: &[&str]) -> Vec<String> {
 pub fn default_template_search_dirs(script_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(sd) = script_dir {
+        dirs.push(sd.join("assets_lib").join("templates"));
+        dirs.push(sd.join(".vstruc").join("assets").join("templates"));
         dirs.push(sd.join(".vstruc").join("templates"));
         if let Some(parent) = sd.parent() {
+            dirs.push(parent.join("assets_lib").join("templates"));
             dirs.push(parent.join(".vstruc").join("templates"));
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
+        dirs.push(cwd.join(".vstruc").join("assets").join("templates"));
         dirs.push(cwd.join(".vstruc").join("templates"));
     }
     if let Ok(home) = std::env::var("HOME") {
-        dirs.push(PathBuf::from(home).join(".vstruc").join("templates"));
+        let h = PathBuf::from(home).join(".vstruc");
+        dirs.push(h.join("assets").join("templates"));
+        dirs.push(h.join("templates"));
     }
     dirs
 }
