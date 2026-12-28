@@ -1109,3 +1109,681 @@ pub fn recompute_smooth_normals_and_tangents(vertices: &mut [Vertex3d], indices:
     }
     compute_tangents(vertices, indices);
 }
+
+// ============================================================================
+// Milestone 4: High-Precision Declarative Parametric Geometry Builders
+// ============================================================================
+
+/// Builds a parametric mesh directly from a YAML `ParametricShape3d` specification.
+pub fn build_parametric_mesh(shape: &vstruc_core::ParametricShape3d) -> CpuMesh {
+    match shape {
+        vstruc_core::ParametricShape3d::BeveledBox {
+            size,
+            bevel,
+            uv_per_meter,
+        } => make_beveled_box(
+            size[0].max(1e-4),
+            size[1].max(1e-4),
+            size[2].max(1e-4),
+            (*bevel).max(0.0),
+            (*uv_per_meter).max(0.05),
+        ),
+        vstruc_core::ParametricShape3d::Lathe {
+            profile,
+            segments,
+            profile_subdivisions,
+            close_caps,
+        } => make_lathe(profile, *segments, *profile_subdivisions, *close_caps),
+        vstruc_core::ParametricShape3d::Extrude {
+            polygon,
+            depth,
+            bevel,
+            bevel_segments,
+        } => make_extrude(polygon, *depth, *bevel, *bevel_segments),
+        vstruc_core::ParametricShape3d::Torus {
+            major_radius,
+            minor_radius,
+            major_segments,
+            minor_segments,
+        } => make_torus_ring(
+            (*major_radius).max(1e-4),
+            (*minor_radius).max(1e-4),
+            (*major_segments).max(12),
+            (*minor_segments).max(8),
+        ),
+        vstruc_core::ParametricShape3d::Tube {
+            points,
+            radius,
+            tubular_segments,
+            radial_segments,
+            closed,
+        } => make_tube(points, *radius, *tubular_segments, *radial_segments, *closed),
+        vstruc_core::ParametricShape3d::SubdivPlane {
+            width,
+            depth,
+            segs_x,
+            segs_z,
+            displacement_amp,
+            displacement_freq,
+            seed,
+        } => make_subdiv_plane(
+            *width,
+            *depth,
+            *segs_x,
+            *segs_z,
+            *displacement_amp,
+            *displacement_freq,
+            *seed,
+        ),
+    }
+}
+
+fn catmull_rom_2d(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f32) -> Vec2 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+}
+
+fn catmull_rom_3d(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+}
+
+/// Builds a smooth axisymmetric solid of revolution around the Y axis from 2D `[radius, y]` points,
+/// supporting optional Catmull-Rom profile upsampling, analytical normals, and clean polar caps.
+pub fn make_lathe(
+    raw_profile: &[[f32; 2]],
+    segments: u32,
+    profile_subdivisions: u32,
+    close_caps: bool,
+) -> CpuMesh {
+    let segs = segments.clamp(12, 160) as usize;
+    let mut pts: Vec<Vec2> = raw_profile
+        .iter()
+        .map(|p| Vec2::new(p[0].max(0.0), p[1]))
+        .collect();
+    if pts.len() < 2 {
+        return make_cylinder(0.2, 0.2, 0.4, 32);
+    }
+
+    // Optional Catmull-Rom subdivision for silky-smooth revolved silhouettes (glass stems, vases, domes)
+    let sub = profile_subdivisions.min(8) as usize;
+    if sub > 0 && pts.len() >= 3 {
+        let n = pts.len();
+        let mut smooth = Vec::with_capacity((n - 1) * (sub + 1) + 1);
+        for i in 0..(n - 1) {
+            let p0 = pts[i.saturating_sub(1)];
+            let p1 = pts[i];
+            let p2 = pts[i + 1];
+            let p3 = pts[(i + 2).min(n - 1)];
+            for s in 0..=sub {
+                if i > 0 && s == 0 {
+                    continue;
+                }
+                let t = s as f32 / (sub + 1) as f32;
+                let mut q = catmull_rom_2d(p0, p1, p2, p3, t);
+                q.x = q.x.max(0.0);
+                smooth.push(q);
+            }
+        }
+        smooth.push(*pts.last().unwrap());
+        pts = smooth;
+    }
+
+    // Ensure profile runs bottom-to-top or preserve user order while computing consistent outward normals
+    let mut arc_len = vec![0.0f32; pts.len()];
+    for i in 1..pts.len() {
+        arc_len[i] = arc_len[i - 1] + (pts[i] - pts[i - 1]).length();
+    }
+    let total_arc = arc_len.last().copied().unwrap_or(1.0).max(1e-4);
+
+    // Determine winding orientation based on overall Y progression (ascending profile -> outward +R)
+    let y_sign = if pts.last().unwrap().y >= pts[0].y {
+        1.0f32
+    } else {
+        -1.0f32
+    };
+
+    let rows = pts.len();
+    let cols = segs + 1;
+    let mut vertices = Vec::with_capacity(rows * cols + 2 * cols);
+    let mut indices = Vec::with_capacity((rows - 1) * segs * 6);
+
+    for r in 0..rows {
+        let prev = pts[r.saturating_sub(1)];
+        let next = pts[(r + 1).min(rows - 1)];
+        let dp = next - prev; // (dr, dy)
+        // Outward radial normal in (r, y) plane: perpendicular to (dr, dy)
+        let n_2d = Vec2::new(dp.y * y_sign, -dp.x * y_sign).normalize_or(Vec2::X);
+        let rad = pts[r].x;
+        let y = pts[r].y;
+        let v_uv = arc_len[r] / total_arc;
+
+        for c in 0..cols {
+            let u = c as f32 / segs as f32;
+            let theta = u * TAU;
+            let (st, ct) = theta.sin_cos();
+            let pos = Vec3::new(rad * ct, y, rad * st);
+            let nrm = Vec3::new(n_2d.x * ct, n_2d.y, n_2d.x * st).normalize_or(Vec3::Y);
+            let tan = Vec4::new(-st, 0.0, ct, 1.0);
+            vertices.push(Vertex3d::simple(pos, nrm, tan, Vec2::new(u * 2.0, v_uv * 2.0)));
+        }
+    }
+
+    for r in 0..(rows - 1) {
+        for c in 0..segs {
+            let i00 = (r * cols + c) as u32;
+            let i10 = i00 + 1;
+            let i01 = i00 + cols as u32;
+            let i11 = i01 + 1;
+            if y_sign > 0.0 {
+                indices.extend_from_slice(&[i00, i01, i10, i10, i01, i11]);
+            } else {
+                indices.extend_from_slice(&[i00, i10, i01, i10, i11, i01]);
+            }
+        }
+    }
+
+    // Optional clean flat bottom & top caps when profile endpoints have radius > 0
+    if close_caps {
+        let mut add_cap = |p: Vec2, normal_y: f32| {
+            if p.x < 1e-4 {
+                return;
+            }
+            let n = Vec3::new(0.0, normal_y, 0.0);
+            let t = Vec4::new(1.0, 0.0, 0.0, 1.0);
+            let center_idx = vertices.len() as u32;
+            vertices.push(Vertex3d::simple(Vec3::new(0.0, p.y, 0.0), n, t, Vec2::splat(0.5)));
+            let ring_start = vertices.len() as u32;
+            for c in 0..cols {
+                let u = c as f32 / segs as f32;
+                let theta = u * TAU;
+                let (st, ct) = theta.sin_cos();
+                vertices.push(Vertex3d::simple(
+                    Vec3::new(p.x * ct, p.y, p.x * st),
+                    n,
+                    t,
+                    Vec2::new(0.5 + 0.5 * ct, 0.5 + 0.5 * st),
+                ));
+            }
+            for c in 0..segs as u32 {
+                let a = ring_start + c;
+                let b = ring_start + c + 1;
+                if normal_y > 0.0 {
+                    indices.extend_from_slice(&[center_idx, b, a]);
+                } else {
+                    indices.extend_from_slice(&[center_idx, a, b]);
+                }
+            }
+        };
+        add_cap(pts[0], -y_sign);
+        add_cap(*pts.last().unwrap(), y_sign);
+    }
+
+    CpuMesh::from_parts("parametric_lathe", vertices, indices)
+}
+
+fn polygon_signed_area_2d(poly: &[Vec2]) -> f32 {
+    let mut area = 0.0f32;
+    let n = poly.len();
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        area += a.x * b.y - b.x * a.y;
+    }
+    area * 0.5
+}
+
+fn point_in_tri_2d(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
+    let cross = |u: Vec2, v: Vec2, w: Vec2| (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+    let c1 = cross(a, b, p);
+    let c2 = cross(b, c, p);
+    let c3 = cross(c, a, p);
+    c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6
+}
+
+/// Triangulates a simple CCW 2D polygon (convex or concave, e.g. Roman arches & frames) via ear clipping.
+fn ear_clip_ccw(poly: &[Vec2]) -> Vec<[usize; 3]> {
+    let n = poly.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let mut rem: Vec<usize> = (0..n).collect();
+    let mut tris = Vec::with_capacity(n - 2);
+    let mut guard = 0usize;
+
+    while rem.len() > 3 && guard < n * n + 8 {
+        guard += 1;
+        let m = rem.len();
+        let mut clipped = false;
+        for i in 0..m {
+            let prev = rem[(i + m - 1) % m];
+            let curr = rem[i];
+            let next = rem[(i + 1) % m];
+            let a = poly[prev];
+            let b = poly[curr];
+            let c = poly[next];
+            let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if cross <= 1e-7 {
+                continue; // Reflex vertex
+            }
+            let mut any_inside = false;
+            for &other in &rem {
+                if other == prev || other == curr || other == next {
+                    continue;
+                }
+                if point_in_tri_2d(poly[other], a, b, c) {
+                    any_inside = true;
+                    break;
+                }
+            }
+            if !any_inside {
+                tris.push([prev, curr, next]);
+                rem.remove(i);
+                clipped = true;
+                break;
+            }
+        }
+        if !clipped {
+            // Fallback fan for nearly-collinear degenerate inputs
+            tris.push([rem[0], rem[1], rem[2]]);
+            rem.remove(1);
+        }
+    }
+    if rem.len() == 3 {
+        tris.push([rem[0], rem[1], rem[2]]);
+    }
+    tris
+}
+
+/// Extrudes an arbitrary simple 2D polygon along `Z` (`[-depth/2 .. +depth/2]`) with optional smooth
+/// front/back chamfered bevels (ideal for architectural arches, recessed frames, moldings, and walls).
+pub fn make_extrude(
+    raw_poly: &[[f32; 2]],
+    depth: f32,
+    bevel: f32,
+    bevel_segments: u32,
+) -> CpuMesh {
+    let mut poly: Vec<Vec2> = raw_poly.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+    // Deduplicate closing vertex if user repeated first point at end
+    if poly.len() > 2 && (poly[0] - *poly.last().unwrap()).length() < 1e-5 {
+        poly.pop();
+    }
+    if poly.len() < 3 {
+        return make_beveled_box(1.0, 1.0, depth.max(0.05), bevel.max(0.0), 1.0);
+    }
+    // Enforce CCW orientation in XY plane
+    if polygon_signed_area_2d(&poly) < 0.0 {
+        poly.reverse();
+    }
+
+    let n = poly.len();
+    let half_d = depth.max(0.005) * 0.5;
+    let bev = bevel.clamp(0.0, half_d * 0.45);
+    let bsegs = if bev > 1e-5 {
+        bevel_segments.clamp(1, 6) as usize
+    } else {
+        0
+    };
+
+    // Compute per-vertex inward miter normals for bevel inset
+    let mut inset_dirs = vec![Vec2::ZERO; n];
+    for i in 0..n {
+        let p_prev = poly[(i + n - 1) % n];
+        let p_curr = poly[i];
+        let p_next = poly[(i + 1) % n];
+        let e0 = (p_curr - p_prev).normalize_or(Vec2::X);
+        let e1 = (p_next - p_curr).normalize_or(Vec2::X);
+        // For CCW polygon, inward normal of edge (dx, dy) is (-dy, dx)
+        let n0 = Vec2::new(-e0.y, e0.x);
+        let n1 = Vec2::new(-e1.y, e1.x);
+        let miter = (n0 + n1).normalize_or(n0);
+        let denom = miter.dot(n0).abs().max(0.38);
+        inset_dirs[i] = miter / denom;
+    }
+
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+
+    // Build profile rings along Z from back (-half_d) to front (+half_d):
+    // Each ring is `(z, inset_amount)`
+    let mut rings: Vec<(f32, f32)> = Vec::new();
+    if bsegs > 0 {
+        for s in 0..=bsegs {
+            let a = (s as f32 / bsegs as f32) * std::f32::consts::FRAC_PI_2;
+            let z = -half_d + bev * (1.0 - a.cos());
+            let inset = bev * (1.0 - a.sin());
+            rings.push((z, inset));
+        }
+        for s in 0..=bsegs {
+            let a = (s as f32 / bsegs as f32) * std::f32::consts::FRAC_PI_2;
+            let z = half_d - bev + bev * a.sin();
+            let inset = bev * (1.0 - a.cos());
+            rings.push((z, inset));
+        }
+    } else {
+        rings.push((-half_d, 0.0));
+        rings.push((half_d, 0.0));
+    }
+
+    // Triangulate front & back caps using inset polygon vertices
+    let cap_poly: Vec<Vec2> = (0..n).map(|i| poly[i] + inset_dirs[i] * bev).collect();
+    let cap_tris = ear_clip_ccw(&cap_poly);
+
+    // Front cap (+Z)
+    let front_base = vertices.len() as u32;
+    for &p in &cap_poly {
+        vertices.push(Vertex3d::simple(
+            Vec3::new(p.x, p.y, half_d),
+            Vec3::Z,
+            Vec4::new(1.0, 0.0, 0.0, 1.0),
+            Vec2::new(p.x, p.y),
+        ));
+    }
+    for [a, b, c] in &cap_tris {
+        indices.extend_from_slice(&[
+            front_base + *a as u32,
+            front_base + *b as u32,
+            front_base + *c as u32,
+        ]);
+    }
+
+    // Back cap (-Z)
+    let back_base = vertices.len() as u32;
+    for &p in &cap_poly {
+        vertices.push(Vertex3d::simple(
+            Vec3::new(p.x, p.y, -half_d),
+            Vec3::NEG_Z,
+            Vec4::new(-1.0, 0.0, 0.0, 1.0),
+            Vec2::new(-p.x, p.y),
+        ));
+    }
+    for [a, b, c] in &cap_tris {
+        indices.extend_from_slice(&[
+            back_base + *a as u32,
+            back_base + *c as u32,
+            back_base + *b as u32,
+        ]);
+    }
+
+    // Perimeter side walls + chamfer bevel strips (split per edge for crisp architectural wall corners!)
+    let mut u_acc = 0.0f32;
+    for i in 0..n {
+        let i_next = (i + 1) % n;
+        let edge_len = (poly[i_next] - poly[i]).length().max(1e-4);
+        let u0 = u_acc;
+        let u1 = u_acc + edge_len;
+        u_acc = u1;
+
+        for ri in 0..(rings.len() - 1) {
+            let (z0, in0) = rings[ri];
+            let (z1, in1) = rings[ri + 1];
+            let a2 = poly[i] + inset_dirs[i] * in0;
+            let b2 = poly[i_next] + inset_dirs[i_next] * in0;
+            let c2 = poly[i_next] + inset_dirs[i_next] * in1;
+            let d2 = poly[i] + inset_dirs[i] * in1;
+
+            let p0 = Vec3::new(a2.x, a2.y, z0);
+            let p1 = Vec3::new(b2.x, b2.y, z0);
+            let p2 = Vec3::new(c2.x, c2.y, z1);
+            let p3 = Vec3::new(d2.x, d2.y, z1);
+
+            let nrm = (p1 - p0).cross(p3 - p0).normalize_or(Vec3::Y);
+            let tan_v = (p1 - p0).normalize_or(Vec3::X);
+            let tan4 = Vec4::new(tan_v.x, tan_v.y, tan_v.z, 1.0);
+            let base = vertices.len() as u32;
+            vertices.push(Vertex3d::simple(p0, nrm, tan4, Vec2::new(u0, z0)));
+            vertices.push(Vertex3d::simple(p1, nrm, tan4, Vec2::new(u1, z0)));
+            vertices.push(Vertex3d::simple(p2, nrm, tan4, Vec2::new(u1, z1)));
+            vertices.push(Vertex3d::simple(p3, nrm, tan4, Vec2::new(u0, z1)));
+            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+
+    CpuMesh::from_parts("parametric_extrude", vertices, indices)
+}
+
+/// Builds a smooth 3D Catmull-Rom swept tube using Bishop parallel-transport frames (zero twist kinks).
+pub fn make_tube(
+    raw_points: &[[f32; 3]],
+    radius: f32,
+    tubular_segments: u32,
+    radial_segments: u32,
+    closed: bool,
+) -> CpuMesh {
+    let pts: Vec<Vec3> = raw_points.iter().map(|p| Vec3::from_array(*p)).collect();
+    if pts.len() < 2 {
+        return make_cylinder(radius.max(0.01), radius.max(0.01), 0.5, 24);
+    }
+    let t_segs = tubular_segments.clamp(8, 256) as usize;
+    let r_segs = radial_segments.clamp(8, 64) as usize;
+    let rad = radius.max(1e-4);
+
+    // Sample smooth curve centers
+    let n = pts.len();
+    let sample_curve = |u: f32| -> Vec3 {
+        if n == 2 {
+            return pts[0].lerp(pts[1], u);
+        }
+        let spans = if closed { n } else { n - 1 };
+        let scaled = u * spans as f32;
+        let idx = (scaled.floor() as usize).min(spans - 1);
+        let frac = scaled - idx as f32;
+        let get = |k: isize| -> Vec3 {
+            if closed {
+                pts[k.rem_euclid(n as isize) as usize]
+            } else {
+                pts[k.clamp(0, (n - 1) as isize) as usize]
+            }
+        };
+        catmull_rom_3d(
+            get(idx as isize - 1),
+            get(idx as isize),
+            get(idx as isize + 1),
+            get(idx as isize + 2),
+            frac,
+        )
+    };
+
+    let ring_count = t_segs + 1;
+    let mut centers = Vec::with_capacity(ring_count);
+    for i in 0..ring_count {
+        centers.push(sample_curve(i as f32 / t_segs as f32));
+    }
+
+    let mut tangents = Vec::with_capacity(ring_count);
+    for i in 0..ring_count {
+        let prev = if i == 0 {
+            if closed {
+                centers[t_segs - 1]
+            } else {
+                centers[0]
+            }
+        } else {
+            centers[i - 1]
+        };
+        let next = if i == t_segs {
+            if closed {
+                centers[1]
+            } else {
+                centers[t_segs]
+            }
+        } else {
+            centers[i + 1]
+        };
+        tangents.push((next - prev).normalize_or(Vec3::Y));
+    }
+
+    // Parallel-transport (Bishop) frame along curve
+    let mut normals = Vec::with_capacity(ring_count);
+    let mut binormals = Vec::with_capacity(ring_count);
+    let ref_up = if tangents[0].y.abs() < 0.92 {
+        Vec3::Y
+    } else {
+        Vec3::X
+    };
+    let mut n_cur = tangents[0].cross(ref_up).normalize_or(Vec3::X);
+    let mut b_cur = tangents[0].cross(n_cur).normalize_or(Vec3::Z);
+    normals.push(n_cur);
+    binormals.push(b_cur);
+
+    for i in 1..ring_count {
+        let t_prev = tangents[i - 1];
+        let t_curr = tangents[i];
+        let axis = t_prev.cross(t_curr);
+        let sin_a = axis.length();
+        if sin_a > 1e-5 {
+            let cos_a = t_prev.dot(t_curr).clamp(-1.0, 1.0);
+            let angle = sin_a.atan2(cos_a);
+            let q = glam::Quat::from_axis_angle(axis / sin_a, angle);
+            n_cur = (q * n_cur).normalize();
+        }
+        n_cur = (n_cur - t_curr * n_cur.dot(t_curr)).normalize_or(n_cur);
+        b_cur = t_curr.cross(n_cur).normalize();
+        normals.push(n_cur);
+        binormals.push(b_cur);
+    }
+
+    let cols = r_segs + 1;
+    let mut vertices = Vec::with_capacity(ring_count * cols);
+    let mut indices = Vec::with_capacity(t_segs * r_segs * 6);
+    let mut len_acc = 0.0f32;
+
+    for i in 0..ring_count {
+        if i > 0 {
+            len_acc += (centers[i] - centers[i - 1]).length();
+        }
+        let c_pos = centers[i];
+        let n_f = normals[i];
+        let b_f = binormals[i];
+        let t_f = tangents[i];
+        for j in 0..cols {
+            let v = j as f32 / r_segs as f32;
+            let phi = v * TAU;
+            let (sp, cp) = phi.sin_cos();
+            let radial = (n_f * cp + b_f * sp).normalize();
+            let pos = c_pos + radial * rad;
+            vertices.push(Vertex3d::simple(
+                pos,
+                radial,
+                Vec4::new(t_f.x, t_f.y, t_f.z, 1.0),
+                Vec2::new(len_acc / (rad * TAU).max(0.05), v),
+            ));
+        }
+    }
+
+    for i in 0..t_segs {
+        for j in 0..r_segs {
+            let a = (i * cols + j) as u32;
+            let b = a + 1;
+            let c = a + cols as u32;
+            let d = c + 1;
+            indices.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+
+    // End caps if open tube
+    if !closed {
+        let mut add_end = |center: Vec3, normal: Vec3, flip: bool| {
+            let ci = vertices.len() as u32;
+            let ref_t = if normal.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+            let u_ax = normal.cross(ref_t).normalize();
+            let v_ax = normal.cross(u_ax).normalize();
+            let tan4 = Vec4::new(u_ax.x, u_ax.y, u_ax.z, 1.0);
+            vertices.push(Vertex3d::simple(center, normal, tan4, Vec2::splat(0.5)));
+            let r0 = vertices.len() as u32;
+            for j in 0..cols {
+                let phi = (j as f32 / r_segs as f32) * TAU;
+                let (sp, cp) = phi.sin_cos();
+                let pos = center + (u_ax * cp + v_ax * sp) * rad;
+                vertices.push(Vertex3d::simple(
+                    pos,
+                    normal,
+                    tan4,
+                    Vec2::new(0.5 + 0.5 * cp, 0.5 + 0.5 * sp),
+                ));
+            }
+            for j in 0..r_segs as u32 {
+                if flip {
+                    indices.extend_from_slice(&[ci, r0 + j + 1, r0 + j]);
+                } else {
+                    indices.extend_from_slice(&[ci, r0 + j, r0 + j + 1]);
+                }
+            }
+        };
+        add_end(centers[0], -tangents[0], false);
+        add_end(centers[t_segs], tangents[t_segs], false);
+    }
+
+    CpuMesh::from_parts("parametric_tube", vertices, indices)
+}
+
+/// Builds a subdivided plane with optional smooth multi-octave organic displacement (cloth runner, stone, terrain).
+pub fn make_subdiv_plane(
+    width: f32,
+    depth: f32,
+    segs_x: u32,
+    segs_z: u32,
+    disp_amp: f32,
+    disp_freq: f32,
+    seed: u64,
+) -> CpuMesh {
+    let sx = segs_x.clamp(2, 160) as usize;
+    let sz = segs_z.clamp(2, 160) as usize;
+    let cols = sx + 1;
+    let rows = sz + 1;
+    let hw = width.max(0.01) * 0.5;
+    let hd = depth.max(0.01) * 0.5;
+    let phase = (seed % 10_000) as f32 * 0.137;
+
+    let eval_h = |u: f32, v: f32| -> f32 {
+        if disp_amp.abs() < 1e-6 {
+            return 0.0;
+        }
+        let f = disp_freq.max(0.05);
+        // Smooth trigonometric multi-octave wave + gentle edge taper so draped linen sits flush on tables
+        let edge = (u * PI).sin().powf(0.45) * (v * PI).sin().powf(0.45);
+        let w1 = (u * f * TAU + phase).sin() * (v * f * PI * 1.3 + phase * 0.7).cos();
+        let w2 = ((u * 2.1 + v * 0.9) * f * TAU + phase * 1.9).sin() * 0.45;
+        let w3 = ((u * 0.7 - v * 2.4) * f * TAU + phase * 0.4).cos() * 0.25;
+        disp_amp * edge * (w1 * 0.55 + w2 * 0.30 + w3 * 0.15)
+    };
+
+    let mut vertices = Vec::with_capacity(cols * rows);
+    for r in 0..rows {
+        let v = r as f32 / sz as f32;
+        let z = -hd + v * depth;
+        for c in 0..cols {
+            let u = c as f32 / sx as f32;
+            let x = -hw + u * width;
+            let y = eval_h(u, v);
+            vertices.push(Vertex3d::simple(
+                Vec3::new(x, y, z),
+                Vec3::Y,
+                Vec4::new(1.0, 0.0, 0.0, 1.0),
+                Vec2::new(u * width.max(0.5), v * depth.max(0.5)),
+            ));
+        }
+    }
+
+    let mut indices = Vec::with_capacity(sx * sz * 6);
+    for r in 0..sz {
+        for c in 0..sx {
+            let a = (r * cols + c) as u32;
+            let b = a + 1;
+            let d = a + cols as u32;
+            let e = d + 1;
+            indices.extend_from_slice(&[a, d, b, b, d, e]);
+        }
+    }
+
+    recompute_smooth_normals_and_tangents(&mut vertices, &indices);
+    CpuMesh::from_parts("parametric_subdiv_plane", vertices, indices)
+}

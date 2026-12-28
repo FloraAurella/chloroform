@@ -919,6 +919,37 @@ impl RenderBackend for PbrRasterBackend {
                         spot_params: [inner_rad.cos(), outer_rad.cos(), shadow_slot, 0.0],
                     };
                 }
+                Light3dSpec::AreaRect {
+                    pos,
+                    target,
+                    width,
+                    height,
+                    color,
+                    intensity,
+                    ..
+                } => {
+                    // Raster PBR approximates AreaRect softbox as a wide-angle soft directional spot
+                    let p = Vec3::from_array(*pos);
+                    let tgt = Vec3::from_array(*target);
+                    let dir = (tgt - p).normalize_or(Vec3::NEG_Y);
+                    let area = (width.max(0.1) * height.max(0.1)).min(16.0);
+                    let mut shadow_slot = -1.0f32;
+                    if !has_spot_shadow {
+                        has_spot_shadow = true;
+                        shadow_slot = 1.0;
+                        spot_light_idx = li as f32;
+                        let up = if dir.y.abs() > 0.96 { Vec3::Z } else { Vec3::Y };
+                        let l_view = Mat4::look_at_rh(p, tgt, up);
+                        let l_proj = Mat4::perspective_rh(2.1, 1.0, 0.25, 24.0);
+                        spot_light_vp = l_proj * l_view;
+                    }
+                    gpu_lights[li] = LightGpu {
+                        pos_type: [p.x, p.y, p.z, 2.0],
+                        dir_range: [dir.x, dir.y, dir.z, 24.0],
+                        color_int: [color[0], color[1], color[2], *intensity * area.sqrt()],
+                        spot_params: [48.0f32.to_radians().cos(), 78.0f32.to_radians().cos(), shadow_slot, 0.0],
+                    };
+                }
             }
         }
 

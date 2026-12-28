@@ -3,18 +3,20 @@
 use crate::context::GpuContext;
 use crate::gltf_loader::{load_gltf_asset, LoadedGltfAsset};
 use crate::ibl::{BakedIbl, IblBaker};
-use crate::material::{build_material_from_spec, CpuMaterial, CpuTexture};
+use crate::material::{apply_material_override, build_material_from_spec, CpuMaterial, CpuTexture};
 use crate::mesh::{
-    make_box, make_cylinder, make_plane, make_sphere, CpuMesh, MorphDeltaGpu, Vertex3d,
+    build_parametric_mesh, make_box, make_cylinder, make_plane, make_sphere, CpuMesh,
+    MorphDeltaGpu, Vertex3d,
 };
+use crate::pathtrace::PreparedPathtraceData;
 use crate::worlds::build_world_preset;
 use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use std::path::Path;
 use vstruc_core::{
-    BlendshapeTrack, GltfAnimSpec, Light3dSpec, Object3dSpec, Primitive3dKind, Scene3dLayerSpec,
-    Transform3dKeyframe,
+    BlendshapeTrack, GltfAnimSpec, Light3dSpec, Object3dSpec, Primitive3dKind,
+    Render3dBackendKind, Scene3dLayerSpec, ShadingModel3d, Transform3dKeyframe,
 };
 use wgpu::util::DeviceExt;
 
@@ -86,6 +88,12 @@ pub struct PreparedScene {
     pub lights: Vec<Light3dSpec>,
     pub scene_center: Vec3,
     pub scene_radius: f32,
+    /// CPU-side material palette retained for M4 PathTrace atlas packing.
+    pub cpu_materials: Vec<CpuMaterial>,
+    /// CPU-side static meshes retained when `backend == PathTrace` for SAH BVH building.
+    pub cpu_static_meshes: Vec<CpuMesh>,
+    /// Pre-built GPU SAH BVH + Packed PBR Atlas when `backend == PathTrace`.
+    pub pathtrace_data: Option<PreparedPathtraceData>,
 }
 
 pub fn upload_gpu_mesh(device: &wgpu::Device, mesh: &CpuMesh) -> GpuMesh {
@@ -251,9 +259,10 @@ pub fn upload_gpu_material(
     mat: &CpuMaterial,
 ) -> GpuMaterial {
     let shading_id = match mat.shading_model {
-        vstruc_core::ShadingModel3d::OceanWater => 1.0,
-        vstruc_core::ShadingModel3d::FoliageSubsurface => 2.0,
-        vstruc_core::ShadingModel3d::TerrainTriplanar => 3.0,
+        ShadingModel3d::OceanWater => 1.0,
+        ShadingModel3d::FoliageSubsurface => 2.0,
+        ShadingModel3d::TerrainTriplanar => 3.0,
+        ShadingModel3d::ClearcoatGlass => 7.0,
         _ => 0.0,
     };
     let u = MaterialUniformGpu {
@@ -265,7 +274,12 @@ pub fn upload_gpu_material(
             mat.uv_scale,
         ],
         pbr_params: [mat.roughness, mat.metallic, mat.alpha_cutoff, mat.ior],
-        shading_params: [shading_id, 0.0, 0.0, 0.0],
+        shading_params: [
+            shading_id,
+            mat.clearcoat,
+            mat.clearcoat_roughness,
+            mat.transmission,
+        ],
     };
     let uniform_buf = ctx
         .device
@@ -332,8 +346,11 @@ pub fn prepare_scene(
 ) -> Result<PreparedScene> {
     let ibl = ibl_baker.bake(ctx, &spec.environment, base_dir)?;
 
+    let need_pt_cpu = spec.backend == Render3dBackendKind::PathTrace;
     let mut materials = Vec::new();
+    let mut cpu_materials = Vec::new();
     let mut static_items = Vec::new();
+    let mut cpu_static_meshes = Vec::new();
     let mut gltf_objects = Vec::new();
     let mut lights = Vec::new();
 
@@ -348,6 +365,9 @@ pub fn prepare_scene(
             let mat_offset = materials.len();
             for m in &world.materials {
                 materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, m));
+                if need_pt_cpu {
+                    cpu_materials.push(m.clone());
+                }
             }
             for item in world.items {
                 static_items.push(PreparedStaticItem {
@@ -361,6 +381,9 @@ pub fn prepare_scene(
                     cast_shadow: item.cast_shadow,
                     rain_fall_speed: item.rain_fall_speed,
                 });
+                if need_pt_cpu {
+                    cpu_static_meshes.push(item.mesh);
+                }
             }
             if spec.lights.is_empty() {
                 lights.extend(world.default_lights);
@@ -382,7 +405,63 @@ pub fn prepare_scene(
         });
     }
 
-    // 2. User-declared objects (glTF assets & primitives)
+    // Spawn visible emissive studio softbox panels for `Light3dSpec::AreaRect { visible: true, .. }`
+    for (li, l) in lights.iter().enumerate() {
+        if let Light3dSpec::AreaRect {
+            pos,
+            target,
+            width,
+            height,
+            color,
+            intensity,
+            visible: true,
+        } = l
+        {
+            let p = Vec3::from_array(*pos);
+            let tgt = Vec3::from_array(*target);
+            let dir = (tgt - p).normalize_or(Vec3::NEG_Y);
+            let up_l = if dir.y.abs() > 0.96 { Vec3::Z } else { Vec3::Y };
+            let u_ax = dir.cross(up_l).normalize_or(Vec3::X);
+            let v_ax = u_ax.cross(dir).normalize_or(Vec3::Y);
+            // Map horizontal XZ plane (normal +Y) -> softbox emitting face (normal = dir)
+            let rot = Mat4::from_cols(
+                u_ax.extend(0.0),
+                dir.extend(0.0),
+                v_ax.extend(0.0),
+                p.extend(1.0),
+            );
+            let em_scale = (intensity * 0.35).clamp(1.2, 8.0);
+            let panel_mat = CpuMaterial {
+                name: format!("area_rect_panel_{li}"),
+                base_color: [color[0], color[1], color[2], 1.0],
+                emissive: [color[0] * em_scale, color[1] * em_scale, color[2] * em_scale],
+                roughness: 0.25,
+                ..CpuMaterial::default()
+            };
+            let mat_idx = materials.len();
+            materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &panel_mat));
+            if need_pt_cpu {
+                cpu_materials.push(panel_mat);
+            }
+            let quad = make_plane(width.max(0.05), height.max(0.05), 1.0, 1.0);
+            static_items.push(PreparedStaticItem {
+                mesh: upload_gpu_mesh(&ctx.device, &quad),
+                material_index: mat_idx,
+                base_pos: [0.0; 3],
+                base_rot_deg: [0.0; 3],
+                base_scale: [1.0; 3],
+                base_matrix: Some(rot),
+                keyframes: Vec::new(),
+                cast_shadow: false,
+                rain_fall_speed: 0.0,
+            });
+            if need_pt_cpu {
+                cpu_static_meshes.push(quad);
+            }
+        }
+    }
+
+    // 2. User-declared objects (glTF assets, primitives, and M4 high-precision parametric shapes)
     for (oi, obj) in spec.objects.iter().enumerate() {
         match obj {
             Object3dSpec::Primitive {
@@ -391,29 +470,130 @@ pub fn prepare_scene(
                 rot_deg,
                 scale,
                 keyframes,
+                instances,
                 material,
                 cast_shadow,
             } => {
                 let cpu_mat = build_material_from_spec(format!("prim_{oi}"), material, base_dir)?;
                 let mat_idx = materials.len();
                 materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &cpu_mat));
+                if need_pt_cpu {
+                    cpu_materials.push(cpu_mat);
+                }
                 let cpu_mesh = match kind {
                     Primitive3dKind::Plane => make_plane(1.0, 1.0, 1.0, 1.0),
                     Primitive3dKind::Box => make_box(1.0, 1.0, 1.0, 1.0),
-                    Primitive3dKind::Sphere => make_sphere(0.5, 32, 48),
-                    Primitive3dKind::Cylinder => make_cylinder(0.5, 0.5, 1.0, 32),
+                    Primitive3dKind::Sphere => make_sphere(0.5, 36, 54),
+                    Primitive3dKind::Cylinder => make_cylinder(0.5, 0.5, 1.0, 36),
                 };
-                static_items.push(PreparedStaticItem {
-                    mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
-                    material_index: mat_idx,
-                    base_pos: *pos,
-                    base_rot_deg: *rot_deg,
-                    base_scale: *scale,
-                    base_matrix: None,
-                    keyframes: keyframes.clone(),
-                    cast_shadow: *cast_shadow,
-                    rain_fall_speed: 0.0,
-                });
+                if instances.is_empty() {
+                    static_items.push(PreparedStaticItem {
+                        mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
+                        material_index: mat_idx,
+                        base_pos: *pos,
+                        base_rot_deg: *rot_deg,
+                        base_scale: *scale,
+                        base_matrix: None,
+                        keyframes: keyframes.clone(),
+                        cast_shadow: *cast_shadow,
+                        rain_fall_speed: 0.0,
+                    });
+                    if need_pt_cpu {
+                        cpu_static_meshes.push(cpu_mesh);
+                    }
+                } else {
+                    for inst in instances {
+                        static_items.push(PreparedStaticItem {
+                            mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
+                            material_index: mat_idx,
+                            base_pos: [
+                                pos[0] + inst.pos[0],
+                                pos[1] + inst.pos[1],
+                                pos[2] + inst.pos[2],
+                            ],
+                            base_rot_deg: [
+                                rot_deg[0] + inst.rot_deg[0],
+                                rot_deg[1] + inst.rot_deg[1],
+                                rot_deg[2] + inst.rot_deg[2],
+                            ],
+                            base_scale: [
+                                scale[0] * inst.scale[0],
+                                scale[1] * inst.scale[1],
+                                scale[2] * inst.scale[2],
+                            ],
+                            base_matrix: None,
+                            keyframes: Vec::new(),
+                            cast_shadow: *cast_shadow,
+                            rain_fall_speed: 0.0,
+                        });
+                        if need_pt_cpu {
+                            cpu_static_meshes.push(cpu_mesh.clone());
+                        }
+                    }
+                }
+            }
+            Object3dSpec::Parametric {
+                shape,
+                pos,
+                rot_deg,
+                scale,
+                keyframes,
+                instances,
+                material,
+                cast_shadow,
+            } => {
+                let cpu_mat = build_material_from_spec(format!("param_{oi}"), material, base_dir)?;
+                let mat_idx = materials.len();
+                materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &cpu_mat));
+                if need_pt_cpu {
+                    cpu_materials.push(cpu_mat);
+                }
+                let cpu_mesh = build_parametric_mesh(shape);
+                if instances.is_empty() {
+                    static_items.push(PreparedStaticItem {
+                        mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
+                        material_index: mat_idx,
+                        base_pos: *pos,
+                        base_rot_deg: *rot_deg,
+                        base_scale: *scale,
+                        base_matrix: None,
+                        keyframes: keyframes.clone(),
+                        cast_shadow: *cast_shadow,
+                        rain_fall_speed: 0.0,
+                    });
+                    if need_pt_cpu {
+                        cpu_static_meshes.push(cpu_mesh);
+                    }
+                } else {
+                    for inst in instances {
+                        static_items.push(PreparedStaticItem {
+                            mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
+                            material_index: mat_idx,
+                            base_pos: [
+                                pos[0] + inst.pos[0],
+                                pos[1] + inst.pos[1],
+                                pos[2] + inst.pos[2],
+                            ],
+                            base_rot_deg: [
+                                rot_deg[0] + inst.rot_deg[0],
+                                rot_deg[1] + inst.rot_deg[1],
+                                rot_deg[2] + inst.rot_deg[2],
+                            ],
+                            base_scale: [
+                                scale[0] * inst.scale[0],
+                                scale[1] * inst.scale[1],
+                                scale[2] * inst.scale[2],
+                            ],
+                            base_matrix: None,
+                            keyframes: Vec::new(),
+                            cast_shadow: *cast_shadow,
+                            rain_fall_speed: 0.0,
+                        });
+                        if need_pt_cpu {
+                            cpu_static_meshes.push(cpu_mesh.clone());
+                        }
+                    }
+                }
             }
             Object3dSpec::Gltf {
                 path,
@@ -435,10 +615,16 @@ pub fn prepare_scene(
                 let mat_offset = materials.len();
                 for m in &asset.materials {
                     if let Some(ov) = material_overrides.get(&m.name) {
-                        let replaced = build_material_from_spec(&m.name, ov, base_dir)?;
+                        let replaced = apply_material_override(m, ov, base_dir)?;
                         materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &replaced));
+                        if need_pt_cpu {
+                            cpu_materials.push(replaced);
+                        }
                     } else {
                         materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, m));
+                        if need_pt_cpu {
+                            cpu_materials.push(m.clone());
+                        }
                     }
                 }
                 let mut prims = Vec::with_capacity(asset.primitives.len());
@@ -468,12 +654,11 @@ pub fn prepare_scene(
 
     // Ensure at least one material exists
     if materials.is_empty() {
-        materials.push(upload_gpu_material(
-            ctx,
-            mat_bgl,
-            mat_sampler,
-            &CpuMaterial::default(),
-        ));
+        let def_m = CpuMaterial::default();
+        materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &def_m));
+        if need_pt_cpu {
+            cpu_materials.push(def_m);
+        }
     }
 
     // Approximate shadow-fitting focus bounds around camera target
@@ -500,7 +685,7 @@ pub fn prepare_scene(
         14.0
     };
 
-    Ok(PreparedScene {
+    let mut prepared = PreparedScene {
         spec: spec.clone(),
         ibl,
         materials,
@@ -509,7 +694,14 @@ pub fn prepare_scene(
         lights,
         scene_center: focus,
         scene_radius: radius,
-    })
+        cpu_materials,
+        cpu_static_meshes,
+        pathtrace_data: None,
+    };
+    if need_pt_cpu {
+        prepared.pathtrace_data = Some(PreparedPathtraceData::build(ctx, &prepared, 0.0, 0.0));
+    }
+    Ok(prepared)
 }
 
 /// Ensures `Vertex3d` stride matches WGSL expectations.

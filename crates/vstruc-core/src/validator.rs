@@ -411,7 +411,8 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                                     });
                                 }
                             }
-                            crate::scene3d::Object3dSpec::Primitive { material, .. } => {
+                            crate::scene3d::Object3dSpec::Primitive { material, .. }
+                            | crate::scene3d::Object3dSpec::Parametric { material, .. } => {
                                 for tex in [
                                     &material.albedo_map,
                                     &material.normal_map,

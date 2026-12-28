@@ -11,6 +11,7 @@ pub mod ibl;
 pub mod material;
 pub mod math;
 pub mod mesh;
+pub mod pathtrace;
 pub mod post;
 pub mod raster_pbr;
 pub mod scene;
@@ -22,6 +23,7 @@ pub use context::{GpuAdapterInfo, GpuContext};
 pub use scene::PreparedScene;
 
 use crate::ibl::IblBaker;
+use crate::pathtrace::PathTraceBackend;
 use crate::raster_pbr::PbrRasterBackend;
 use crate::scene::prepare_scene;
 use anyhow::Result;
@@ -39,7 +41,7 @@ pub struct Render3dEngine {
     ctx: Arc<GpuContext>,
     ibl_baker: IblBaker,
     raster_pbr: PbrRasterBackend,
-    pathtrace_stub: PathTraceStubBackend,
+    pathtrace: PathTraceBackend,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,11 +64,12 @@ impl Render3dEngine {
         let ctx = Arc::new(GpuContext::new_headless()?);
         let ibl_baker = IblBaker::new(&ctx);
         let raster_pbr = PbrRasterBackend::new(ctx.clone());
+        let pathtrace = PathTraceBackend::new(ctx.clone());
         Ok(Self {
             ctx,
             ibl_baker,
             raster_pbr,
-            pathtrace_stub: PathTraceStubBackend,
+            pathtrace,
         })
     }
 
@@ -98,11 +101,11 @@ impl Render3dEngine {
     ) -> Result<Vec<u8>> {
         match scene.spec.backend {
             Render3dBackendKind::RasterPbr => self.raster_pbr.render_frame(scene, req),
-            Render3dBackendKind::PathTrace => self.pathtrace_stub.render_frame(scene, req),
+            Render3dBackendKind::PathTrace => self.pathtrace.render_frame(scene, req),
         }
     }
 
-    /// Runs a quick real-world rendering benchmark (`rainy_alley_2008`) to measure GPU throughput.
+    /// Runs a quick real-world rendering benchmark (`rainy_alley_2008` or `studio_showcase`) to measure GPU throughput.
     pub fn benchmark(
         &mut self,
         width: u32,
@@ -110,42 +113,77 @@ impl Render3dEngine {
         frames: u32,
         quality: Quality3dPreset,
     ) -> Result<Benchmark3dReport> {
+        self.benchmark_with_backend(width, height, frames, quality, Render3dBackendKind::RasterPbr)
+    }
+
+    pub fn benchmark_with_backend(
+        &mut self,
+        width: u32,
+        height: u32,
+        frames: u32,
+        quality: Quality3dPreset,
+        backend: Render3dBackendKind,
+    ) -> Result<Benchmark3dReport> {
         let frames = frames.max(1);
-        let spec = Scene3dLayerSpec {
-            backend: Render3dBackendKind::RasterPbr,
-            quality,
-            world_preset: Some("rainy_alley_2008".into()),
-            environment: Environment3dSpec {
-                sky: SkyPreset3d::NightOvercast,
-                fog_density: 0.025,
-                rain_intensity: 0.75,
+        let preset_name = match backend {
+            Render3dBackendKind::RasterPbr => "rainy_alley_2008",
+            Render3dBackendKind::PathTrace => "studio_showcase",
+        };
+        let spec = if backend == Render3dBackendKind::PathTrace {
+            Scene3dLayerSpec {
+                backend,
+                quality,
+                world_preset: Some(preset_name.into()),
+                environment: Environment3dSpec {
+                    sky: SkyPreset3d::GoldenHour,
+                    fog_density: 0.0,
+                    ..Default::default()
+                },
+                camera: Camera3dSpec {
+                    focal_length_mm: 50.0,
+                    pos: [2.2, 1.75, 4.4],
+                    target: [0.0, 1.05, 0.0],
+                    ..Default::default()
+                },
                 ..Default::default()
-            },
-            camera: Camera3dSpec {
-                focal_length_mm: 35.0,
-                exposure_ev: -0.35,
-                handheld_shake: 0.25,
-                keyframes: vec![
-                    Camera3dKeyframe {
-                        at: 0.0,
-                        pos: [0.0, 1.65, 13.0],
-                        target: [0.0, 1.6, -4.0],
-                        roll_deg: 0.0,
-                        focal_length_mm: None,
-                        focus_distance: None,
-                    },
-                    Camera3dKeyframe {
-                        at: 1.0,
-                        pos: [0.3, 1.60, 5.0],
-                        target: [-0.2, 2.0, -14.0],
-                        roll_deg: 0.0,
-                        focal_length_mm: None,
-                        focus_distance: None,
-                    },
-                ],
+            }
+        } else {
+            Scene3dLayerSpec {
+                backend,
+                quality,
+                world_preset: Some(preset_name.into()),
+                environment: Environment3dSpec {
+                    sky: SkyPreset3d::NightOvercast,
+                    fog_density: 0.025,
+                    rain_intensity: 0.75,
+                    ..Default::default()
+                },
+                camera: Camera3dSpec {
+                    focal_length_mm: 35.0,
+                    exposure_ev: -0.35,
+                    handheld_shake: 0.25,
+                    keyframes: vec![
+                        Camera3dKeyframe {
+                            at: 0.0,
+                            pos: [0.0, 1.65, 13.0],
+                            target: [0.0, 1.6, -4.0],
+                            roll_deg: 0.0,
+                            focal_length_mm: None,
+                            focus_distance: None,
+                        },
+                        Camera3dKeyframe {
+                            at: 1.0,
+                            pos: [0.3, 1.60, 5.0],
+                            target: [-0.2, 2.0, -14.0],
+                            roll_deg: 0.0,
+                            focal_length_mm: None,
+                            focus_distance: None,
+                        },
+                    ],
+                    ..Default::default()
+                },
                 ..Default::default()
-            },
-            ..Default::default()
+            }
         };
 
         let t0 = Instant::now();
@@ -182,10 +220,15 @@ impl Render3dEngine {
         let avg_ms = render_total_ms as f64 / frames as f64;
         let fps = 1000.0 / avg_ms;
 
+        let backend_name = match backend {
+            Render3dBackendKind::RasterPbr => self.raster_pbr.name(),
+            Render3dBackendKind::PathTrace => self.pathtrace.name(),
+        };
+
         Ok(Benchmark3dReport {
             adapter: self.adapter_info().clone(),
-            backend: self.raster_pbr.name().into(),
-            preset: "rainy_alley_2008".into(),
+            backend: backend_name.into(),
+            preset: preset_name.into(),
             width,
             height,
             frames,
@@ -350,6 +393,7 @@ mod tests {
                     rot_deg: [0.0; 3],
                     scale: [0.8, 0.8, 0.8],
                     keyframes: Vec::new(),
+                    instances: Vec::new(),
                     material: Default::default(),
                     cast_shadow: true,
                 },
@@ -531,6 +575,326 @@ mod tests {
         assert!(
             mean_luma > 20.0 && mean_luma < 230.0,
             "harbor_island should be richly lit golden hour, got mean_luma={mean_luma:.2}"
+        );
+    }
+
+    #[test]
+    fn parametric_lathe_extrude_tube_and_subdiv_produce_valid_watertight_normals() {
+        let lathe = crate::mesh::make_lathe(
+            &[
+                [0.0, 0.0],
+                [0.055, 0.0],
+                [0.052, 0.012],
+                [0.008, 0.025],
+                [0.007, 0.11],
+                [0.048, 0.16],
+                [0.056, 0.24],
+                [0.046, 0.28],
+            ],
+            48,
+            3,
+            true,
+        );
+        assert!(lathe.vertices.len() > 800 && lathe.indices.len() > 2400);
+        for v in &lathe.vertices {
+            let n = glam::Vec3::from_array(v.normal);
+            assert!(n.is_finite() && (n.length() - 1.0).abs() < 1e-2);
+        }
+
+        // Concave Roman arch polygon extrusion with chamfered bevels
+        let arch = crate::mesh::make_extrude(
+            &[
+                [-1.0, 0.0],
+                [-0.45, 0.0],
+                [-0.45, 1.1],
+                [-0.32, 1.42],
+                [0.0, 1.56],
+                [0.32, 1.42],
+                [0.45, 1.1],
+                [0.45, 0.0],
+                [1.0, 0.0],
+                [1.0, 2.0],
+                [-1.0, 2.0],
+            ],
+            0.35,
+            0.03,
+            3,
+        );
+        assert!(arch.vertices.len() > 120 && arch.indices.len() > 200);
+        for v in &arch.vertices {
+            let n = glam::Vec3::from_array(v.normal);
+            assert!(n.is_finite() && (n.length() - 1.0).abs() < 1e-2);
+        }
+
+        let tube = crate::mesh::make_tube(
+            &[[0.0, 0.0, 0.0], [0.0, 0.8, 0.0], [0.4, 1.2, 0.1], [0.8, 1.0, 0.2]],
+            0.025,
+            32,
+            16,
+            false,
+        );
+        assert!(tube.vertices.len() > 400 && tube.indices.len() > 1000);
+
+        let cloth = crate::mesh::make_subdiv_plane(1.4, 0.8, 32, 24, 0.015, 2.0, 77);
+        assert!(cloth.vertices.len() > 700 && cloth.indices.len() > 2000);
+    }
+
+    #[test]
+    fn sah_bvh_intersects_triangles_accurately_and_matches_bruteforce() {
+        let mut tris = Vec::new();
+        let sphere = crate::mesh::make_sphere(0.45, 20, 28);
+        let box_m = crate::mesh::make_beveled_box(1.4, 0.3, 1.4, 0.04, 1.0);
+        crate::pathtrace::bvh::append_mesh_triangles(
+            &mut tris,
+            &sphere,
+            glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.65, 0.0)),
+            0,
+            0,
+        );
+        crate::pathtrace::bvh::append_mesh_triangles(
+            &mut tris,
+            &box_m,
+            glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, 0.0)),
+            1,
+            0,
+        );
+        let bvh = crate::pathtrace::bvh::build_sah_bvh(tris);
+
+        // Verify 64 deterministic rays match brute-force exact triangle intersection
+        let ro = glam::Vec3::new(0.2, 0.8, 3.0);
+        let mut hit_count = 0usize;
+        for gy in 0..8 {
+            for gx in 0..8 {
+                let fx = (gx as f32 / 7.0) * 2.0 - 1.0;
+                let fy = (gy as f32 / 7.0) * 1.6 - 0.6;
+                let rd = (glam::Vec3::new(fx, fy, 0.0) - ro).normalize();
+
+                let bvh_hit = crate::pathtrace::bvh::trace_bvh_cpu(&bvh, ro, rd);
+                let mut bf_t = f32::INFINITY;
+                for tri in &bvh.triangles {
+                    if let Some(t) = crate::pathtrace::bvh::hit_tri_mt(tri, ro, rd, bf_t) {
+                        bf_t = t;
+                    }
+                }
+                match bvh_hit {
+                    Some((t, _)) => {
+                        hit_count += 1;
+                        assert!(
+                            (t - bf_t).abs() < 1e-4,
+                            "SAH BVH hit t={t} diverged from brute-force bf_t={bf_t}"
+                        );
+                    }
+                    None => assert!(bf_t.is_infinite(), "SAH BVH missed ray that brute-force hit at {bf_t}"),
+                }
+            }
+        }
+        assert!(hit_count > 10, "expected multiple ray hits in test scene, got {hit_count}");
+    }
+
+    #[test]
+    fn pathtrace_backend_renders_cornell_and_glass_refraction_deterministically() {
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let mut spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::PathTrace,
+            quality: Quality3dPreset::Preview,
+            world_preset: None,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::StudioNeutral,
+                ibl_intensity: 0.45,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                focal_length_mm: 50.0,
+                aperture_fstop: Some(2.8),
+                pos: [0.0, 0.95, 2.45],
+                target: [0.0, 0.62, 0.0],
+                ..Default::default()
+            },
+            lights: vec![vstruc_core::Light3dSpec::AreaRect {
+                pos: [0.9, 1.9, 0.9],
+                target: [0.0, 0.5, 0.0],
+                width: 1.2,
+                height: 0.9,
+                color: [1.0, 0.93, 0.82],
+                intensity: 24.0,
+                visible: true,
+            }],
+            objects: vec![
+                Object3dSpec::Parametric {
+                    shape: vstruc_core::ParametricShape3d::BeveledBox {
+                        size: [2.4, 0.14, 1.8],
+                        bevel: 0.02,
+                        uv_per_meter: 1.0,
+                    },
+                    pos: [0.0, 0.35, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [1.0; 3],
+                    keyframes: Vec::new(),
+                    instances: Vec::new(),
+                    material: vstruc_core::Material3dSpec {
+                        procedural: Some(vstruc_core::ProceduralMaterialKind::PolishedMarble),
+                        ..Default::default()
+                    },
+                    cast_shadow: true,
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Sphere,
+                    pos: [-0.28, 0.67, 0.08],
+                    rot_deg: [0.0; 3],
+                    scale: [0.5, 0.5, 0.5],
+                    keyframes: Vec::new(),
+                    instances: Vec::new(),
+                    material: vstruc_core::Material3dSpec {
+                        shading_model: vstruc_core::ShadingModel3d::ClearcoatGlass,
+                        base_color: [0.96, 0.78, 0.52, 1.0],
+                        roughness: 0.03,
+                        ior: 1.52,
+                        transmission: 0.96,
+                        absorption_distance: 0.30,
+                        ..Default::default()
+                    },
+                    cast_shadow: true,
+                },
+                Object3dSpec::Parametric {
+                    shape: vstruc_core::ParametricShape3d::Lathe {
+                        profile: vec![
+                            [0.0, 0.0],
+                            [0.10, 0.0],
+                            [0.16, 0.18],
+                            [0.11, 0.38],
+                            [0.06, 0.48],
+                        ],
+                        segments: 48,
+                        profile_subdivisions: 2,
+                        close_caps: true,
+                    },
+                    pos: [0.36, 0.42, -0.10],
+                    rot_deg: [0.0; 3],
+                    scale: [1.0; 3],
+                    keyframes: Vec::new(),
+                    instances: Vec::new(),
+                    material: vstruc_core::Material3dSpec {
+                        base_color: [0.76, 0.36, 0.24, 1.0],
+                        roughness: 0.28,
+                        clearcoat: 0.9,
+                        clearcoat_roughness: 0.06,
+                        ..Default::default()
+                    },
+                    cast_shadow: true,
+                },
+            ],
+            pathtrace: vstruc_core::Pathtrace3dSpec {
+                spp: Some(12),
+                max_bounces: 6,
+                firefly_clamp: 12.0,
+                denoise: true,
+            },
+            ..Default::default()
+        };
+
+        let prep_dn = engine.prepare_scene(&spec, Path::new(".")).expect("prep pt denoised");
+        let f_a = engine
+            .render_frame(
+                &prep_dn,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: None,
+                },
+            )
+            .expect("pt render a");
+        let f_b = engine
+            .render_frame(
+                &prep_dn,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: None,
+                },
+            )
+            .expect("pt render b");
+        assert_eq!(f_a, f_b, "M4 path tracer must be 100% deterministic for identical seed/frame");
+
+        // Compare raw vs À-Trous denoised output
+        spec.pathtrace.denoise = false;
+        let prep_raw = engine.prepare_scene(&spec, Path::new(".")).expect("prep pt raw");
+        let f_raw = engine
+            .render_frame(
+                &prep_raw,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: None,
+                },
+            )
+            .expect("pt render raw");
+        assert_ne!(f_a, f_raw, "À-Trous denoiser should visibly smooth raw Monte Carlo variance");
+
+        let mean_luma: f64 = f_a
+            .chunks_exact(4)
+            .map(|px| 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64)
+            .sum::<f64>()
+            / (256.0 * 144.0);
+        assert!(
+            mean_luma > 15.0 && mean_luma < 240.0,
+            "path traced glass + marble scene should be well-exposed, got mean_luma={mean_luma:.2}"
+        );
+    }
+
+    #[test]
+    fn pathtrace_backend_renders_existing_studio_showcase_cleanly() {
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::PathTrace,
+            quality: Quality3dPreset::Preview,
+            world_preset: Some("studio_showcase".into()),
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::GoldenHour,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [2.2, 1.75, 4.4],
+                target: [0.0, 1.05, 0.0],
+                ..Default::default()
+            },
+            pathtrace: vstruc_core::Pathtrace3dSpec {
+                spp: Some(8),
+                max_bounces: 5,
+                firefly_clamp: 12.0,
+                denoise: true,
+            },
+            ..Default::default()
+        };
+        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep studio pt");
+        let img = engine
+            .render_frame(
+                &prep,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.5,
+                    time_sec: 1.5,
+                    quality_override: None,
+                },
+            )
+            .expect("render studio pt");
+        assert_eq!(img.len(), 256 * 144 * 4);
+        let mean_luma: f64 = img
+            .chunks_exact(4)
+            .map(|px| 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64)
+            .sum::<f64>()
+            / (256.0 * 144.0);
+        assert!(
+            mean_luma > 12.0 && mean_luma < 235.0,
+            "studio_showcase under pathtrace should be cleanly exposed, got mean_luma={mean_luma:.2}"
         );
     }
 }

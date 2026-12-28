@@ -318,7 +318,7 @@ fn bake_island_terrain_material(size: u32) -> CpuMaterial {
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 
@@ -391,7 +391,7 @@ fn bake_ocean_water_material(size: u32) -> CpuMaterial {
         },
         normal_tex: CpuTexture::flat_normal(),
         orm_tex: CpuTexture::default_orm(),
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 

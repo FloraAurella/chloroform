@@ -1,0 +1,1167 @@
+kind: cinema3d
+title: "冬夜雪城 · 钟楼冰泉广场 (Frostspire Belfry Square)"
+width: 1920
+height: 1080
+fps: 30
+seed: 20261229
+quality: standard
+letterbox: false
+
+audio_beds:
+  - kind: dark_ambient_pad
+    gain: 0.09
+
+shots:
+  # ============================================================================
+  # Shot 1: 24mm 广角蓝调雪城全景 — 完整收入 22 米哥特尖顶钟楼、半木构欧式雪屋、
+  #         冰封喷泉广场、暖黄锻铁灯阵与城门后方纵深雪街
+  # ============================================================================
+  - id: snow_city_belfry_vista
+    duration: 5.0
+    backend: raster_pbr
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.36
+      sun_elevation_deg: 9.0
+      sun_azimuth_deg: 220.0
+      fog_density: 0.015
+      fog_height_falloff: 0.13
+      fog_color: [0.055, 0.092, 0.165]
+      volumetric_intensity: 0.52
+      volumetric_anisotropy: 0.64
+    post:
+      tone_map: agx
+      gtao_intensity: 0.86
+      ssr_intensity: 0.96
+      bloom_intensity: 0.28
+      bloom_threshold: 1.08
+      vignette: 0.28
+      chromatic_aberration: 0.0007
+    lights: &snow_city_lights
+      # 冷色冬夜月光（高对比蓝银色积雪主轮廓光）
+      - type: directional
+        direction: [0.48, -0.62, -0.62]
+        color: [0.54, 0.72, 1.0]
+        intensity: 1.9
+        cast_shadow: true
+      # 广场 6 盏锻铁暖黄路灯（2700K 琥珀色）
+      - type: point
+        pos: [-5.4, 4.0, 4.4]
+        color: [1.0, 0.64, 0.26]
+        intensity: 38.0
+        range: 17.0
+      - type: point
+        pos: [-5.4, 4.0, -1.6]
+        color: [1.0, 0.64, 0.26]
+        intensity: 40.0
+        range: 17.0
+      - type: point
+        pos: [-5.4, 4.0, -7.6]
+        color: [1.0, 0.64, 0.26]
+        intensity: 44.0
+        range: 19.0
+      - type: point
+        pos: [5.4, 4.0, 4.4]
+        color: [1.0, 0.64, 0.26]
+        intensity: 38.0
+        range: 17.0
+      - type: point
+        pos: [5.4, 4.0, -1.6]
+        color: [1.0, 0.64, 0.26]
+        intensity: 40.0
+        range: 17.0
+      - type: point
+        pos: [5.4, 4.0, -7.6]
+        color: [1.0, 0.64, 0.26]
+        intensity: 44.0
+        range: 19.0
+      # 钟楼拱洞金色聚光（打亮穿门雪道与喷泉后侧）
+      - type: spot
+        pos: [0.0, 4.9, -11.8]
+        target: [0.0, 0.0, -6.5]
+        color: [1.0, 0.70, 0.32]
+        intensity: 110.0
+        range: 26.0
+        inner_cone_deg: 26.0
+        outer_cone_deg: 54.0
+        cast_shadow: true
+      # 顶层钟室古铜大钟暖光
+      - type: point
+        pos: [0.0, 14.3, -12.0]
+        color: [1.0, 0.74, 0.34]
+        intensity: 78.0
+        range: 18.0
+      # 城门后方内街暖色氛围灯（透过拱洞产生景深暖意）
+      - type: point
+        pos: [0.0, 3.6, -20.0]
+        color: [1.0, 0.66, 0.28]
+        intensity: 62.0
+        range: 18.0
+    objects: &snow_city_objects
+      # 1. 起伏雪原大地 (SubdivPlane)
+      - type: parametric
+        shape:
+          kind: subdiv_plane
+          width: 96.0
+          depth: 96.0
+          segs_x: 48
+          segs_z: 48
+          displacement_amp: 0.22
+          displacement_freq: 3.0
+          seed: 1229
+        pos: [0.0, -0.08, -14.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.80, 0.87, 0.96, 1.0]
+          roughness: 0.80
+          uv_scale: 0.2
+
+      # 2. 石砌广场基座 + 屋脚积雪堆 + 广场人行石墩与覆雪木长椅
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [15.4, 0.24, 26.0]
+          bevel: 0.06
+          uv_per_meter: 0.35
+        pos: [0.0, 0.02, -1.5]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.68, 0.75, 0.85, 1.0]
+      # 广场四角矮石墩（带积雪顶帽）
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.26, 0.0]
+            - [0.22, 0.14]
+            - [0.16, 0.78]
+            - [0.24, 0.90]
+            - [0.18, 1.02]
+            - [0.0, 1.06]
+          segments: 16
+          profile_subdivisions: 1
+        instances:
+          - pos: [-4.6, 0.12, 3.2]
+          - pos: [4.6, 0.12, 3.2]
+          - pos: [-4.6, 0.12, -5.6]
+          - pos: [4.6, 0.12, -5.6]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.46, 0.50, 0.58, 1.0]
+      # 冰池两侧深胡桃木公园长椅（坐面覆薄雪）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.62, 0.10, 2.0]
+          bevel: 0.02
+        instances:
+          - pos: [-5.5, 0.54, 1.3]
+          - pos: [5.5, 0.54, 1.3]
+          - pos: [-5.5, 0.54, -4.6]
+          - pos: [5.5, 0.54, -4.6]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.36, 0.28, 0.22, 1.0]
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.46, 0.06, 1.86]
+          bevel: 0.02
+        instances:
+          - pos: [-5.5, 0.62, 1.3]
+          - pos: [5.5, 0.62, 1.3]
+          - pos: [-5.5, 0.62, -4.6]
+          - pos: [5.5, 0.62, -4.6]
+        material:
+          procedural: studio_plaster
+          base_color: [0.88, 0.94, 1.0, 1.0]
+
+      # 3. 镜面冰封圆池（激发清晰 SSR 倒影与冰面质感）
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [4.45, 0.0]
+            - [4.45, 0.03]
+            - [0.0, 0.03]
+          segments: 64
+          profile_subdivisions: 0
+        pos: [0.0, 0.13, -1.2]
+        material:
+          base_color: [0.10, 0.20, 0.32, 1.0]
+          roughness: 0.032
+          clearcoat: 1.0
+          clearcoat_roughness: 0.02
+          ior: 1.31
+      # 冰池石砌圆沿与积雪顶圈
+      - type: parametric
+        shape:
+          kind: torus
+          major_radius: 4.52
+          minor_radius: 0.24
+          major_segments: 72
+          minor_segments: 20
+        pos: [0.0, 0.24, -1.2]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.46, 0.50, 0.58, 1.0]
+      - type: parametric
+        shape:
+          kind: torus
+          major_radius: 4.52
+          minor_radius: 0.13
+          major_segments: 72
+          minor_segments: 16
+        pos: [0.0, 0.42, -1.2]
+        material:
+          procedural: studio_plaster
+          base_color: [0.88, 0.94, 1.0, 1.0]
+
+      # 4. 中央三层雕石冰泉 + 12 根垂挂棱柱冰凌 + 顶冠冰晶球 (Lathe + instances)
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [1.42, 0.0]
+            - [1.42, 0.28]
+            - [1.18, 0.38]
+            - [0.54, 0.46]
+            - [0.40, 0.72]
+            - [0.32, 1.36]
+            - [1.06, 1.56]
+            - [1.16, 1.72]
+            - [0.86, 1.74]
+            - [0.28, 1.66]
+            - [0.24, 2.32]
+            - [0.64, 2.50]
+            - [0.70, 2.62]
+            - [0.20, 2.64]
+            - [0.11, 3.12]
+            - [0.0, 3.42]
+          segments: 56
+          profile_subdivisions: 2
+        pos: [0.0, 0.14, -1.2]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.56, 0.62, 0.70, 1.0]
+      # 12 根垂挂冰凌锥
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.038, 0.35]
+            - [0.072, 0.84]
+            - [0.092, 1.00]
+            - [0.0, 1.00]
+          segments: 14
+          profile_subdivisions: 1
+        instances:
+          - pos: [1.02, 0.76, -1.2]
+          - pos: [-1.02, 0.76, -1.2]
+          - pos: [0.0, 0.76, -0.18]
+          - pos: [0.0, 0.76, -2.22]
+          - pos: [0.72, 0.84, -0.48]
+            scale: [0.86, 0.88, 0.86]
+          - pos: [-0.72, 0.84, -0.48]
+            scale: [0.86, 0.88, 0.86]
+          - pos: [0.72, 0.84, -1.92]
+            scale: [0.86, 0.88, 0.86]
+          - pos: [-0.72, 0.84, -1.92]
+            scale: [0.86, 0.88, 0.86]
+          - pos: [0.60, 1.93, -1.2]
+            scale: [0.70, 0.74, 0.70]
+          - pos: [-0.60, 1.93, -1.2]
+            scale: [0.70, 0.74, 0.70]
+          - pos: [0.0, 1.93, -0.60]
+            scale: [0.70, 0.74, 0.70]
+          - pos: [0.0, 1.93, -1.80]
+            scale: [0.70, 0.74, 0.70]
+        material:
+          shading_model: clearcoat_glass
+          base_color: [0.75, 0.92, 1.0, 1.0]
+          roughness: 0.03
+          ior: 1.31
+          transmission: 0.96
+          absorption_distance: 0.45
+      # 冰泉顶冠冰晶球
+      - type: primitive
+        kind: sphere
+        pos: [0.0, 3.68, -1.2]
+        scale: [0.34, 0.34, 0.34]
+        material:
+          shading_model: clearcoat_glass
+          base_color: [0.70, 0.92, 1.0, 1.0]
+          roughness: 0.02
+          ior: 1.31
+          transmission: 0.97
+          absorption_distance: 0.50
+
+      # 5. 核心地标 — 22 米高哥特尖顶钟楼城门 (z = -12.0)
+      # 5a. 石砌拱门城座 (Extrude 凹多边形尖拱)
+      - type: parametric
+        shape:
+          kind: extrude
+          polygon:
+            - [-5.8, 0.0]
+            - [-1.95, 0.0]
+            - [-1.95, 3.1]
+            - [-1.72, 4.15]
+            - [-1.12, 4.95]
+            - [-0.45, 5.45]
+            - [0.0, 5.75]
+            - [0.45, 5.45]
+            - [1.12, 4.95]
+            - [1.72, 4.15]
+            - [1.95, 3.1]
+            - [1.95, 0.0]
+            - [5.8, 0.0]
+            - [5.8, 6.5]
+            - [-5.8, 6.5]
+          depth: 3.4
+          bevel: 0.09
+          bevel_segments: 3
+        pos: [0.0, 0.0, -12.0]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.44, 0.48, 0.56, 1.0]
+          uv_scale: 0.35
+      # 拱门悬垂锻铁暖灯球
+      - type: primitive
+        kind: sphere
+        pos: [0.0, 4.85, -11.5]
+        scale: [0.28, 0.28, 0.28]
+        material:
+          base_color: [1.0, 0.86, 0.58, 1.0]
+          emissive: [1.0, 0.72, 0.30]
+          emissive_strength: 4.8
+      # 城座两侧装饰角楼垛口 + 覆雪檐口
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [1.1, 7.6, 3.8]
+          bevel: 0.08
+        instances:
+          - pos: [-5.5, 3.8, -12.0]
+          - pos: [5.5, 3.8, -12.0]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.48, 0.52, 0.60, 1.0]
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [12.3, 0.32, 3.95]
+          bevel: 0.09
+        pos: [0.0, 6.62, -12.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.88, 0.94, 1.0, 1.0]
+      # 5b. 钟楼中段红砖主塔 + 四角石砌扶壁
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [4.8, 6.4, 4.4]
+          bevel: 0.12
+          uv_per_meter: 0.45
+        pos: [0.0, 9.75, -12.0]
+        material:
+          procedural: red_brick
+          base_color: [0.64, 0.54, 0.52, 1.0]
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.56, 6.6, 0.56]
+          bevel: 0.06
+        instances:
+          - pos: [-2.35, 9.75, -9.85]
+          - pos: [2.35, 9.75, -9.85]
+          - pos: [-2.35, 9.75, -14.15]
+          - pos: [2.35, 9.75, -14.15]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.56, 0.60, 0.68, 1.0]
+      # 5c. 发光金色钟盘 + 黄铜外环 + 四向整点刻度 + 锻铁指针
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [1.20, 0.0]
+            - [1.20, 0.10]
+            - [0.0, 0.10]
+          segments: 48
+          profile_subdivisions: 0
+        pos: [0.0, 10.55, -9.76]
+        rot_deg: [90.0, 0.0, 0.0]
+        material:
+          base_color: [1.0, 0.88, 0.62, 1.0]
+          emissive: [1.0, 0.76, 0.36]
+          emissive_strength: 2.3
+          roughness: 0.3
+      - type: parametric
+        shape:
+          kind: torus
+          major_radius: 1.26
+          minor_radius: 0.13
+          major_segments: 56
+          minor_segments: 16
+        pos: [0.0, 10.55, -9.72]
+        rot_deg: [90.0, 0.0, 0.0]
+        material:
+          base_color: [0.84, 0.64, 0.28, 1.0]
+          metallic: 0.92
+          roughness: 0.22
+      # 12/3/6/9 整点刻度块
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.08, 0.20, 0.06]
+          bevel: 0.01
+        instances:
+          - pos: [0.0, 11.56, -9.64]
+          - pos: [0.0, 9.54, -9.64]
+          - pos: [1.01, 10.55, -9.64]
+            rot_deg: [0.0, 0.0, 90.0]
+          - pos: [-1.01, 10.55, -9.64]
+            rot_deg: [0.0, 0.0, 90.0]
+        material:
+          base_color: [0.08, 0.07, 0.06, 1.0]
+          metallic: 0.85
+          roughness: 0.25
+      # 分针与时针
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.09, 0.88, 0.06]
+          bevel: 0.01
+        pos: [0.0, 10.90, -9.63]
+        material:
+          base_color: [0.05, 0.05, 0.07, 1.0]
+          metallic: 0.85
+          roughness: 0.25
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.70, 0.08, 0.06]
+          bevel: 0.01
+        pos: [0.28, 10.55, -9.63]
+        material:
+          base_color: [0.05, 0.05, 0.07, 1.0]
+          metallic: 0.85
+          roughness: 0.25
+      # 5d. 钟室檐廊雪檐 + 7 根旋转石柱 + 古铜大钟
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [5.5, 0.36, 5.1]
+          bevel: 0.10
+        pos: [0.0, 13.05, -12.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.90, 0.95, 1.0, 1.0]
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.24, 0.0]
+            - [0.18, 0.20]
+            - [0.16, 2.30]
+            - [0.24, 2.50]
+            - [0.0, 2.50]
+          segments: 24
+          profile_subdivisions: 1
+        instances:
+          - pos: [-1.85, 13.20, -10.15]
+          - pos: [0.0, 13.20, -10.15]
+          - pos: [1.85, 13.20, -10.15]
+          - pos: [-1.85, 13.20, -13.85]
+          - pos: [1.85, 13.20, -13.85]
+          - pos: [-1.85, 13.20, -12.0]
+          - pos: [1.85, 13.20, -12.0]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.58, 0.62, 0.70, 1.0]
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.76, 0.0]
+            - [0.56, 0.38]
+            - [0.46, 0.92]
+            - [0.34, 1.25]
+            - [0.0, 1.35]
+          segments: 36
+          profile_subdivisions: 2
+        pos: [0.0, 13.78, -12.0]
+        material:
+          base_color: [0.72, 0.54, 0.24, 1.0]
+          metallic: 0.90
+          roughness: 0.24
+      # 5e. 铜绿哥特阶梯尖塔顶 + 覆雪檐口 + 顶饰金球 (y=15.65..23.2)
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [3.08, 0.0]
+            - [2.76, 0.35]
+            - [1.72, 1.85]
+            - [0.82, 4.05]
+            - [0.20, 6.05]
+            - [0.05, 6.75]
+            - [0.22, 6.95]
+            - [0.02, 7.50]
+            - [0.0, 7.55]
+          segments: 12
+          profile_subdivisions: 1
+        pos: [0.0, 15.68, -12.0]
+        material:
+          base_color: [0.14, 0.32, 0.30, 1.0]
+          metallic: 0.45
+          roughness: 0.38
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [3.14, 0.0]
+            - [2.82, 0.38]
+            - [2.35, 1.02]
+          segments: 12
+          profile_subdivisions: 0
+          close_caps: false
+        pos: [0.0, 15.75, -12.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.90, 0.95, 1.0, 1.0]
+
+      # 6. 拱门后方远景雪城天际线与内城暖街（护卫尖塔 + 穿门可见的暖窗雪屋与松树！）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [3.8, 11.0, 3.8]
+          bevel: 0.08
+        instances:
+          - pos: [-11.5, 5.5, -22.5]
+          - pos: [11.5, 5.5, -22.5]
+          - pos: [-5.5, 4.4, -26.0]
+            scale: [1.3, 0.8, 1.1]
+          - pos: [5.8, 4.8, -25.5]
+            scale: [1.2, 0.88, 1.1]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.34, 0.40, 0.50, 1.0]
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [2.45, 0.0]
+            - [1.10, 2.8]
+            - [0.18, 5.4]
+            - [0.0, 5.8]
+          segments: 12
+          profile_subdivisions: 0
+        instances:
+          - pos: [-11.5, 10.9, -22.5]
+          - pos: [11.5, 10.9, -22.5]
+          - pos: [-5.5, 8.7, -26.0]
+            scale: [1.15, 0.82, 1.15]
+          - pos: [5.8, 9.5, -25.5]
+            scale: [1.10, 0.85, 1.10]
+        material:
+          procedural: studio_plaster
+          base_color: [0.76, 0.84, 0.96, 1.0]
+      # 透过中央拱门可见的内城红砖老屋（消除穿门灰空背景！）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [6.8, 5.8, 4.2]
+          bevel: 0.08
+        pos: [0.0, 2.9, -25.2]
+        material:
+          procedural: red_brick
+          base_color: [0.54, 0.44, 0.44, 1.0]
+      - type: parametric
+        shape:
+          kind: extrude
+          polygon:
+            - [-3.8, 0.0]
+            - [3.8, 0.0]
+            - [0.0, 3.2]
+          depth: 4.6
+          bevel: 0.06
+          bevel_segments: 2
+        pos: [0.0, 5.75, -25.2]
+        material:
+          procedural: studio_plaster
+          base_color: [0.84, 0.90, 0.98, 1.0]
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [1.1, 1.5, 0.12]
+          bevel: 0.01
+        instances:
+          - pos: [-1.2, 2.5, -23.08]
+          - pos: [1.2, 2.5, -23.08]
+          - pos: [0.0, 4.5, -23.08]
+        material:
+          base_color: [1.0, 0.78, 0.42, 1.0]
+          emissive: [1.0, 0.64, 0.24]
+          emissive_strength: 2.6
+
+      # 7. 广场两侧欧式半木构尖顶雪屋（全部 6 栋均配深胡桃木腰梁、竖柱、窗框与十字窗棂！）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [5.4, 7.2, 6.2]
+          bevel: 0.08
+          uv_per_meter: 0.4
+        instances:
+          - pos: [-10.5, 3.6, -7.2]
+          - pos: [-10.9, 3.25, -0.4]
+            scale: [1.0, 0.90, 1.05]
+          - pos: [-10.3, 3.55, 6.4]
+            scale: [0.96, 0.98, 0.96]
+        material:
+          procedural: studio_plaster
+          base_color: [0.68, 0.65, 0.60, 1.0]
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [5.4, 7.2, 6.2]
+          bevel: 0.08
+          uv_per_meter: 0.4
+        instances:
+          - pos: [10.5, 3.6, -7.2]
+          - pos: [10.9, 3.35, -0.4]
+            scale: [1.0, 0.93, 1.05]
+          - pos: [10.3, 3.55, 6.4]
+            scale: [0.96, 0.98, 0.96]
+        material:
+          procedural: red_brick
+          base_color: [0.58, 0.48, 0.46, 1.0]
+      # 半木构外立面水平木腰线 (全部 6 栋含前景左右两栋!)
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.16, 0.24, 6.2]
+          bevel: 0.02
+        instances:
+          - pos: [-7.78, 3.75, -7.2]
+          - pos: [-7.78, 6.95, -7.2]
+          - pos: [-8.18, 3.45, -0.4]
+          - pos: [-8.18, 6.35, -0.4]
+          - pos: [-7.68, 3.65, 6.4]
+          - pos: [-7.68, 6.85, 6.4]
+          - pos: [7.78, 3.75, -7.2]
+          - pos: [7.78, 6.95, -7.2]
+          - pos: [8.18, 3.55, -0.4]
+          - pos: [8.18, 6.55, -0.4]
+          - pos: [7.68, 3.65, 6.4]
+          - pos: [7.68, 6.85, 6.4]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.42, 0.34, 0.28, 1.0]
+      # 半木构外立面竖向转角木柱
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.18, 7.1, 0.22]
+          bevel: 0.02
+        instances:
+          - pos: [-7.78, 3.55, -10.2]
+          - pos: [-7.78, 3.55, -4.2]
+          - pos: [-8.18, 3.25, -3.5]
+          - pos: [-8.18, 3.25, 2.7]
+          - pos: [-7.68, 3.50, 3.5]
+          - pos: [-7.68, 3.50, 9.2]
+          - pos: [7.78, 3.55, -10.2]
+          - pos: [7.78, 3.55, -4.2]
+          - pos: [8.18, 3.35, -3.5]
+          - pos: [8.18, 3.35, 2.7]
+          - pos: [7.68, 3.50, 3.5]
+          - pos: [7.68, 3.50, 9.2]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.36, 0.28, 0.22, 1.0]
+      # 陡峭覆雪坡屋顶
+      - type: parametric
+        shape:
+          kind: extrude
+          polygon:
+            - [-3.35, 0.0]
+            - [3.35, 0.0]
+            - [0.0, 3.85]
+          depth: 6.7
+          bevel: 0.08
+          bevel_segments: 2
+        instances:
+          - pos: [-10.5, 7.15, -7.2]
+          - pos: [-10.9, 6.45, -0.4]
+          - pos: [-10.3, 7.05, 6.4]
+          - pos: [10.5, 7.15, -7.2]
+          - pos: [10.9, 6.65, -0.4]
+          - pos: [10.3, 7.05, 6.4]
+        material:
+          procedural: studio_plaster
+          base_color: [0.88, 0.94, 1.0, 1.0]
+          roughness: 0.78
+      # 砖石烟囱
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.76, 2.2, 0.76]
+          bevel: 0.05
+        instances:
+          - pos: [-9.2, 9.4, -8.2]
+          - pos: [-9.6, 8.8, -1.6]
+          - pos: [-9.1, 9.2, 5.2]
+          - pos: [9.2, 9.4, -6.2]
+          - pos: [9.6, 9.0, 0.6]
+          - pos: [9.1, 9.2, 7.4]
+        material:
+          procedural: weathered_concrete
+          base_color: [0.42, 0.46, 0.52, 1.0]
+      # 温暖发光窗内芯（含全部前景/中景/远景 6 栋建筑共 24 扇窗）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.10, 1.48, 1.04]
+          bevel: 0.01
+        instances:
+          - pos: [-7.78, 2.25, -8.6]
+          - pos: [-7.78, 2.25, -5.8]
+          - pos: [-7.78, 5.15, -8.6]
+          - pos: [-7.78, 5.15, -5.8]
+          - pos: [-8.18, 2.15, -1.8]
+          - pos: [-8.18, 2.15, 1.0]
+          - pos: [-8.18, 4.85, -1.8]
+          - pos: [-8.18, 4.85, 1.0]
+          - pos: [-7.68, 2.25, 5.0]
+          - pos: [-7.68, 2.25, 7.8]
+          - pos: [-7.68, 5.05, 5.0]
+          - pos: [-7.68, 5.05, 7.8]
+          - pos: [7.78, 2.25, -8.6]
+          - pos: [7.78, 2.25, -5.8]
+          - pos: [7.78, 5.15, -8.6]
+          - pos: [7.78, 5.15, -5.8]
+          - pos: [8.18, 2.15, -1.8]
+          - pos: [8.18, 2.15, 1.0]
+          - pos: [8.18, 4.95, -1.8]
+          - pos: [8.18, 4.95, 1.0]
+          - pos: [7.68, 2.25, 5.0]
+          - pos: [7.68, 2.25, 7.8]
+          - pos: [7.68, 5.05, 5.0]
+          - pos: [7.68, 5.05, 7.8]
+        material:
+          base_color: [1.0, 0.78, 0.42, 1.0]
+          emissive: [1.0, 0.64, 0.24]
+          emissive_strength: 2.2
+          roughness: 0.16
+      # 立体胡桃木窗台与窗楣（覆盖全部 24 扇窗）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.22, 0.14, 1.24]
+          bevel: 0.02
+        instances:
+          - pos: [-7.74, 1.46, -8.6]
+          - pos: [-7.74, 3.04, -8.6]
+          - pos: [-7.74, 1.46, -5.8]
+          - pos: [-7.74, 3.04, -5.8]
+          - pos: [-7.74, 4.36, -8.6]
+          - pos: [-7.74, 5.94, -8.6]
+          - pos: [-7.74, 4.36, -5.8]
+          - pos: [-7.74, 5.94, -5.8]
+          - pos: [-8.14, 1.36, -1.8]
+          - pos: [-8.14, 2.94, -1.8]
+          - pos: [-8.14, 4.06, -1.8]
+          - pos: [-8.14, 5.64, -1.8]
+          - pos: [-8.14, 1.36, 1.0]
+          - pos: [-8.14, 2.94, 1.0]
+          - pos: [-8.14, 4.06, 1.0]
+          - pos: [-8.14, 5.64, 1.0]
+          - pos: [-7.64, 1.46, 5.0]
+          - pos: [-7.64, 3.04, 5.0]
+          - pos: [-7.64, 4.26, 5.0]
+          - pos: [-7.64, 5.84, 5.0]
+          - pos: [-7.64, 1.46, 7.8]
+          - pos: [-7.64, 3.04, 7.8]
+          - pos: [-7.64, 4.26, 7.8]
+          - pos: [-7.64, 5.84, 7.8]
+          - pos: [7.74, 1.46, -8.6]
+          - pos: [7.74, 3.04, -8.6]
+          - pos: [7.74, 1.46, -5.8]
+          - pos: [7.74, 3.04, -5.8]
+          - pos: [7.74, 4.36, -8.6]
+          - pos: [7.74, 5.94, -8.6]
+          - pos: [7.74, 4.36, -5.8]
+          - pos: [7.74, 5.94, -5.8]
+          - pos: [8.14, 1.36, -1.8]
+          - pos: [8.14, 2.94, -1.8]
+          - pos: [8.14, 4.16, -1.8]
+          - pos: [8.14, 5.74, -1.8]
+          - pos: [8.14, 1.36, 1.0]
+          - pos: [8.14, 2.94, 1.0]
+          - pos: [8.14, 4.16, 1.0]
+          - pos: [8.14, 5.74, 1.0]
+          - pos: [7.64, 1.46, 5.0]
+          - pos: [7.64, 3.04, 5.0]
+          - pos: [7.64, 4.26, 5.0]
+          - pos: [7.64, 5.84, 5.0]
+          - pos: [7.64, 1.46, 7.8]
+          - pos: [7.64, 3.04, 7.8]
+          - pos: [7.64, 4.26, 7.8]
+          - pos: [7.64, 5.84, 7.8]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.36, 0.28, 0.22, 1.0]
+      # 窗心竖向木棂中梃（覆盖全部 24 扇窗）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.16, 1.52, 0.08]
+          bevel: 0.01
+        instances:
+          - pos: [-7.74, 2.25, -8.6]
+          - pos: [-7.74, 2.25, -5.8]
+          - pos: [-7.74, 5.15, -8.6]
+          - pos: [-7.74, 5.15, -5.8]
+          - pos: [-8.14, 2.15, -1.8]
+          - pos: [-8.14, 2.15, 1.0]
+          - pos: [-8.14, 4.85, -1.8]
+          - pos: [-8.14, 4.85, 1.0]
+          - pos: [-7.64, 2.25, 5.0]
+          - pos: [-7.64, 2.25, 7.8]
+          - pos: [-7.64, 5.05, 5.0]
+          - pos: [-7.64, 5.05, 7.8]
+          - pos: [7.74, 2.25, -8.6]
+          - pos: [7.74, 2.25, -5.8]
+          - pos: [7.74, 5.15, -8.6]
+          - pos: [7.74, 5.15, -5.8]
+          - pos: [8.14, 2.15, -1.8]
+          - pos: [8.14, 2.15, 1.0]
+          - pos: [8.14, 4.95, -1.8]
+          - pos: [8.14, 4.95, 1.0]
+          - pos: [7.64, 2.25, 5.0]
+          - pos: [7.64, 2.25, 7.8]
+          - pos: [7.64, 5.05, 5.0]
+          - pos: [7.64, 5.05, 7.8]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.30, 0.22, 0.18, 1.0]
+      # 窗心横向木棂（覆盖全部 24 扇窗）
+      - type: parametric
+        shape:
+          kind: beveled_box
+          size: [0.16, 0.07, 1.08]
+          bevel: 0.01
+        instances:
+          - pos: [-7.74, 2.38, -8.6]
+          - pos: [-7.74, 2.38, -5.8]
+          - pos: [-7.74, 5.28, -8.6]
+          - pos: [-7.74, 5.28, -5.8]
+          - pos: [-8.14, 2.28, -1.8]
+          - pos: [-8.14, 2.28, 1.0]
+          - pos: [-8.14, 4.98, -1.8]
+          - pos: [-8.14, 4.98, 1.0]
+          - pos: [-7.64, 2.38, 5.0]
+          - pos: [-7.64, 2.38, 7.8]
+          - pos: [-7.64, 5.18, 5.0]
+          - pos: [-7.64, 5.18, 7.8]
+          - pos: [7.74, 2.38, -8.6]
+          - pos: [7.74, 2.38, -5.8]
+          - pos: [7.74, 5.28, -8.6]
+          - pos: [7.74, 5.28, -5.8]
+          - pos: [8.14, 2.28, -1.8]
+          - pos: [8.14, 2.28, 1.0]
+          - pos: [8.14, 5.08, -1.8]
+          - pos: [8.14, 5.08, 1.0]
+          - pos: [7.64, 2.38, 5.0]
+          - pos: [7.64, 2.38, 7.8]
+          - pos: [7.64, 5.18, 5.0]
+          - pos: [7.64, 5.18, 7.8]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.30, 0.22, 0.18, 1.0]
+
+      # 8. 复古欧式铸铁灯笼路灯（铸铁雕花柱 + 六棱发光琥珀灯罩 + 尖顶铁艺灯帽）
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.24, 0.0]
+            - [0.20, 0.24]
+            - [0.12, 0.50]
+            - [0.085, 1.25]
+            - [0.065, 3.55]
+            - [0.16, 3.72]
+            - [0.08, 3.82]
+            - [0.0, 3.82]
+          segments: 20
+          profile_subdivisions: 1
+        instances:
+          - pos: [-5.6, 0.12, 4.4]
+          - pos: [-5.6, 0.12, -1.6]
+          - pos: [-5.6, 0.12, -7.6]
+          - pos: [5.6, 0.12, 4.4]
+          - pos: [5.6, 0.12, -1.6]
+          - pos: [5.6, 0.12, -7.6]
+        material:
+          procedural: rusted_iron
+          base_color: [0.10, 0.12, 0.15, 1.0]
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.14, 0.0]
+            - [0.22, 0.44]
+            - [0.0, 0.46]
+          segments: 6
+          profile_subdivisions: 0
+        instances:
+          - pos: [-5.6, 3.92, 4.4]
+          - pos: [-5.6, 3.92, -1.6]
+          - pos: [-5.6, 3.92, -7.6]
+          - pos: [5.6, 3.92, 4.4]
+          - pos: [5.6, 3.92, -1.6]
+          - pos: [5.6, 3.92, -7.6]
+        material:
+          base_color: [1.0, 0.86, 0.56, 1.0]
+          emissive: [1.0, 0.72, 0.30]
+          emissive_strength: 4.2
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.30, 0.0]
+            - [0.18, 0.16]
+            - [0.04, 0.36]
+            - [0.06, 0.42]
+            - [0.0, 0.52]
+          segments: 6
+          profile_subdivisions: 0
+        instances:
+          - pos: [-5.6, 4.36, 4.4]
+          - pos: [-5.6, 4.36, -1.6]
+          - pos: [-5.6, 4.36, -7.6]
+          - pos: [5.6, 4.36, 4.4]
+          - pos: [5.6, 4.36, -1.6]
+          - pos: [5.6, 4.36, -7.6]
+        material:
+          procedural: rusted_iron
+          base_color: [0.10, 0.12, 0.15, 1.0]
+
+      # 9. 深墨绿北欧云杉树群（深沉冬夜松针 + 树顶轻覆白雪，含拱门后景树影）
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.0]
+            - [0.22, 0.0]
+            - [0.17, 1.3]
+            - [0.0, 1.3]
+          segments: 12
+          profile_subdivisions: 0
+        instances:
+          - pos: [-6.8, 0.0, -10.8]
+          - pos: [6.8, 0.0, -10.8]
+          - pos: [-6.8, 0.0, 2.2]
+          - pos: [6.8, 0.0, 2.2]
+          - pos: [-8.5, 0.0, -15.2]
+            scale: [1.3, 1.3, 1.3]
+          - pos: [8.5, 0.0, -15.2]
+            scale: [1.3, 1.3, 1.3]
+          - pos: [-2.8, 0.0, -19.2]
+            scale: [0.95, 0.95, 0.95]
+          - pos: [3.2, 0.0, -19.8]
+            scale: [1.05, 1.05, 1.05]
+        material:
+          procedural: dark_walnut_wood
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 0.85]
+            - [1.55, 0.90]
+            - [0.62, 2.15]
+            - [1.28, 2.22]
+            - [0.48, 3.40]
+            - [0.96, 3.48]
+            - [0.34, 4.60]
+            - [0.62, 4.68]
+            - [0.18, 5.55]
+            - [0.0, 6.25]
+          segments: 14
+          profile_subdivisions: 0
+        instances:
+          - pos: [-6.8, 0.0, -10.8]
+          - pos: [6.8, 0.0, -10.8]
+          - pos: [-6.8, 0.0, 2.2]
+            scale: [0.82, 0.82, 0.82]
+          - pos: [6.8, 0.0, 2.2]
+            scale: [0.82, 0.82, 0.82]
+          - pos: [-8.5, 0.0, -15.2]
+            scale: [1.35, 1.40, 1.35]
+          - pos: [8.5, 0.0, -15.2]
+            scale: [1.35, 1.40, 1.35]
+          - pos: [-2.8, 0.0, -19.2]
+            scale: [0.95, 1.0, 0.95]
+          - pos: [3.2, 0.0, -19.8]
+            scale: [1.05, 1.1, 1.05]
+        material:
+          shading_model: foliage_subsurface
+          base_color: [0.032, 0.088, 0.062, 1.0]
+          roughness: 0.90
+      - type: parametric
+        shape:
+          kind: lathe
+          profile:
+            - [0.0, 6.32]
+            - [0.22, 5.65]
+            - [0.64, 4.78]
+            - [0.42, 4.72]
+          segments: 14
+          profile_subdivisions: 0
+          close_caps: false
+        instances:
+          - pos: [-6.8, 0.05, -10.8]
+          - pos: [6.8, 0.05, -10.8]
+          - pos: [-6.8, 0.05, 2.2]
+            scale: [0.82, 0.82, 0.82]
+          - pos: [6.8, 0.05, 2.2]
+            scale: [0.82, 0.82, 0.82]
+          - pos: [-8.5, 0.08, -15.2]
+            scale: [1.35, 1.40, 1.35]
+          - pos: [8.5, 0.08, -15.2]
+            scale: [1.35, 1.40, 1.35]
+          - pos: [-2.8, 0.05, -19.2]
+            scale: [0.95, 1.0, 0.95]
+          - pos: [3.2, 0.05, -19.8]
+            scale: [1.05, 1.1, 1.05]
+        material:
+          procedural: studio_plaster
+          base_color: [0.88, 0.94, 1.0, 1.0]
+          roughness: 0.76
+
+    camera:
+      focal_length_mm: 24.0
+      exposure_ev: -0.05
+      aperture_fstop: 4.0
+      auto_focus_target: true
+      handheld_shake: 0.03
+      keyframes:
+        - at: 0.0
+          pos: [2.4, 4.6, 17.8]
+          target: [0.0, 8.8, -12.0]
+        - at: 1.0
+          pos: [1.2, 3.8, 14.5]
+          target: [0.0, 9.2, -12.0]
+    subtitle: "雪城 · 寒夜钟楼冰泉广场（22 米哥特尖塔、半木构雪屋与冰面倒影）"
+
+  # ============================================================================
+  # Shot 2: 低机位冰面广场仰拍 — 复用完整雪城世界，21mm 超广角完整框住尖塔顶部
+  # ============================================================================
+  - id: snow_city_ice_plaza_low
+    duration: 4.5
+    backend: raster_pbr
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.36
+      sun_elevation_deg: 9.0
+      sun_azimuth_deg: 220.0
+      fog_density: 0.015
+      fog_height_falloff: 0.14
+      fog_color: [0.055, 0.092, 0.165]
+      volumetric_intensity: 0.56
+      volumetric_anisotropy: 0.66
+    post:
+      tone_map: agx
+      gtao_intensity: 0.86
+      ssr_intensity: 0.98
+      bloom_intensity: 0.30
+      bloom_threshold: 1.05
+      vignette: 0.30
+      chromatic_aberration: 0.0008
+    lights: *snow_city_lights
+    objects: *snow_city_objects
+    camera:
+      focal_length_mm: 21.0
+      exposure_ev: -0.05
+      aperture_fstop: 3.2
+      auto_focus_target: true
+      handheld_shake: 0.04
+      keyframes:
+        - at: 0.0
+          pos: [-3.6, 1.38, 8.8]
+          target: [0.0, 8.4, -12.0]
+        - at: 1.0
+          pos: [-2.4, 1.58, 7.2]
+          target: [0.0, 9.2, -12.0]
+    subtitle: "雪城 · 低机位冰池仰拍（冻结冰凌喷泉、锻铁灯笼与完整哥特尖塔）"
+
+  # ============================================================================
+  # Shot 3: 冰封喷泉与暖窗广场 — M4 WGSL 路径追踪中景特写
+  #         复用完整雪城建筑群，实现真实冰凌斯涅尔折射 + 暖窗焦外散景 + 双色全局光照
+  # ============================================================================
+  - id: snow_city_fountain_pathtrace
+    duration: 4.0
+    backend: pathtrace
+    pathtrace:
+      spp: 32
+      max_bounces: 6
+      firefly_clamp: 12.0
+      denoise: true
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.44
+      fog_density: 0.0
+    post:
+      tone_map: agx
+      bloom_intensity: 0.24
+      bloom_threshold: 1.08
+      vignette: 0.26
+      chromatic_aberration: 0.0005
+    lights:
+      - type: area_rect
+        pos: [-4.6, 4.4, 2.8]
+        target: [0.0, 1.7, -1.2]
+        width: 1.8
+        height: 1.8
+        color: [1.0, 0.68, 0.30]
+        intensity: 40.0
+        visible: false
+      - type: area_rect
+        pos: [5.0, 5.4, 3.6]
+        target: [0.0, 1.6, -1.2]
+        width: 2.6
+        height: 2.2
+        color: [0.50, 0.72, 1.0]
+        intensity: 16.0
+        visible: false
+      - type: directional
+        direction: [0.46, -0.64, -0.60]
+        color: [0.60, 0.78, 1.0]
+        intensity: 1.85
+    objects: *snow_city_objects
+    camera:
+      focal_length_mm: 36.0
+      exposure_ev: 0.05
+      aperture_fstop: 2.4
+      auto_focus_target: true
+      keyframes:
+        - at: 0.0
+          pos: [3.4, 2.15, 5.1]
+          target: [-0.3, 1.90, -1.2]
+        - at: 1.0
+          pos: [2.5, 2.25, 4.6]
+          target: [-0.25, 1.98, -1.2]
+    subtitle: "雪城 · 冰封喷泉路径追踪特写（棱柱冰凌折射与暖窗散景全局光照）"

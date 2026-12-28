@@ -21,6 +21,10 @@ pub fn compile_cinema3d_script(script: &Cinema3dScript) -> Result<Timeline> {
             lights: shot.lights.clone(),
             objects: shot.objects.clone(),
             post: shot.post.clone(),
+            pathtrace: shot
+                .pathtrace
+                .clone()
+                .unwrap_or_else(|| script.pathtrace.clone()),
             seed: script.seed.wrapping_add((idx as u64 + 1) * 7919),
         };
 
@@ -197,6 +201,7 @@ mod tests {
             seed: 20080512,
             backend: Default::default(),
             quality: Default::default(),
+            pathtrace: Default::default(),
             letterbox: true,
             global_fx: Vec::new(),
             audio_beds: Vec::new(),
@@ -213,6 +218,7 @@ mod tests {
                 lights: Vec::new(),
                 objects: Vec::new(),
                 post: Default::default(),
+                pathtrace: None,
                 subtitle: Some("雨夜的小巷。".into()),
                 title_overlay: None,
                 hud_camera_label: None,
@@ -235,5 +241,63 @@ mod tests {
         assert!(matches!(tl.clips[0].layers[0], Layer::Scene3d { .. }));
         // 1 Scene3d + 2 letterbox bars + 1 subtitle = 4 layers
         assert_eq!(tl.clips[0].layers.len(), 4);
+    }
+
+    #[test]
+    fn cinema3d_yaml_compiles_parametric_shapes_and_pathtrace_spec() {
+        let yaml = r#"
+kind: cinema3d
+title: "M4 Parametric Test"
+width: 1280
+height: 720
+backend: pathtrace
+pathtrace:
+  spp: 24
+  max_bounces: 8
+  denoise: true
+shots:
+  - id: s01
+    duration: 2.0
+    lights:
+      - type: area_rect
+        pos: [1.5, 2.2, 1.0]
+        target: [0.0, 0.8, 0.0]
+        width: 1.4
+        height: 1.0
+        intensity: 20.0
+    objects:
+      - type: parametric
+        shape:
+          kind: lathe
+          profile: [[0.0, 0.0], [0.06, 0.0], [0.01, 0.03], [0.05, 0.14]]
+          segments: 48
+        pos: [0.0, 0.8, 0.0]
+        material:
+          shading_model: clearcoat_glass
+          ior: 1.52
+          transmission: 0.95
+      - type: parametric
+        shape:
+          kind: extrude
+          polygon: [[-0.5, 0.0], [0.5, 0.0], [0.5, 1.0], [-0.5, 1.0]]
+          depth: 0.2
+          bevel: 0.02
+        instances:
+          - pos: [-1.0, 0.0, -1.0]
+          - pos: [1.0, 0.0, -1.0]
+"#;
+        let script: Cinema3dScript = serde_yaml::from_str(yaml).expect("parse M4 yaml");
+        let tl = compile_cinema3d_script(&script).expect("compile M4 yaml");
+        assert_eq!(tl.clips.len(), 1);
+        match &tl.clips[0].layers[0] {
+            Layer::Scene3d { scene, .. } => {
+                assert_eq!(scene.backend, vstruc_core::Render3dBackendKind::PathTrace);
+                assert_eq!(scene.pathtrace.spp, Some(24));
+                assert_eq!(scene.pathtrace.max_bounces, 8);
+                assert_eq!(scene.lights.len(), 1);
+                assert_eq!(scene.objects.len(), 2);
+            }
+            _ => panic!("expected Scene3d layer"),
+        }
     }
 }

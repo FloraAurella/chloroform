@@ -343,6 +343,7 @@ fn parse_gltf_document(
             normal_tex,
             orm_tex,
             emissive_tex,
+            ..CpuMaterial::default()
         });
     }
     let default_mat_idx = materials.len();

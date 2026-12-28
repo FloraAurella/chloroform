@@ -4,8 +4,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use vstruc_core::{
     AudioBed, AudioEvent, AudioMasterConfig, Camera3dSpec, EffectConfig, Environment3dSpec,
-    Light3dSpec, Object3dSpec, Post3dSpec, Quality3dPreset, Render3dBackendKind, TimecodeMode,
-    TimelineAudioTrack, Transition,
+    Light3dSpec, Object3dSpec, Pathtrace3dSpec, Post3dSpec, Quality3dPreset, Render3dBackendKind,
+    TimecodeMode, TimelineAudioTrack, Transition,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -26,6 +26,9 @@ pub struct Cinema3dScript {
     pub backend: Render3dBackendKind,
     #[serde(default)]
     pub quality: Quality3dPreset,
+    /// Optional script-wide M4 path tracing configuration.
+    #[serde(default)]
+    pub pathtrace: Pathtrace3dSpec,
     /// Optional cinematic letterbox bars (e.g. `true` adds 2.39:1 top/bottom black mattes).
     #[serde(default)]
     pub letterbox: bool,
@@ -69,6 +72,9 @@ pub struct Cinema3dShot {
     pub objects: Vec<Object3dSpec>,
     #[serde(default)]
     pub post: Post3dSpec,
+    /// Optional per-shot M4 path tracing configuration override.
+    #[serde(default)]
+    pub pathtrace: Option<Pathtrace3dSpec>,
     /// Optional lower-third cinema subtitle text overlaid cleanly over the 3D shot.
     #[serde(default)]
     pub subtitle: Option<String>,

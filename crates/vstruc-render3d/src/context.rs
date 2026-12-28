@@ -58,14 +58,20 @@ impl GpuContext {
         let raw_info = adapter.get_info();
         let limits = adapter.limits();
 
+        let mut req_limits = wgpu::Limits::default()
+            .using_resolution(limits.clone())
+            .using_alignment(limits.clone());
+        req_limits.max_storage_buffers_per_shader_stage =
+            limits.max_storage_buffers_per_shader_stage.min(16);
+        req_limits.max_storage_buffer_binding_size =
+            limits.max_storage_buffer_binding_size.min(256 * 1024 * 1024);
+
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("vstruc-render3d-headless"),
                     required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::downlevel_defaults()
-                        .using_resolution(limits.clone())
-                        .using_alignment(limits.clone()),
+                    required_limits: req_limits,
                     memory_hints: wgpu::MemoryHints::Performance,
                 },
                 None,

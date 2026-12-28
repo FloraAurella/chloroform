@@ -38,7 +38,7 @@ struct MaterialUniform {
     base_color: vec4<f32>,
     emissive_uv: vec4<f32>,     // rgb = emissive linear, w = uv_scale
     pbr_params: vec4<f32>,      // x = roughness, y = metallic, z = alpha_cutoff, w = ior
-    shading_params: vec4<f32>,  // x = shading_model (0=PBR, 1=OceanWater, 2=Foliage)
+    shading_params: vec4<f32>,  // x = shading_model (0=PBR, 1=Ocean, 2=Foliage, 3=Terrain, 7=ClearcoatGlass), y = clearcoat, z = clearcoat_roughness, w = transmission
 }
 
 struct MorphDelta {
@@ -446,6 +446,17 @@ fn fs_main(in: VsOut) -> FsOut {
         let radiance = light.color_int.rgb * light.color_int.w * atten * shadow;
         lo += (kd * albedo / PI + spec) * radiance * ndotl;
 
+        // M4 Clearcoat glossy top-coat specular lobe (glazed ceramics, varnished walnut, glass)
+        let cc = mat.shading_params.y;
+        if (cc > 0.001) {
+            let cc_r = clamp(mat.shading_params.z, 0.02, 0.6);
+            let d_cc = distribution_ggx(ndoth, cc_r);
+            let g_cc = geometry_smith(ndotv, ndotl, cc_r);
+            let f_cc = fresnel_schlick(vdoth, vec3<f32>(0.04));
+            let spec_cc = (d_cc * g_cc * f_cc) / max(4.0 * ndotv * ndotl, 0.001);
+            lo += spec_cc * cc * radiance * ndotl;
+        }
+
         // Foliage backlit subsurface translucency (warm sunlit leaves & coastal pines)
         if (shading_model == 2u) {
             let back_scatter = pow(clamp(dot(v, -l), 0.0, 1.0), 3.0) * 0.45 + 0.14;
@@ -470,6 +481,17 @@ fn fs_main(in: VsOut) -> FsOut {
         let fresnel_w = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
         let water_body = albedo * (irradiance * 0.95 + vec3<f32>(0.03, 0.09, 0.13));
         ambient = mix(water_body, prefiltered * frame.fog_params.y * 0.82, clamp(fresnel_w, 0.02, 0.88));
+    } else if (shading_model == 7u) {
+        // M4 ClearcoatGlass preview approximation in raster_pbr (real refraction runs in M4 PathTrace!)
+        let f_glass = fresnel_schlick(ndotv, f0);
+        let refr_dir = refract(-v, n, 1.0 / max(mat.pbr_params.w, 1.02));
+        let refr_env = textureSampleLevel(prefilter_cube, ibl_sampler, refr_dir, roughness * 2.0).rgb * albedo;
+        ambient = mix(refr_env, prefiltered, clamp(f_glass.r * 1.4, 0.08, 0.96)) * frame.fog_params.y;
+    } else if (mat.shading_params.y > 0.001) {
+        let cc_r = clamp(mat.shading_params.z, 0.02, 0.6);
+        let cc_env = textureSampleLevel(prefilter_cube, ibl_sampler, r, cc_r * max_mip).rgb;
+        let f_cc = fresnel_schlick(ndotv, vec3<f32>(0.04));
+        ambient += cc_env * f_cc * mat.shading_params.y * frame.fog_params.y;
     }
     let em_s = textureSample(emissive_tex, mat_sampler, uv).rgb;
     let emissive = em_s * mat.emissive_uv.rgb;

@@ -3,8 +3,23 @@
 use anyhow::Result;
 use clap::{Subcommand, ValueEnum};
 use serde::Serialize;
-use vstruc_core::Quality3dPreset;
+use vstruc_core::{Quality3dPreset, Render3dBackendKind};
 use vstruc_render3d::{probe_gpu_adapter, Render3dEngine};
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum CliBackend3d {
+    RasterPbr,
+    Pathtrace,
+}
+
+impl From<CliBackend3d> for Render3dBackendKind {
+    fn from(b: CliBackend3d) -> Self {
+        match b {
+            CliBackend3d::RasterPbr => Render3dBackendKind::RasterPbr,
+            CliBackend3d::Pathtrace => Render3dBackendKind::PathTrace,
+        }
+    }
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 pub enum CliQuality3d {
@@ -30,7 +45,7 @@ pub enum Render3dAction {
         #[arg(long)]
         json: bool,
     },
-    /// Run a native GPU 3D rendering benchmark (`rainy_alley_2008`) and report frame time & FPS.
+    /// Run a native GPU 3D rendering benchmark (`raster_pbr` or `pathtrace`) and report frame time & FPS.
     Bench {
         #[arg(long, default_value_t = 1280)]
         width: u32,
@@ -40,6 +55,8 @@ pub enum Render3dAction {
         frames: u32,
         #[arg(long, value_enum, default_value_t = CliQuality3d::Standard)]
         quality: CliQuality3d,
+        #[arg(long, value_enum, default_value_t = CliBackend3d::RasterPbr)]
+        backend: CliBackend3d,
         #[arg(long)]
         json: bool,
     },
@@ -59,7 +76,7 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
             let adapter = probe_gpu_adapter()?;
             let report = Render3dInfoReport {
                 adapter,
-                backends: vec!["raster_pbr", "pathtrace (M4 planned)"],
+                backends: vec!["raster_pbr", "pathtrace"],
                 world_presets: vec!["harbor_island", "rainy_alley_2008", "studio_showcase"],
                 procedural_materials: vec![
                     "wet_asphalt",
@@ -69,6 +86,10 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
                     "rusted_iron",
                     "wet_wood",
                     "studio_plaster",
+                    "polished_marble",
+                    "dark_walnut_wood",
+                    "terrazzo_stone",
+                    "woven_linen",
                 ],
             };
             if json {
@@ -93,14 +114,21 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
             height,
             frames,
             quality,
+            backend,
             json,
         } => {
             let mut engine = Render3dEngine::new()?;
-            let report = engine.benchmark(width, height, frames, quality.into())?;
+            let report = engine.benchmark_with_backend(
+                width,
+                height,
+                frames,
+                quality.into(),
+                backend.into(),
+            )?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                println!("Native 3D Benchmark (`{}`)", report.preset);
+                println!("Native 3D Benchmark (`{}` · backend={})", report.preset, report.backend);
                 println!("  GPU Adapter : {} ({})", report.adapter.name, report.adapter.backend);
                 println!("  Resolution  : {}x{} ({} frames)", report.width, report.height, report.frames);
                 println!("  Prepare/IBL : {} ms", report.prepare_ms);

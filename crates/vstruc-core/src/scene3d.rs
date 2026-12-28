@@ -14,7 +14,8 @@ pub enum Render3dBackendKind {
     /// Real-time / cinema-grade `wgpu` PBR rasterization pipeline (Metal / Vulkan / DX12).
     #[default]
     RasterPbr,
-    /// Reserved for M4 WGSL GPU Compute Path Tracing backend.
+    /// WGSL GPU Compute BVH Path Tracing backend (M4).
+    #[serde(alias = "pathtrace")]
     PathTrace,
 }
 
@@ -94,6 +95,14 @@ pub enum ProceduralMaterialKind {
     RustedIron,
     WetWood,
     StudioPlaster,
+    /// M4: Honed/polished Carrara marble with domain-warped mineral veining.
+    PolishedMarble,
+    /// M4: Satin-finished dark walnut hardwood grain.
+    DarkWalnutWood,
+    /// M4: Architectural honed terrazzo limestone with basalt/terracotta aggregate flecks.
+    TerrazzoStone,
+    /// M4: Soft woven natural linen fabric twill.
+    WovenLinen,
 }
 
 /// Complete PBR material description for procedural objects or glTF overrides.
@@ -128,6 +137,15 @@ pub struct Material3dSpec {
     /// Transmission factor [0..1] (used by ClearcoatGlass / M4 PathTrace).
     #[serde(default)]
     pub transmission: f32,
+    /// M4 clearcoat lacquer layer strength [0..1] (ceramic glaze, varnished wood, car paint).
+    #[serde(default)]
+    pub clearcoat: f32,
+    /// M4 clearcoat top-coat roughness [0.02..0.5].
+    #[serde(default = "default_clearcoat_roughness")]
+    pub clearcoat_roughness: f32,
+    /// M4 Beer-Lambert absorption distance in meters for tinted glass/crystal (`base_color` at this thickness).
+    #[serde(default = "default_absorption_distance")]
+    pub absorption_distance: f32,
 }
 
 impl Default for Material3dSpec {
@@ -146,6 +164,37 @@ impl Default for Material3dSpec {
             roughness_metallic_map: None,
             ior: default_ior(),
             transmission: 0.0,
+            clearcoat: 0.0,
+            clearcoat_roughness: default_clearcoat_roughness(),
+            absorption_distance: default_absorption_distance(),
+        }
+    }
+}
+
+/// Milestone 4 WGSL GPU Compute Path Tracing configuration.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Pathtrace3dSpec {
+    /// Samples per pixel override (`None` uses Quality preset default: Preview=8, Standard=24, Cinema=64).
+    #[serde(default)]
+    pub spp: Option<u32>,
+    /// Maximum Monte Carlo bounce depth (default 6; crystal/glass benefits from 6–8).
+    #[serde(default = "default_max_bounces")]
+    pub max_bounces: u32,
+    /// Indirect radiance firefly clamp (default 12.0; suppresses caustic hot-pixel speckles).
+    #[serde(default = "default_firefly_clamp")]
+    pub firefly_clamp: f32,
+    /// Enable 4-pass À-Trous albedo/normal/depth edge-aware wavelet denoiser (default true).
+    #[serde(default = "default_true")]
+    pub denoise: bool,
+}
+
+impl Default for Pathtrace3dSpec {
+    fn default() -> Self {
+        Self {
+            spp: None,
+            max_bounces: default_max_bounces(),
+            firefly_clamp: default_firefly_clamp(),
+            denoise: true,
         }
     }
 }
@@ -335,6 +384,22 @@ pub enum Light3dSpec {
         #[serde(default)]
         flicker: f32,
     },
+    /// Physical rectangular studio softbox / architectural window area light (casts real soft penumbra shadows in M4 PathTrace).
+    AreaRect {
+        pos: [f32; 3],
+        target: [f32; 3],
+        #[serde(default = "default_one")]
+        width: f32,
+        #[serde(default = "default_one")]
+        height: f32,
+        #[serde(default = "default_white_rgb")]
+        color: [f32; 3],
+        #[serde(default = "default_area_intensity")]
+        intensity: f32,
+        /// When true, renders the glowing softbox panel geometry in reflections & camera rays.
+        #[serde(default)]
+        visible: bool,
+    },
 }
 
 /// Primitive geometry kinds for declarative composition.
@@ -345,6 +410,86 @@ pub enum Primitive3dKind {
     Box,
     Sphere,
     Cylinder,
+}
+
+/// Declarative per-instance transform for stamping arrays of columns, tiles, tableware, etc. in YAML.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Instance3dSpec {
+    #[serde(default)]
+    pub pos: [f32; 3],
+    #[serde(default)]
+    pub rot_deg: [f32; 3],
+    #[serde(default = "default_scale_vec")]
+    pub scale: [f32; 3],
+}
+
+/// High-precision parametric 3D geometry generators authored 100% declaratively in YAML scripts.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ParametricShape3d {
+    /// Chamfered architectural/product box with smooth 26-region beveled edges and corners.
+    BeveledBox {
+        size: [f32; 3],
+        #[serde(default = "default_bevel")]
+        bevel: f32,
+        #[serde(default = "default_one")]
+        uv_per_meter: f32,
+    },
+    /// Smooth axisymmetric solid of revolution around Y axis (`[radius, y]` profile points).
+    Lathe {
+        profile: Vec<[f32; 2]>,
+        #[serde(default = "default_lathe_segments")]
+        segments: u32,
+        /// Catmull-Rom profile smoothing subdivisions per span (0 = linear, 3 = silky smooth).
+        #[serde(default = "default_profile_subdiv")]
+        profile_subdivisions: u32,
+        #[serde(default = "default_true")]
+        close_caps: bool,
+    },
+    /// Ear-clipped 2D polygon extruded along Z with optional front/back chamfered bevels (arches, frames, moldings).
+    Extrude {
+        polygon: Vec<[f32; 2]>,
+        depth: f32,
+        #[serde(default)]
+        bevel: f32,
+        #[serde(default = "default_bevel_segs")]
+        bevel_segments: u32,
+    },
+    /// High-tessellation smooth torus ring.
+    Torus {
+        major_radius: f32,
+        minor_radius: f32,
+        #[serde(default = "default_torus_major")]
+        major_segments: u32,
+        #[serde(default = "default_torus_minor")]
+        minor_segments: u32,
+    },
+    /// 3D Catmull-Rom parallel-transport swept tube (curved lamp arms, pipes, handrails, neon tubes).
+    Tube {
+        points: Vec<[f32; 3]>,
+        radius: f32,
+        #[serde(default = "default_tube_segs")]
+        tubular_segments: u32,
+        #[serde(default = "default_radial_segs")]
+        radial_segments: u32,
+        #[serde(default)]
+        closed: bool,
+    },
+    /// Subdivided displaced surface (draped linen runner, hammered metal, organic stone slab).
+    SubdivPlane {
+        width: f32,
+        depth: f32,
+        #[serde(default = "default_subdiv_grid")]
+        segs_x: u32,
+        #[serde(default = "default_subdiv_grid")]
+        segs_z: u32,
+        #[serde(default)]
+        displacement_amp: f32,
+        #[serde(default = "default_one")]
+        displacement_freq: f32,
+        #[serde(default)]
+        seed: u64,
+    },
 }
 
 /// Optional glTF skeletal / node animation playback parameters.
@@ -418,6 +563,26 @@ pub enum Object3dSpec {
         #[serde(default)]
         keyframes: Vec<Transform3dKeyframe>,
         #[serde(default)]
+        instances: Vec<Instance3dSpec>,
+        #[serde(default)]
+        material: Material3dSpec,
+        #[serde(default = "default_true")]
+        cast_shadow: bool,
+    },
+    /// High-precision parametric geometry authored 100% declaratively in YAML (`lathe`, `extrude`, `beveled_box`, `torus`, `tube`, `subdiv_plane`).
+    Parametric {
+        shape: ParametricShape3d,
+        #[serde(default)]
+        pos: [f32; 3],
+        #[serde(default)]
+        rot_deg: [f32; 3],
+        #[serde(default = "default_scale_vec")]
+        scale: [f32; 3],
+        #[serde(default)]
+        keyframes: Vec<Transform3dKeyframe>,
+        #[serde(default)]
+        instances: Vec<Instance3dSpec>,
+        #[serde(default)]
         material: Material3dSpec,
         #[serde(default = "default_true")]
         cast_shadow: bool,
@@ -489,6 +654,8 @@ pub struct Scene3dLayerSpec {
     pub objects: Vec<Object3dSpec>,
     #[serde(default)]
     pub post: Post3dSpec,
+    #[serde(default)]
+    pub pathtrace: Pathtrace3dSpec,
     #[serde(default = "default_scene_seed")]
     pub seed: u64,
 }
@@ -504,6 +671,7 @@ impl Default for Scene3dLayerSpec {
             lights: Vec::new(),
             objects: Vec::new(),
             post: Post3dSpec::default(),
+            pathtrace: Pathtrace3dSpec::default(),
             seed: default_scene_seed(),
         }
     }
@@ -607,4 +775,46 @@ fn default_ssr_intensity() -> f32 {
 }
 fn default_max_dof_blur() -> f32 {
     14.0
+}
+fn default_clearcoat_roughness() -> f32 {
+    0.08
+}
+fn default_absorption_distance() -> f32 {
+    0.25
+}
+fn default_max_bounces() -> u32 {
+    6
+}
+fn default_firefly_clamp() -> f32 {
+    12.0
+}
+fn default_area_intensity() -> f32 {
+    18.0
+}
+fn default_bevel() -> f32 {
+    0.02
+}
+fn default_lathe_segments() -> u32 {
+    64
+}
+fn default_profile_subdiv() -> u32 {
+    3
+}
+fn default_bevel_segs() -> u32 {
+    3
+}
+fn default_torus_major() -> u32 {
+    64
+}
+fn default_torus_minor() -> u32 {
+    24
+}
+fn default_tube_segs() -> u32 {
+    48
+}
+fn default_radial_segs() -> u32 {
+    20
+}
+fn default_subdiv_grid() -> u32 {
+    48
 }

@@ -48,6 +48,10 @@ pub struct CpuMaterial {
     pub emissive: [f32; 3],
     pub uv_scale: f32,
     pub ior: f32,
+    pub transmission: f32,
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    pub absorption_distance: f32,
     pub alpha_cutoff: f32,
     pub albedo_tex: CpuTexture,
     pub normal_tex: CpuTexture,
@@ -67,6 +71,10 @@ impl Default for CpuMaterial {
             emissive: [0.0, 0.0, 0.0],
             uv_scale: 1.0,
             ior: 1.5,
+            transmission: 0.0,
+            clearcoat: 0.0,
+            clearcoat_roughness: 0.08,
+            absorption_distance: 0.25,
             alpha_cutoff: 0.0,
             albedo_tex: CpuTexture::white_srgb(),
             normal_tex: CpuTexture::flat_normal(),
@@ -82,25 +90,27 @@ pub fn build_material_from_spec(
     base_dir: &Path,
 ) -> Result<CpuMaterial> {
     let mut mat = if let Some(kind) = spec.procedural {
-        generate_procedural_pbr(kind, 512)
+        generate_procedural_pbr(kind, 1024)
     } else {
         CpuMaterial::default()
     };
     mat.name = name.into();
     mat.shading_model = spec.shading_model;
     mat.uv_scale = spec.uv_scale.max(0.01);
-    mat.ior = spec.ior;
+    mat.ior = spec.ior.clamp(1.0, 2.8);
+    mat.transmission = spec.transmission.clamp(0.0, 1.0);
+    mat.clearcoat = spec.clearcoat.clamp(0.0, 1.0);
+    mat.clearcoat_roughness = spec.clearcoat_roughness.clamp(0.02, 0.6);
+    mat.absorption_distance = spec.absorption_distance.max(0.01);
     mat.emissive = [
         spec.emissive[0] * spec.emissive_strength,
         spec.emissive[1] * spec.emissive_strength,
         spec.emissive[2] * spec.emissive_strength,
     ];
 
-    // If procedural wasn't used, apply scalar base_color / roughness / metallic directly.
-    // If procedural WAS used, let base_color act as a tint when user customized it from default [0.8; 3].
     if spec.procedural.is_none() {
         mat.base_color = spec.base_color;
-        mat.roughness = spec.roughness.clamp(0.03, 1.0);
+        mat.roughness = spec.roughness.clamp(0.02, 1.0);
         mat.metallic = spec.metallic.clamp(0.0, 1.0);
     } else {
         let is_default_tint = (spec.base_color[0] - 0.8).abs() < 1e-3
@@ -113,6 +123,61 @@ pub fn build_material_from_spec(
 
     if let Some(p) = &spec.albedo_map {
         mat.albedo_tex = load_texture_file(&resolve_path(p, base_dir), true)?;
+    }
+    if let Some(p) = &spec.normal_map {
+        mat.normal_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+    }
+    if let Some(p) = &spec.roughness_metallic_map {
+        mat.orm_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+    }
+    Ok(mat)
+}
+
+/// Applies a declarative `Material3dSpec` override on top of an existing glTF `CpuMaterial`,
+/// preserving embedded PBR textures whenever no replacement texture path is specified.
+pub fn apply_material_override(
+    base: &CpuMaterial,
+    spec: &Material3dSpec,
+    base_dir: &Path,
+) -> Result<CpuMaterial> {
+    let mut mat = if let Some(kind) = spec.procedural {
+        generate_procedural_pbr(kind, 1024)
+    } else {
+        base.clone()
+    };
+    mat.name = base.name.clone();
+    mat.shading_model = spec.shading_model;
+    mat.uv_scale = spec.uv_scale.max(0.01);
+    mat.ior = spec.ior.clamp(1.0, 2.8);
+    mat.transmission = spec.transmission.clamp(0.0, 1.0);
+    mat.clearcoat = spec.clearcoat.clamp(0.0, 1.0);
+    mat.clearcoat_roughness = spec.clearcoat_roughness.clamp(0.02, 0.6);
+    mat.absorption_distance = spec.absorption_distance.max(0.01);
+
+    let is_default_tint = (spec.base_color[0] - 0.8).abs() < 1e-3
+        && (spec.base_color[1] - 0.8).abs() < 1e-3
+        && (spec.base_color[2] - 0.8).abs() < 1e-3;
+    if !is_default_tint {
+        mat.base_color = spec.base_color;
+    }
+    if (spec.roughness - 0.55).abs() > 1e-3 {
+        mat.roughness = spec.roughness.clamp(0.02, 1.0);
+    }
+    if spec.metallic > 1e-4 {
+        mat.metallic = spec.metallic.clamp(0.0, 1.0);
+    }
+    if spec.emissive[0] > 0.0 || spec.emissive[1] > 0.0 || spec.emissive[2] > 0.0 {
+        mat.emissive = [
+            spec.emissive[0] * spec.emissive_strength,
+            spec.emissive[1] * spec.emissive_strength,
+            spec.emissive[2] * spec.emissive_strength,
+        ];
+    }
+    if let Some(p) = &spec.albedo_map {
+        mat.albedo_tex = load_texture_file(&resolve_path(p, base_dir), true)?;
+        if is_default_tint {
+            mat.base_color = [1.0, 1.0, 1.0, 1.0];
+        }
     }
     if let Some(p) = &spec.normal_map {
         mat.normal_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
@@ -245,6 +310,10 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
         ProceduralMaterialKind::RustedIron => 4,
         ProceduralMaterialKind::WetWood => 5,
         ProceduralMaterialKind::StudioPlaster => 6,
+        ProceduralMaterialKind::PolishedMarble => 7,
+        ProceduralMaterialKind::DarkWalnutWood => 8,
+        ProceduralMaterialKind::TerrazzoStone => 9,
+        ProceduralMaterialKind::WovenLinen => 10,
     };
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock() {
@@ -406,7 +475,7 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
                     orm[idx + 3] = 255;
                 }
                 ProceduralMaterialKind::StudioPlaster => {
-                    normal_strength = 0.7;
+                    normal_strength = 0.55;
                     let n = tile_fbm(u, v, 8, 3, 613);
                     let base = 0.58 + n * 0.07;
                     height[y * s + x] = n;
@@ -419,6 +488,123 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
                     orm[idx + 2] = 0;
                     orm[idx + 3] = 255;
                 }
+                ProceduralMaterialKind::PolishedMarble => {
+                    normal_strength = 0.16;
+                    let w1 = tile_fbm(u, v, 3, 4, 1409);
+                    let w2 = tile_fbm(u + w1 * 0.25, v + w1 * 0.22, 4, 4, 1423);
+                    let vein_wave = ((u * 2.0 + v * 1.4 + w2 * 2.4) * std::f32::consts::TAU).sin().abs();
+                    let vein_primary = (1.0 - vein_wave).powf(9.0);
+                    let vein_soft = (1.0 - ((u * 3.0 - v * 2.0 + w1 * 2.2) * std::f32::consts::TAU).sin().abs()).powf(5.0) * 0.45;
+                    let vein = (vein_primary + vein_soft).clamp(0.0, 1.0);
+                    let base = 0.78 + w1 * 0.08;
+                    let r = base * (1.0 - vein * 0.52) + 0.22 * vein * 0.52;
+                    let g = (base * 0.985) * (1.0 - vein * 0.55) + 0.21 * vein * 0.55;
+                    let b = (base * 0.955) * (1.0 - vein * 0.56) + 0.20 * vein * 0.56;
+                    height[y * s + x] = w1 * 0.6 - vein * 0.35;
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = 250;
+                    orm[idx + 1] = ((0.09 + vein * 0.08 + w1 * 0.03) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::DarkWalnutWood => {
+                    normal_strength = 0.62;
+                    let warp = tile_fbm(u, v, 4, 3, 1511);
+                    let rings = (((u * 6.0 + warp * 1.6) * std::f32::consts::TAU).sin() * 0.5 + 0.5).powf(1.4);
+                    let fiber = tile_fbm(u * 2.0, v * 0.35, 16, 3, 1523);
+                    let tone = 0.52 + rings * 0.36 + (fiber - 0.5) * 0.16;
+                    let r = 0.165 * tone;
+                    let g = 0.088 * tone;
+                    let b = 0.048 * tone;
+                    height[y * s + x] = rings * 0.55 + fiber * 0.45;
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.88 + rings * 0.12) * 255.0) as u8;
+                    orm[idx + 1] = ((0.28 + (1.0 - rings) * 0.14) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::TerrazzoStone => {
+                    normal_strength = 0.24;
+                    let matrix = tile_fbm(u, v, 6, 3, 1601);
+                    let mut r = 0.66 + matrix * 0.06;
+                    let mut g = 0.64 + matrix * 0.055;
+                    let mut b = 0.60 + matrix * 0.05;
+                    let mut rough = 0.24 + matrix * 0.06;
+                    let mut h = 0.55 + matrix * 0.1;
+
+                    let grid = 14.0f32;
+                    let gx = u * grid;
+                    let gy = v * grid;
+                    let cx = gx.floor() as i32;
+                    let cy = gy.floor() as i32;
+                    let mut best_d = 9.0f32;
+                    let mut best_id = 0.0f32;
+                    for dy in -1..=1 {
+                        for dx in -1..=1 {
+                            let nx = (cx + dx).rem_euclid(14);
+                            let ny = (cy + dy).rem_euclid(14);
+                            let rx = hash2(nx, ny, 1613);
+                            let ry = hash2(nx, ny, 1627);
+                            let px = (cx + dx) as f32 + 0.18 + rx * 0.64;
+                            let py = (cy + dy) as f32 + 0.18 + ry * 0.64;
+                            let dist = ((gx - px).powi(2) + (gy - py).powi(2)).sqrt();
+                            if dist < best_d {
+                                best_d = dist;
+                                best_id = hash2(nx, ny, 1657);
+                            }
+                        }
+                    }
+                    let chip_rad = 0.16 + (best_id * 17.0).fract() * 0.15;
+                    if best_d < chip_rad && best_id > 0.36 {
+                        if best_id < 0.58 {
+                            r = 0.48;
+                            g = 0.22;
+                            b = 0.14;
+                        } else if best_id < 0.78 {
+                            r = 0.14;
+                            g = 0.15;
+                            b = 0.16;
+                        } else {
+                            r = 0.68;
+                            g = 0.52;
+                            b = 0.28;
+                        }
+                        rough = 0.16;
+                        h = 0.62;
+                    }
+                    height[y * s + x] = h;
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = 246;
+                    orm[idx + 1] = (rough * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::WovenLinen => {
+                    normal_strength = 0.45;
+                    let warp = ((u * 64.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5) * 0.5;
+                    let weft = ((v * 64.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5) * 0.5;
+                    let slub = tile_fbm(u, v, 8, 3, 1709);
+                    let weave = warp + weft;
+                    let k = 0.84 + weave * 0.14 + (slub - 0.5) * 0.10;
+                    height[y * s + x] = weave * 0.6 + slub * 0.4;
+                    albedo[idx] = to_srgb_u8(0.68 * k);
+                    albedo[idx + 1] = to_srgb_u8(0.63 * k);
+                    albedo[idx + 2] = to_srgb_u8(0.55 * k);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.82 + weave * 0.18) * 255.0) as u8;
+                    orm[idx + 1] = ((0.82 + (1.0 - weave) * 0.10) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
             }
         }
     }
@@ -428,12 +614,8 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
         name: format!("procedural_{kind:?}"),
         shading_model: ShadingModel3d::StandardPbr,
         base_color: [1.0, 1.0, 1.0, 1.0],
-        roughness: 1.0, // Driven directly by ORM green channel
-        metallic: 1.0,  // Driven directly by ORM blue channel
-        emissive: [0.0, 0.0, 0.0],
-        uv_scale: 1.0,
-        ior: 1.5,
-        alpha_cutoff: 0.0,
+        roughness: 1.0,
+        metallic: 1.0,
         albedo_tex: CpuTexture {
             width: size,
             height: size,
@@ -447,7 +629,7 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     };
     if let Ok(mut guard) = cache.lock() {
         guard.insert((kind_id, size), mat.clone());
@@ -608,6 +790,7 @@ pub fn generate_retro_sign_material(
             srgb: true,
             rgba: emissive,
         },
+        ..CpuMaterial::default()
     }
 }
 
@@ -693,6 +876,7 @@ pub fn generate_lit_window_material(name: &str, warm_rgb: [f32; 3], strength: f3
             srgb: true,
             rgba: emissive,
         },
+        ..CpuMaterial::default()
     }
 }
 
@@ -749,10 +933,6 @@ pub fn generate_terracotta_tiles_material(size: u32) -> CpuMaterial {
         base_color: [1.0, 1.0, 1.0, 1.0],
         roughness: 1.0,
         metallic: 0.0,
-        emissive: [0.0; 3],
-        uv_scale: 1.0,
-        ior: 1.5,
-        alpha_cutoff: 0.0,
         albedo_tex: CpuTexture {
             width: size,
             height: size,
@@ -766,7 +946,7 @@ pub fn generate_terracotta_tiles_material(size: u32) -> CpuMaterial {
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 
@@ -831,10 +1011,6 @@ pub fn generate_harbor_stone_material(size: u32) -> CpuMaterial {
         base_color: [1.0, 1.0, 1.0, 1.0],
         roughness: 1.0,
         metallic: 0.0,
-        emissive: [0.0; 3],
-        uv_scale: 1.0,
-        ior: 1.5,
-        alpha_cutoff: 0.0,
         albedo_tex: CpuTexture {
             width: size,
             height: size,
@@ -848,7 +1024,7 @@ pub fn generate_harbor_stone_material(size: u32) -> CpuMaterial {
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 
@@ -887,10 +1063,6 @@ pub fn generate_coastal_plaster_material(name: &str, tint: [f32; 3], size: u32, 
         base_color: [1.0, 1.0, 1.0, 1.0],
         roughness: 1.0,
         metallic: 0.0,
-        emissive: [0.0; 3],
-        uv_scale: 1.0,
-        ior: 1.5,
-        alpha_cutoff: 0.0,
         albedo_tex: CpuTexture {
             width: size,
             height: size,
@@ -904,7 +1076,7 @@ pub fn generate_coastal_plaster_material(name: &str, tint: [f32; 3], size: u32, 
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 
@@ -950,10 +1122,6 @@ pub fn generate_lighthouse_tower_material(size: u32) -> CpuMaterial {
         base_color: [1.0, 1.0, 1.0, 1.0],
         roughness: 1.0,
         metallic: 0.0,
-        emissive: [0.0; 3],
-        uv_scale: 1.0,
-        ior: 1.5,
-        alpha_cutoff: 0.0,
         albedo_tex: CpuTexture {
             width: size,
             height: size,
@@ -967,7 +1135,7 @@ pub fn generate_lighthouse_tower_material(size: u32) -> CpuMaterial {
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 
@@ -1018,10 +1186,6 @@ pub fn generate_boat_hull_material(name: &str, top_rgb: [f32; 3], size: u32) -> 
         base_color: [1.0, 1.0, 1.0, 1.0],
         roughness: 1.0,
         metallic: 0.0,
-        emissive: [0.0; 3],
-        uv_scale: 1.0,
-        ior: 1.5,
-        alpha_cutoff: 0.0,
         albedo_tex: CpuTexture {
             width: size,
             height: size,
@@ -1035,7 +1199,7 @@ pub fn generate_boat_hull_material(name: &str, top_rgb: [f32; 3], size: u32) -> 
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 
@@ -1073,10 +1237,7 @@ pub fn generate_pine_foliage_material(size: u32) -> CpuMaterial {
         base_color: [1.0, 1.0, 1.0, 1.0],
         roughness: 1.0,
         metallic: 0.0,
-        emissive: [0.0; 3],
-        uv_scale: 1.0,
         ior: 1.45,
-        alpha_cutoff: 0.0,
         albedo_tex: CpuTexture {
             width: size,
             height: size,
@@ -1090,7 +1251,7 @@ pub fn generate_pine_foliage_material(size: u32) -> CpuMaterial {
             srgb: false,
             rgba: orm,
         },
-        emissive_tex: CpuTexture::white_srgb(),
+        ..CpuMaterial::default()
     }
 }
 
