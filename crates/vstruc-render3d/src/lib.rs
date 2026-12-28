@@ -1,0 +1,536 @@
+//! `vstruc-render3d` — Chloroform Native Rust + `wgpu` Real-World 3D Rendering Engine.
+//!
+//! Primary backend: `PbrRasterBackend` (Cook-Torrance PBR, IBL, Physical Sky, Soft Shadows,
+//! glTF 2.0 Skinning & Morph Targets, Dual-Kawase Bloom, AgX Tone Mapping).
+//! Extensible via `RenderBackend` trait for Milestone 4 WGSL Compute Path Tracing.
+
+pub mod backend;
+pub mod context;
+pub mod gltf_loader;
+pub mod ibl;
+pub mod material;
+pub mod math;
+pub mod mesh;
+pub mod post;
+pub mod raster_pbr;
+pub mod scene;
+pub mod screen_fx;
+pub mod worlds;
+
+pub use backend::{FrameRenderRequest, PathTraceStubBackend, RenderBackend};
+pub use context::{GpuAdapterInfo, GpuContext};
+pub use scene::PreparedScene;
+
+use crate::ibl::IblBaker;
+use crate::raster_pbr::PbrRasterBackend;
+use crate::scene::prepare_scene;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+use vstruc_core::{
+    Camera3dKeyframe, Camera3dSpec, Environment3dSpec, Quality3dPreset, Render3dBackendKind,
+    Scene3dLayerSpec, SkyPreset3d,
+};
+
+/// Top-level native 3D rendering engine managing headless GPU resources, IBL baking, and backends.
+pub struct Render3dEngine {
+    ctx: Arc<GpuContext>,
+    ibl_baker: IblBaker,
+    raster_pbr: PbrRasterBackend,
+    pathtrace_stub: PathTraceStubBackend,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Benchmark3dReport {
+    pub adapter: GpuAdapterInfo,
+    pub backend: String,
+    pub preset: String,
+    pub width: u32,
+    pub height: u32,
+    pub frames: u32,
+    pub prepare_ms: u128,
+    pub render_total_ms: u128,
+    pub avg_ms_per_frame: f64,
+    pub effective_fps: f64,
+}
+
+impl Render3dEngine {
+    /// Initializes headless Metal / Vulkan / DX12 GPU context and compiles all WGSL pipelines.
+    pub fn new() -> Result<Self> {
+        let ctx = Arc::new(GpuContext::new_headless()?);
+        let ibl_baker = IblBaker::new(&ctx);
+        let raster_pbr = PbrRasterBackend::new(ctx.clone());
+        Ok(Self {
+            ctx,
+            ibl_baker,
+            raster_pbr,
+            pathtrace_stub: PathTraceStubBackend,
+        })
+    }
+
+    pub fn adapter_info(&self) -> &GpuAdapterInfo {
+        &self.ctx.info
+    }
+
+    /// Compiles and uploads a `Scene3dLayerSpec` to GPU memory (meshes, textures, glTF assets, baked IBL).
+    pub fn prepare_scene(
+        &self,
+        spec: &Scene3dLayerSpec,
+        base_dir: &Path,
+    ) -> Result<PreparedScene> {
+        prepare_scene(
+            &self.ctx,
+            &self.ibl_baker,
+            &self.raster_pbr.mat_bgl,
+            &self.raster_pbr.mat_sampler,
+            spec,
+            base_dir,
+        )
+    }
+
+    /// Renders a single RGBA8 frame from a prepared 3D scene using its configured backend.
+    pub fn render_frame(
+        &mut self,
+        scene: &PreparedScene,
+        req: FrameRenderRequest,
+    ) -> Result<Vec<u8>> {
+        match scene.spec.backend {
+            Render3dBackendKind::RasterPbr => self.raster_pbr.render_frame(scene, req),
+            Render3dBackendKind::PathTrace => self.pathtrace_stub.render_frame(scene, req),
+        }
+    }
+
+    /// Runs a quick real-world rendering benchmark (`rainy_alley_2008`) to measure GPU throughput.
+    pub fn benchmark(
+        &mut self,
+        width: u32,
+        height: u32,
+        frames: u32,
+        quality: Quality3dPreset,
+    ) -> Result<Benchmark3dReport> {
+        let frames = frames.max(1);
+        let spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::RasterPbr,
+            quality,
+            world_preset: Some("rainy_alley_2008".into()),
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::NightOvercast,
+                fog_density: 0.025,
+                rain_intensity: 0.75,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                focal_length_mm: 35.0,
+                exposure_ev: -0.35,
+                handheld_shake: 0.25,
+                keyframes: vec![
+                    Camera3dKeyframe {
+                        at: 0.0,
+                        pos: [0.0, 1.65, 13.0],
+                        target: [0.0, 1.6, -4.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                    Camera3dKeyframe {
+                        at: 1.0,
+                        pos: [0.3, 1.60, 5.0],
+                        target: [-0.2, 2.0, -14.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let t0 = Instant::now();
+        let prepared = self.prepare_scene(&spec, Path::new("."))?;
+        let prepare_ms = t0.elapsed().as_millis();
+
+        // Warm-up 1 frame (pipeline / render target allocation)
+        let _ = self.render_frame(
+            &prepared,
+            FrameRenderRequest {
+                width,
+                height,
+                progress: 0.0,
+                time_sec: 0.0,
+                quality_override: Some(quality),
+            },
+        )?;
+
+        let t1 = Instant::now();
+        for f in 0..frames {
+            let p = f as f32 / frames.max(1) as f32;
+            let _ = self.render_frame(
+                &prepared,
+                FrameRenderRequest {
+                    width,
+                    height,
+                    progress: p,
+                    time_sec: f as f32 / 30.0,
+                    quality_override: Some(quality),
+                },
+            )?;
+        }
+        let render_total_ms = t1.elapsed().as_millis().max(1);
+        let avg_ms = render_total_ms as f64 / frames as f64;
+        let fps = 1000.0 / avg_ms;
+
+        Ok(Benchmark3dReport {
+            adapter: self.adapter_info().clone(),
+            backend: self.raster_pbr.name().into(),
+            preset: "rainy_alley_2008".into(),
+            width,
+            height,
+            frames,
+            prepare_ms,
+            render_total_ms,
+            avg_ms_per_frame: (avg_ms * 100.0).round() / 100.0,
+            effective_fps: (fps * 10.0).round() / 10.0,
+        })
+    }
+}
+
+/// Probes local GPU adapter info without compiling full render pipelines.
+pub fn probe_gpu_adapter() -> Result<GpuAdapterInfo> {
+    let ctx = GpuContext::new_headless()?;
+    Ok(ctx.info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gltf_loader::{build_test_glb_cube_with_morph, load_gltf_from_slice};
+    use vstruc_core::{BlendshapeTrack, Object3dSpec, Primitive3dKind, ToneMapMode};
+
+    #[test]
+    fn headless_gpu_studio_and_rainy_alley_render_deterministically() {
+        let mut engine = Render3dEngine::new().expect("headless GPU context should initialize");
+        let spec = Scene3dLayerSpec {
+            world_preset: Some("rainy_alley_2008".into()),
+            quality: Quality3dPreset::Preview,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::NightOvercast,
+                fog_density: 0.024,
+                rain_intensity: 0.7,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                keyframes: vec![
+                    Camera3dKeyframe {
+                        at: 0.0,
+                        pos: [0.0, 1.65, 13.0],
+                        target: [0.0, 1.5, -2.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                    Camera3dKeyframe {
+                        at: 1.0,
+                        pos: [0.4, 1.65, 4.0],
+                        target: [-0.2, 2.0, -14.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let prepared = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prepare rainy_alley_2008");
+        let f0a = engine
+            .render_frame(
+                &prepared,
+                FrameRenderRequest {
+                    width: 320,
+                    height: 180,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render frame 0a");
+        let f0b = engine
+            .render_frame(
+                &prepared,
+                FrameRenderRequest {
+                    width: 320,
+                    height: 180,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render frame 0b");
+        let f1 = engine
+            .render_frame(
+                &prepared,
+                FrameRenderRequest {
+                    width: 320,
+                    height: 180,
+                    progress: 1.0,
+                    time_sec: 4.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render frame 1");
+
+        assert_eq!(f0a.len(), 320 * 180 * 4);
+        // Deterministic frame reproduction
+        assert_eq!(f0a, f0b, "same seed & time must produce identical pixels");
+        // Camera dolly produces a visually distinct frame
+        assert_ne!(f0a, f1, "camera dolly should produce distinct frames");
+        // Verify non-black lit pixels exist (mean luminance > 5)
+        let mean_luma: f64 = f0a
+            .chunks_exact(4)
+            .map(|px| 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64)
+            .sum::<f64>()
+            / (320.0 * 180.0);
+        assert!(
+            mean_luma > 4.0 && mean_luma < 245.0,
+            "expected well-exposed non-black/non-clipped scene, got mean_luma={mean_luma:.2}"
+        );
+    }
+
+    #[test]
+    fn gltf_morph_target_asset_loads_and_renders_with_blendshape_track() {
+        let glb = build_test_glb_cube_with_morph();
+        let parsed = load_gltf_from_slice(&glb).expect("parse generated test GLB");
+        assert_eq!(parsed.primitives.len(), 1);
+        assert_eq!(parsed.primitives[0].mesh.morph_targets.len(), 1);
+        assert_eq!(parsed.primitives[0].mesh.morph_targets[0].0, "jawOpen");
+
+        // Write temp GLB to render through the full PrepareScene + GPU Morph pipeline
+        let tmp_path = std::env::temp_dir().join("vstruc_render3d_test_morph.glb");
+        std::fs::write(&tmp_path, &glb).expect("write temp glb");
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let mut spec = Scene3dLayerSpec {
+            world_preset: Some("studio_showcase".into()),
+            quality: Quality3dPreset::Preview,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::StudioNeutral,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [0.0, 1.2, 4.2],
+                target: [0.0, 0.9, 0.0],
+                ..Default::default()
+            },
+            objects: vec![
+                Object3dSpec::Gltf {
+                    path: tmp_path.clone(),
+                    pos: [0.0, 0.3, 0.0],
+                    rot_deg: [0.0, 0.0, 0.0],
+                    scale: [1.0, 1.0, 1.0],
+                    keyframes: Vec::new(),
+                    animation: None,
+                    blendshapes: vec![BlendshapeTrack {
+                        name: "jawOpen".into(),
+                        start_weight: 0.0,
+                        end_weight: 1.0,
+                    }],
+                    material_overrides: Default::default(),
+                    cast_shadow: true,
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Sphere,
+                    pos: [1.3, 0.8, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [0.8, 0.8, 0.8],
+                    keyframes: Vec::new(),
+                    material: Default::default(),
+                    cast_shadow: true,
+                },
+            ],
+            ..Default::default()
+        };
+        spec.post.tone_map = ToneMapMode::Agx;
+
+        let prepared = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prepare studio with glb");
+        let f_start = engine
+            .render_frame(
+                &prepared,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render morph start");
+        let f_end = engine
+            .render_frame(
+                &prepared,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 1.0,
+                    time_sec: 2.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render morph end");
+        let _ = std::fs::remove_file(&tmp_path);
+
+        assert_ne!(
+            f_start, f_end,
+            "morph target weight animation 0.0 -> 1.0 must visibly displace mesh on GPU"
+        );
+    }
+
+    #[test]
+    fn m2_gtao_ssr_volumetric_and_dof_produce_measurable_visual_upgrades() {
+        let mut engine = Render3dEngine::new().expect("gpu init");
+
+        // Baseline: M2 screen-space FX disabled
+        let mut spec_off = Scene3dLayerSpec {
+            world_preset: Some("rainy_alley_2008".into()),
+            quality: Quality3dPreset::Standard,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::NightOvercast,
+                fog_density: 0.03,
+                rain_intensity: 0.8,
+                rain_ripples: 0.0,
+                volumetric_intensity: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [1.2, 0.55, 9.0],
+                target: [-1.0, 2.2, -2.0],
+                aperture_fstop: None,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        spec_off.post.gtao_intensity = 0.0;
+        spec_off.post.ssr_intensity = 0.0;
+
+        // Full M2: GTAO + SSR + Volumetric God Rays + Rain Ripples + Physical Bokeh DoF (f/1.8)
+        let mut spec_on = spec_off.clone();
+        spec_on.environment.rain_ripples = 1.0;
+        spec_on.environment.volumetric_intensity = 0.9;
+        spec_on.camera.aperture_fstop = Some(1.8);
+        spec_on.camera.focus_distance = Some(5.0);
+        spec_on.post.gtao_intensity = 0.85;
+        spec_on.post.ssr_intensity = 1.0;
+
+        let prep_off = engine.prepare_scene(&spec_off, Path::new(".")).expect("prep off");
+        let prep_on = engine.prepare_scene(&spec_on, Path::new(".")).expect("prep on");
+
+        let img_off = engine
+            .render_frame(
+                &prep_off,
+                FrameRenderRequest {
+                    width: 320,
+                    height: 180,
+                    progress: 0.35,
+                    time_sec: 1.4,
+                    quality_override: Some(Quality3dPreset::Standard),
+                },
+            )
+            .expect("render m2 off");
+        let img_on = engine
+            .render_frame(
+                &prep_on,
+                FrameRenderRequest {
+                    width: 320,
+                    height: 180,
+                    progress: 0.35,
+                    time_sec: 1.4,
+                    quality_override: Some(Quality3dPreset::Standard),
+                },
+            )
+            .expect("render m2 on");
+
+        assert_eq!(img_off.len(), img_on.len());
+        let diff_sum: u64 = img_off
+            .iter()
+            .zip(img_on.iter())
+            .map(|(&a, &b)| (a as i32 - b as i32).unsigned_abs() as u64)
+            .sum();
+        let mean_diff = diff_sum as f64 / img_off.len() as f64;
+        assert!(
+            mean_diff > 1.5,
+            "Expected M2 GTAO/SSR/Volumetric/DoF stack to produce clear measurable image difference, got mean_diff={mean_diff:.3}"
+        );
+    }
+
+    #[test]
+    fn beveled_box_and_torus_meshes_have_valid_unit_normals_and_tangents() {
+        let b = crate::mesh::make_beveled_box(1.5, 2.0, 1.0, 0.08, 0.5);
+        assert!(b.vertices.len() > 60 && b.indices.len() > 90);
+        for v in &b.vertices {
+            let n = glam::Vec3::from_array(v.normal);
+            assert!((n.length() - 1.0).abs() < 1e-3, "non-unit normal: {n:?}");
+        }
+        let t = crate::mesh::make_torus_ring(1.0, 0.1, 32, 12);
+        assert!(t.vertices.len() > 200);
+        for v in &t.vertices {
+            let n = glam::Vec3::from_array(v.normal);
+            assert!((n.length() - 1.0).abs() < 1e-3);
+        }
+        let hull = crate::mesh::make_boat_hull(5.4, 2.0, 1.0);
+        assert!(hull.vertices.len() > 300 && hull.indices.len() > 600);
+    }
+
+    #[test]
+    fn harbor_island_renders_golden_hour_ocean_and_lighthouse_cleanly() {
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let spec = Scene3dLayerSpec {
+            world_preset: Some("harbor_island".into()),
+            quality: Quality3dPreset::Preview,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::GoldenHour,
+                sun_elevation_deg: 15.0,
+                sun_azimuth_deg: 225.0,
+                fog_density: 0.0055,
+                volumetric_intensity: 0.5,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [22.0, 13.0, 30.0],
+                target: [-3.0, 6.0, -4.0],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prepare harbor");
+        let img = engine
+            .render_frame(
+                &prep,
+                FrameRenderRequest {
+                    width: 320,
+                    height: 180,
+                    progress: 0.5,
+                    time_sec: 2.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render harbor");
+        assert_eq!(img.len(), 320 * 180 * 4);
+        let mean_luma: f64 = img
+            .chunks_exact(4)
+            .map(|px| 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64)
+            .sum::<f64>()
+            / (320.0 * 180.0);
+        assert!(
+            mean_luma > 20.0 && mean_luma < 230.0,
+            "harbor_island should be richly lit golden hour, got mean_luma={mean_luma:.2}"
+        );
+    }
+}

@@ -4,6 +4,7 @@ mod output_paths;
 mod preset_cmd;
 mod preview;
 mod qa;
+mod render3d_cmd;
 mod sandbox_cmd;
 
 use anyhow::{bail, Context, Result};
@@ -14,6 +15,7 @@ use output_paths::{
     handle_out_command, OutAction,
 };
 use preset_cmd::{handle_lib_command, handle_preset_command, LibAction, PresetAction};
+use render3d_cmd::{handle_render3d_command, Render3dAction};
 use sandbox_cmd::{handle_sandbox_command, SandboxAction};
 use schemars::schema_for;
 use serde::Serialize;
@@ -31,6 +33,7 @@ use vstruc_pack_analog::{
     resolve_template, save_custom_template, AnalogTapeScript, ChannelTemplate, CompileContext,
     DisclaimerOverlay, SlideTheme, StationBugOverlay, TemplatePalette, TickerOverlay,
 };
+use vstruc_pack_cinema3d::{compile_cinema3d_script, Cinema3dScript};
 use vstruc_pack_screenlife::{
     compile_screenlife_script_with_context, ScreenlifeCompileContext, ScreenlifeScript,
 };
@@ -74,6 +77,11 @@ enum Commands {
     Audio {
         #[command(subcommand)]
         action: AudioAction,
+    },
+    /// Native Rust + wgpu real-world 3D rendering engine diagnostics & GPU benchmarks.
+    Render3d {
+        #[command(subcommand)]
+        action: Render3dAction,
     },
     /// Built-in 3D modeling & PBR scene sandbox (Blender EEVEE Metal GPU + automatic Software3d fallback).
     Sandbox {
@@ -303,6 +311,7 @@ enum TemplateAction {
 enum SchemaTarget {
     Analog,
     Screenlife,
+    Cinema3d,
     Ir,
     Template,
     AudioScore,
@@ -347,6 +356,7 @@ fn main() -> Result<ExitCode> {
         Commands::Preset { action } => handle_preset_command(action),
         Commands::Lib { action } => handle_lib_command(action),
         Commands::Audio { action } => handle_audio_command(action),
+        Commands::Render3d { action } => handle_render3d_command(action),
         Commands::Sandbox { action } => handle_sandbox_command(action),
         Commands::Init { dir, channel } => cmd_init(&dir, &channel),
         Commands::Schema { target } => cmd_schema(target),
@@ -1055,6 +1065,7 @@ fn cmd_schema(target: SchemaTarget) -> Result<()> {
     let json = match target {
         SchemaTarget::Analog => serde_json::to_string_pretty(&schema_for!(AnalogTapeScript))?,
         SchemaTarget::Screenlife => serde_json::to_string_pretty(&schema_for!(ScreenlifeScript))?,
+        SchemaTarget::Cinema3d => serde_json::to_string_pretty(&schema_for!(Cinema3dScript))?,
         SchemaTarget::Ir => serde_json::to_string_pretty(&schema_for!(Timeline))?,
         SchemaTarget::Template => serde_json::to_string_pretty(&schema_for!(ChannelTemplate))?,
         SchemaTarget::AudioScore => serde_json::to_string_pretty(&schema_for!(AudioScoreDocument))?,
@@ -1362,7 +1373,15 @@ fn load_timeline(
     };
 
     let pack_name = val.get("pack").and_then(|v| v.as_str()).unwrap_or("");
-    let mut timeline = if pack_name == "screenlife"
+    let kind_name = val.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+    let mut timeline = if kind_name == "cinema3d"
+        || pack_name == "cinema3d"
+        || (val.get("shots").is_some() && val.get("clips").is_none() && val.get("scenes").is_none())
+    {
+        let c3d: Cinema3dScript =
+            serde_json::from_value(val).context("Failed parsing Cinema3d native 3D script")?;
+        compile_cinema3d_script(&c3d)?
+    } else if pack_name == "screenlife"
         || (val.get("steps").is_some() && val.get("scenes").is_none())
     {
         let mut sl: ScreenlifeScript =

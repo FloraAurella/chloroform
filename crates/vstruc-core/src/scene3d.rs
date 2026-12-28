@@ -1,0 +1,610 @@
+//! Backend-agnostic declarative 3D scene IR embedded directly inside `vstruc_core::Layer::Scene3d`.
+//! Designed so both the primary `wgpu` PBR rasterizer (M1–M3) and the future WGSL Compute
+//! Path Tracer (M4) consume the exact same scene graph, material, light, and camera specs.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// Rendering backend selector for native 3D layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Render3dBackendKind {
+    /// Real-time / cinema-grade `wgpu` PBR rasterization pipeline (Metal / Vulkan / DX12).
+    #[default]
+    RasterPbr,
+    /// Reserved for M4 WGSL GPU Compute Path Tracing backend.
+    PathTrace,
+}
+
+/// Quality preset controlling MSAA, shadow map resolution, and post-processing tap counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Quality3dPreset {
+    /// Fast preview quality (1x MSAA, 1024 shadows) — used automatically by `chl preview`.
+    Preview,
+    /// Balanced film render quality (4x MSAA, 2048 shadows, full bloom + AgX).
+    #[default]
+    Standard,
+    /// High-resolution mastering quality (4x MSAA, 4096 shadows, dense PCF).
+    Cinema,
+}
+
+/// Physical tone-mapping curve applied to linear HDR output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToneMapMode {
+    /// Modern filmic AgX tone mapper (natural highlight desaturation; Blender 4.2+ parity).
+    #[default]
+    Agx,
+    /// ACES Filmic approximation (high contrast cinema look).
+    Aces,
+    /// Neutral Reinhard-extended curve.
+    Reinhard,
+}
+
+/// Built-in procedural physical sky presets (used when no custom `.hdr` HDRI is provided).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SkyPreset3d {
+    /// Late-night overcast urban sky with subtle sodium/cyan cloud bounce.
+    #[default]
+    NightOvercast,
+    /// Clear daytime Rayleigh-Mie sky with bright sun.
+    ClearDay,
+    /// Low-angle warm sunset / golden hour horizon.
+    GoldenHour,
+    /// Cool overcast rainy daylight.
+    RainyOvercast,
+    /// Clean studio softbox gradient (ideal for `.glb` product / character showcases).
+    StudioNeutral,
+}
+
+/// Material shading model (M1 uses `StandardPbr`; M3 extends Skin/Eye/Hair; M4 uses `ior`/`transmission`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ShadingModel3d {
+    #[default]
+    StandardPbr,
+    /// Animated multi-wave coastal ocean water with Fresnel, shallow absorption, sun glitter & foam.
+    OceanWater,
+    /// Two-sided backlit foliage translucency for trees, leaves, and coastal vegetation.
+    FoliageSubsurface,
+    /// World-space triplanar coastal rock/cliff/grass terrain shader (zero vertical cliff UV stretching).
+    TerrainTriplanar,
+    /// M3: Separable Subsurface Scattering + dual-lobe skin specular.
+    SkinSss,
+    /// M3: Cornea refraction + iris parallax + wet tear-line.
+    Eye,
+    /// M3: Kajiya-Kay / Marschner anisotropic hair shading.
+    Hair,
+    /// Clearcoat / glass material (M4 path tracer supports full refraction).
+    ClearcoatGlass,
+}
+
+/// Procedural real-world PBR texture material preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProceduralMaterialKind {
+    WetAsphalt,
+    WeatheredConcrete,
+    RedBrick,
+    BrushedMetal,
+    RustedIron,
+    WetWood,
+    StudioPlaster,
+}
+
+/// Complete PBR material description for procedural objects or glTF overrides.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Material3dSpec {
+    #[serde(default)]
+    pub shading_model: ShadingModel3d,
+    #[serde(default)]
+    pub procedural: Option<ProceduralMaterialKind>,
+    #[serde(default = "default_albedo")]
+    pub base_color: [f32; 4],
+    #[serde(default = "default_roughness")]
+    pub roughness: f32,
+    #[serde(default)]
+    pub metallic: f32,
+    #[serde(default)]
+    pub emissive: [f32; 3],
+    #[serde(default = "default_one")]
+    pub emissive_strength: f32,
+    #[serde(default = "default_one")]
+    pub uv_scale: f32,
+    /// Optional external image texture paths (relative to script dir).
+    #[serde(default)]
+    pub albedo_map: Option<PathBuf>,
+    #[serde(default)]
+    pub normal_map: Option<PathBuf>,
+    #[serde(default)]
+    pub roughness_metallic_map: Option<PathBuf>,
+    /// Index of refraction (default 1.5; used by Fresnel / M4 PathTrace).
+    #[serde(default = "default_ior")]
+    pub ior: f32,
+    /// Transmission factor [0..1] (used by ClearcoatGlass / M4 PathTrace).
+    #[serde(default)]
+    pub transmission: f32,
+}
+
+impl Default for Material3dSpec {
+    fn default() -> Self {
+        Self {
+            shading_model: ShadingModel3d::StandardPbr,
+            procedural: None,
+            base_color: default_albedo(),
+            roughness: default_roughness(),
+            metallic: 0.0,
+            emissive: [0.0, 0.0, 0.0],
+            emissive_strength: 1.0,
+            uv_scale: 1.0,
+            albedo_map: None,
+            normal_map: None,
+            roughness_metallic_map: None,
+            ior: default_ior(),
+            transmission: 0.0,
+        }
+    }
+}
+
+/// Environment lighting, sky, atmospheric fog, and precipitation settings.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Environment3dSpec {
+    #[serde(default)]
+    pub sky: SkyPreset3d,
+    /// Optional `.hdr` (Radiance RGBE) equirectangular environment map for real IBL lighting.
+    #[serde(default)]
+    pub hdri_path: Option<PathBuf>,
+    /// Environment / IBL intensity multiplier (default 1.0).
+    #[serde(default = "default_one")]
+    pub ibl_intensity: f32,
+    /// Sun elevation angle in degrees (used by physical sky presets).
+    #[serde(default = "default_sun_elevation")]
+    pub sun_elevation_deg: f32,
+    /// Sun azimuth angle in degrees (0 = +Z, 90 = +X).
+    #[serde(default = "default_sun_azimuth")]
+    pub sun_azimuth_deg: f32,
+    /// Exponential distance/height fog density (0 = off, typical 0.01..0.06).
+    #[serde(default)]
+    pub fog_density: f32,
+    /// Exponential height fog vertical falloff rate.
+    #[serde(default = "default_fog_falloff")]
+    pub fog_height_falloff: f32,
+    /// Fog scattering color in linear RGB.
+    #[serde(default = "default_fog_color")]
+    pub fog_color: [f32; 3],
+    /// Rain streak intensity [0.0..1.0] (used by outdoor worlds & weather pass).
+    #[serde(default)]
+    pub rain_intensity: f32,
+    /// Animated concentric rain-ripple normal perturbation on wet puddles [0.0..1.0].
+    #[serde(default)]
+    pub rain_ripples: f32,
+    /// Shadow-sampled volumetric fog & god-ray scattering intensity [0.0..2.0].
+    #[serde(default = "default_volumetric_intensity")]
+    pub volumetric_intensity: f32,
+    /// Henyey-Greenstein Mie forward-scattering anisotropy g in [-0.2..0.92].
+    #[serde(default = "default_volumetric_anisotropy")]
+    pub volumetric_anisotropy: f32,
+}
+
+impl Default for Environment3dSpec {
+    fn default() -> Self {
+        Self {
+            sky: SkyPreset3d::NightOvercast,
+            hdri_path: None,
+            ibl_intensity: 1.0,
+            sun_elevation_deg: default_sun_elevation(),
+            sun_azimuth_deg: default_sun_azimuth(),
+            fog_density: 0.015,
+            fog_height_falloff: default_fog_falloff(),
+            fog_color: default_fog_color(),
+            rain_intensity: 0.0,
+            rain_ripples: 0.0,
+            volumetric_intensity: default_volumetric_intensity(),
+            volumetric_anisotropy: default_volumetric_anisotropy(),
+        }
+    }
+}
+
+/// Keyframe along a 3D camera motion path (normalized clip progress `at` in [0.0..1.0]).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Camera3dKeyframe {
+    pub at: f32,
+    pub pos: [f32; 3],
+    pub target: [f32; 3],
+    #[serde(default)]
+    pub roll_deg: f32,
+    /// Optional per-keyframe focal length override in mm (35mm full-frame equivalent).
+    #[serde(default)]
+    pub focal_length_mm: Option<f32>,
+    /// Optional per-keyframe focus distance in meters (enables smooth cinematic rack focus).
+    #[serde(default)]
+    pub focus_distance: Option<f32>,
+}
+
+/// Physical 3D camera specification (right-handed Y-up coordinate system).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Camera3dSpec {
+    /// 35mm full-frame equivalent focal length (default 35mm cinema lens).
+    #[serde(default = "default_focal_mm")]
+    pub focal_length_mm: f32,
+    /// Optional explicit vertical FOV in degrees (overrides `focal_length_mm` when set).
+    #[serde(default)]
+    pub fov_y_deg: Option<f32>,
+    #[serde(default = "default_near")]
+    pub near: f32,
+    #[serde(default = "default_far")]
+    pub far: f32,
+    /// Physical exposure compensation in EV stops (0.0 neutral, negative darker, positive brighter).
+    #[serde(default)]
+    pub exposure_ev: f32,
+    /// Organic handheld camera micro-shake intensity [0.0..1.0].
+    #[serde(default)]
+    pub handheld_shake: f32,
+    /// Physical lens aperture f-stop (e.g. `1.8`, `2.8`, `4.0`). Set to enable Bokeh Depth of Field.
+    #[serde(default)]
+    pub aperture_fstop: Option<f32>,
+    /// Explicit manual focus distance in meters (overrides auto-focus to camera target).
+    #[serde(default)]
+    pub focus_distance: Option<f32>,
+    /// When `aperture_fstop` is set and `focus_distance` is None, automatically tracks `distance(pos, target)`.
+    #[serde(default = "default_true")]
+    pub auto_focus_target: bool,
+    /// Static position fallback if `keyframes` is empty.
+    #[serde(default = "default_cam_pos")]
+    pub pos: [f32; 3],
+    /// Static look-at target fallback if `keyframes` is empty.
+    #[serde(default = "default_cam_target")]
+    pub target: [f32; 3],
+    #[serde(default)]
+    pub roll_deg: f32,
+    /// Ordered camera keyframes (interpolated smoothly with cubic Hermite / Catmull-Rom easing).
+    #[serde(default)]
+    pub keyframes: Vec<Camera3dKeyframe>,
+}
+
+impl Default for Camera3dSpec {
+    fn default() -> Self {
+        Self {
+            focal_length_mm: default_focal_mm(),
+            fov_y_deg: None,
+            near: default_near(),
+            far: default_far(),
+            exposure_ev: 0.0,
+            handheld_shake: 0.0,
+            aperture_fstop: None,
+            focus_distance: None,
+            auto_focus_target: true,
+            pos: default_cam_pos(),
+            target: default_cam_target(),
+            roll_deg: 0.0,
+            keyframes: Vec::new(),
+        }
+    }
+}
+
+/// Dynamic 3D light sources.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Light3dSpec {
+    Directional {
+        /// Direction the light rays travel (e.g. `[0.4, -1.0, -0.3]`).
+        direction: [f32; 3],
+        #[serde(default = "default_white_rgb")]
+        color: [f32; 3],
+        #[serde(default = "default_dir_intensity")]
+        intensity: f32,
+        #[serde(default = "default_true")]
+        cast_shadow: bool,
+    },
+    Point {
+        pos: [f32; 3],
+        #[serde(default = "default_white_rgb")]
+        color: [f32; 3],
+        /// Optional target color at clip end (enables dramatic sodium -> crimson shifts).
+        #[serde(default)]
+        color_end: Option<[f32; 3]>,
+        #[serde(default = "default_point_intensity")]
+        intensity: f32,
+        #[serde(default = "default_light_range")]
+        range: f32,
+        /// Optional subtle fluorescent flicker strength [0..1].
+        #[serde(default)]
+        flicker: f32,
+    },
+    Spot {
+        pos: [f32; 3],
+        target: [f32; 3],
+        #[serde(default = "default_white_rgb")]
+        color: [f32; 3],
+        #[serde(default)]
+        color_end: Option<[f32; 3]>,
+        #[serde(default = "default_spot_intensity")]
+        intensity: f32,
+        #[serde(default = "default_spot_range")]
+        range: f32,
+        #[serde(default = "default_inner_cone")]
+        inner_cone_deg: f32,
+        #[serde(default = "default_outer_cone")]
+        outer_cone_deg: f32,
+        #[serde(default = "default_true")]
+        cast_shadow: bool,
+        #[serde(default)]
+        flicker: f32,
+    },
+}
+
+/// Primitive geometry kinds for declarative composition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Primitive3dKind {
+    Plane,
+    Box,
+    Sphere,
+    Cylinder,
+}
+
+/// Optional glTF skeletal / node animation playback parameters.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct GltfAnimSpec {
+    /// Animation clip name or index string (defaults to first animation in `.glb`).
+    #[serde(default)]
+    pub clip_name: Option<String>,
+    #[serde(default = "default_one")]
+    pub speed: f32,
+    #[serde(default)]
+    pub start_sec: f32,
+    #[serde(default = "default_true")]
+    pub loop_anim: bool,
+}
+
+/// Keyframed Morph Target / ARKit Blendshape weight track (M1 vertex pipeline + M3 facial performance).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct BlendshapeTrack {
+    pub name: String,
+    #[serde(default)]
+    pub start_weight: f32,
+    #[serde(default)]
+    pub end_weight: f32,
+}
+
+/// Transform keyframe for animated objects.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Transform3dKeyframe {
+    pub at: f32,
+    pub pos: [f32; 3],
+    #[serde(default)]
+    pub rot_deg: [f32; 3],
+    #[serde(default = "default_scale_vec")]
+    pub scale: [f32; 3],
+}
+
+/// Scene object placed inside the 3D world.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Object3dSpec {
+    /// External `glTF 2.0 / .glb` asset (meshes, PBR textures, skinning, morph targets, animations).
+    Gltf {
+        path: PathBuf,
+        #[serde(default)]
+        pos: [f32; 3],
+        #[serde(default)]
+        rot_deg: [f32; 3],
+        #[serde(default = "default_scale_vec")]
+        scale: [f32; 3],
+        #[serde(default)]
+        keyframes: Vec<Transform3dKeyframe>,
+        #[serde(default)]
+        animation: Option<GltfAnimSpec>,
+        #[serde(default)]
+        blendshapes: Vec<BlendshapeTrack>,
+        #[serde(default)]
+        material_overrides: BTreeMap<String, Material3dSpec>,
+        #[serde(default = "default_true")]
+        cast_shadow: bool,
+    },
+    /// Procedural primitive mesh with full PBR material (supports procedural asphalt/concrete/metal textures).
+    Primitive {
+        kind: Primitive3dKind,
+        #[serde(default)]
+        pos: [f32; 3],
+        #[serde(default)]
+        rot_deg: [f32; 3],
+        #[serde(default = "default_scale_vec")]
+        scale: [f32; 3],
+        #[serde(default)]
+        keyframes: Vec<Transform3dKeyframe>,
+        #[serde(default)]
+        material: Material3dSpec,
+        #[serde(default = "default_true")]
+        cast_shadow: bool,
+    },
+}
+
+/// Post-processing tone mapping, bloom, and lens grading parameters.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Post3dSpec {
+    #[serde(default)]
+    pub tone_map: ToneMapMode,
+    #[serde(default = "default_bloom_intensity")]
+    pub bloom_intensity: f32,
+    #[serde(default = "default_bloom_threshold")]
+    pub bloom_threshold: f32,
+    #[serde(default = "default_vignette")]
+    pub vignette: f32,
+    #[serde(default = "default_chroma")]
+    pub chromatic_aberration: f32,
+    #[serde(default = "default_one")]
+    pub saturation: f32,
+    #[serde(default = "default_one")]
+    pub contrast: f32,
+    /// Ground-Truth Ambient Occlusion (GTAO) contact shadow intensity [0.0..1.5].
+    #[serde(default = "default_gtao_intensity")]
+    pub gtao_intensity: f32,
+    /// Screen-Space Reflections (SSR) intensity on wet puddles / glossy surfaces [0.0..1.5].
+    #[serde(default = "default_ssr_intensity")]
+    pub ssr_intensity: f32,
+    /// Maximum physical Bokeh DoF blur radius in pixels at 720p reference height.
+    #[serde(default = "default_max_dof_blur")]
+    pub max_dof_blur_px: f32,
+}
+
+impl Default for Post3dSpec {
+    fn default() -> Self {
+        Self {
+            tone_map: ToneMapMode::Agx,
+            bloom_intensity: default_bloom_intensity(),
+            bloom_threshold: default_bloom_threshold(),
+            vignette: default_vignette(),
+            chromatic_aberration: default_chroma(),
+            saturation: 1.0,
+            contrast: 1.0,
+            gtao_intensity: default_gtao_intensity(),
+            ssr_intensity: default_ssr_intensity(),
+            max_dof_blur_px: default_max_dof_blur(),
+        }
+    }
+}
+
+/// Self-contained specification for a `Layer::Scene3d` clip layer.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Scene3dLayerSpec {
+    #[serde(default)]
+    pub backend: Render3dBackendKind,
+    #[serde(default)]
+    pub quality: Quality3dPreset,
+    /// Optional built-in procedural world preset (`rainy_alley_2008`, `studio_showcase`).
+    #[serde(default)]
+    pub world_preset: Option<String>,
+    #[serde(default)]
+    pub environment: Environment3dSpec,
+    #[serde(default)]
+    pub camera: Camera3dSpec,
+    #[serde(default)]
+    pub lights: Vec<Light3dSpec>,
+    #[serde(default)]
+    pub objects: Vec<Object3dSpec>,
+    #[serde(default)]
+    pub post: Post3dSpec,
+    #[serde(default = "default_scene_seed")]
+    pub seed: u64,
+}
+
+impl Default for Scene3dLayerSpec {
+    fn default() -> Self {
+        Self {
+            backend: Render3dBackendKind::RasterPbr,
+            quality: Quality3dPreset::Standard,
+            world_preset: Some("rainy_alley_2008".into()),
+            environment: Environment3dSpec::default(),
+            camera: Camera3dSpec::default(),
+            lights: Vec::new(),
+            objects: Vec::new(),
+            post: Post3dSpec::default(),
+            seed: default_scene_seed(),
+        }
+    }
+}
+
+fn default_albedo() -> [f32; 4] {
+    [0.8, 0.8, 0.8, 1.0]
+}
+fn default_roughness() -> f32 {
+    0.55
+}
+fn default_one() -> f32 {
+    1.0
+}
+fn default_ior() -> f32 {
+    1.5
+}
+fn default_sun_elevation() -> f32 {
+    24.0
+}
+fn default_sun_azimuth() -> f32 {
+    35.0
+}
+fn default_fog_falloff() -> f32 {
+    0.16
+}
+fn default_fog_color() -> [f32; 3] {
+    [0.08, 0.11, 0.16]
+}
+fn default_focal_mm() -> f32 {
+    35.0
+}
+fn default_near() -> f32 {
+    0.1
+}
+fn default_far() -> f32 {
+    250.0
+}
+fn default_cam_pos() -> [f32; 3] {
+    [0.0, 1.65, 10.0]
+}
+fn default_cam_target() -> [f32; 3] {
+    [0.0, 1.4, 0.0]
+}
+fn default_white_rgb() -> [f32; 3] {
+    [1.0, 0.96, 0.9]
+}
+fn default_dir_intensity() -> f32 {
+    3.5
+}
+fn default_point_intensity() -> f32 {
+    35.0
+}
+fn default_light_range() -> f32 {
+    22.0
+}
+fn default_spot_intensity() -> f32 {
+    85.0
+}
+fn default_spot_range() -> f32 {
+    32.0
+}
+fn default_inner_cone() -> f32 {
+    22.0
+}
+fn default_outer_cone() -> f32 {
+    44.0
+}
+fn default_true() -> bool {
+    true
+}
+fn default_scale_vec() -> [f32; 3] {
+    [1.0, 1.0, 1.0]
+}
+fn default_bloom_intensity() -> f32 {
+    0.22
+}
+fn default_bloom_threshold() -> f32 {
+    1.05
+}
+fn default_vignette() -> f32 {
+    0.26
+}
+fn default_chroma() -> f32 {
+    0.0012
+}
+fn default_scene_seed() -> u64 {
+    20080512
+}
+fn default_volumetric_intensity() -> f32 {
+    0.55
+}
+fn default_volumetric_anisotropy() -> f32 {
+    0.62
+}
+fn default_gtao_intensity() -> f32 {
+    0.78
+}
+fn default_ssr_intensity() -> f32 {
+    0.88
+}
+fn default_max_dof_blur() -> f32 {
+    14.0
+}

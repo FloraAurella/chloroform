@@ -1,0 +1,115 @@
+kind: cinema3d
+title: "黄金时刻海港小岛 — 高精度 1080p 原生 3D 实景样片"
+width: 1920
+height: 1080
+fps: 30
+seed: 20260718
+backend: raster_pbr
+quality: standard
+letterbox: true
+
+audio_beds:
+  - kind: dark_ambient_pad
+    gain: 0.12
+
+shots:
+  - id: s01_harbor_aerial_approach
+    duration: 5.0
+    world_preset: harbor_island
+    environment:
+      sky: golden_hour
+      sun_elevation_deg: 16.0
+      sun_azimuth_deg: 315.0
+      ibl_intensity: 0.78
+      fog_density: 0.0038
+      fog_height_falloff: 0.10
+      fog_color: [0.48, 0.38, 0.36]
+      volumetric_intensity: 0.38
+      volumetric_anisotropy: 0.72
+    camera:
+      focal_length_mm: 26.0
+      far: 950.0
+      exposure_ev: -0.35
+      handheld_shake: 0.06
+      keyframes:
+        - { at: 0.0, pos: [29.0, 17.5, 45.0], target: [-3.0, 10.2, -5.0] }
+        - { at: 1.0, pos: [19.0, 14.5, 38.0], target: [-4.2, 10.8, -5.5] }
+    post:
+      tone_map: agx
+      bloom_intensity: 0.24
+      bloom_threshold: 1.15
+      vignette: 0.22
+      chromatic_aberration: 0.0010
+      saturation: 1.08
+      contrast: 1.06
+      gtao_intensity: 0.85
+      ssr_intensity: 1.10
+    subtitle: "黄昏海风拂过港湾，红白灯塔守望着归港的渔船"
+
+  - id: s02_dockside_boats_glide
+    duration: 4.5
+    world_preset: harbor_island
+    environment:
+      sky: golden_hour
+      sun_elevation_deg: 14.0
+      sun_azimuth_deg: 315.0
+      ibl_intensity: 0.78
+      fog_density: 0.0040
+      fog_height_falloff: 0.10
+      fog_color: [0.50, 0.39, 0.36]
+      volumetric_intensity: 0.42
+      volumetric_anisotropy: 0.74
+    camera:
+      focal_length_mm: 30.0
+      far: 950.0
+      exposure_ev: -0.30
+      handheld_shake: 0.12
+      aperture_fstop: 3.2
+      auto_focus_target: true
+      keyframes:
+        - { at: 0.0, pos: [14.5, 4.2, 20.5], target: [-2.0, 5.0, -2.0] }
+        - { at: 1.0, pos: [5.5, 3.8, 19.2], target: [-6.5, 8.2, -4.5] }
+    post:
+      tone_map: agx
+      bloom_intensity: 0.26
+      bloom_threshold: 1.10
+      vignette: 0.24
+      saturation: 1.08
+      contrast: 1.08
+      gtao_intensity: 0.88
+      ssr_intensity: 1.18
+    subtitle: "波光粼粼的海面映射着灯塔、石砌码头与陶瓦渔村"
+
+  - id: s03_lighthouse_cliff_vista
+    duration: 4.5
+    world_preset: harbor_island
+    environment:
+      sky: golden_hour
+      sun_elevation_deg: 13.0
+      sun_azimuth_deg: 310.0
+      ibl_intensity: 0.75
+      fog_density: 0.0042
+      fog_height_falloff: 0.09
+      fog_color: [0.52, 0.38, 0.34]
+      volumetric_intensity: 0.48
+      volumetric_anisotropy: 0.76
+    camera:
+      focal_length_mm: 32.0
+      far: 950.0
+      exposure_ev: -0.35
+      handheld_shake: 0.08
+      aperture_fstop: 3.5
+      auto_focus_target: true
+      keyframes:
+        - { at: 0.0, pos: [-25.5, 19.5, 16.0], target: [2.0, 4.5, 0.5] }
+        - { at: 1.0, pos: [-19.5, 22.0, 21.0], target: [3.0, 3.5, 2.0] }
+    post:
+      tone_map: agx
+      bloom_intensity: 0.26
+      bloom_threshold: 1.05
+      vignette: 0.22
+      saturation: 1.08
+      contrast: 1.06
+      gtao_intensity: 0.85
+      ssr_intensity: 1.10
+    subtitle: "1080p 原生 GPU 渲染 · 三平面岩层悬崖、曲面渔船与动态物理海面"

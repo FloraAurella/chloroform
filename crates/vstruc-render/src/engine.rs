@@ -94,7 +94,14 @@ pub fn render_timeline_to_mp4(
         "invalid frame interval"
     );
     let t_compile = Instant::now();
-    let bank = Arc::new(CompiledSceneBank::compile(resolved, base_dir)?);
+    let quality_3d = if options.draft_mode {
+        Some(vstruc_core::Quality3dPreset::Preview)
+    } else {
+        None
+    };
+    let bank = Arc::new(CompiledSceneBank::compile_with_3d_quality(
+        resolved, base_dir, quality_3d,
+    )?);
 
     let width = resolved.timeline.spec.width;
     let height = resolved.timeline.spec.height;
@@ -404,7 +411,16 @@ pub fn render_preview_frames(
         total_frames: resolved.total_frames,
         total_duration_sec: resolved.total_duration_sec,
     };
-    let bank = Arc::new(CompiledSceneBank::compile(&subset_resolved, base_dir)?);
+    let quality_3d = if draft_fx {
+        Some(vstruc_core::Quality3dPreset::Preview)
+    } else {
+        None
+    };
+    let bank = Arc::new(CompiledSceneBank::compile_with_3d_quality(
+        &subset_resolved,
+        base_dir,
+        quality_3d,
+    )?);
     let crt_lut = resolved.timeline.global_fx.iter().find_map(|fx| match fx {
         EffectConfig::Crt {
             scanlines,

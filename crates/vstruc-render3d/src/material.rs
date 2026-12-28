@@ -1,0 +1,1106 @@
+//! PBR material definitions, external texture decoding, and procedural real-world PBR texture synthesis.
+
+use anyhow::{Context, Result};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use vstruc_core::{Material3dSpec, ProceduralMaterialKind, ShadingModel3d};
+
+#[derive(Debug, Clone)]
+pub struct CpuTexture {
+    pub width: u32,
+    pub height: u32,
+    pub srgb: bool,
+    pub rgba: Vec<u8>,
+}
+
+impl CpuTexture {
+    pub fn solid_rgba(r: u8, g: u8, b: u8, a: u8, srgb: bool) -> Self {
+        Self {
+            width: 1,
+            height: 1,
+            srgb,
+            rgba: vec![r, g, b, a],
+        }
+    }
+
+    pub fn white_srgb() -> Self {
+        Self::solid_rgba(255, 255, 255, 255, true)
+    }
+
+    pub fn flat_normal() -> Self {
+        Self::solid_rgba(128, 128, 255, 255, false)
+    }
+
+    pub fn default_orm() -> Self {
+        // R = AO (1.0), G = Roughness (1.0, multiplied by factor), B = Metallic (1.0, multiplied by factor)
+        Self::solid_rgba(255, 255, 255, 255, false)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CpuMaterial {
+    pub name: String,
+    pub shading_model: ShadingModel3d,
+    pub base_color: [f32; 4],
+    pub roughness: f32,
+    pub metallic: f32,
+    pub emissive: [f32; 3],
+    pub uv_scale: f32,
+    pub ior: f32,
+    pub alpha_cutoff: f32,
+    pub albedo_tex: CpuTexture,
+    pub normal_tex: CpuTexture,
+    /// Packed ORM texture: R = Ambient Occlusion, G = Roughness, B = Metallic (glTF 2.0 convention!).
+    pub orm_tex: CpuTexture,
+    pub emissive_tex: CpuTexture,
+}
+
+impl Default for CpuMaterial {
+    fn default() -> Self {
+        Self {
+            name: "default".into(),
+            shading_model: ShadingModel3d::StandardPbr,
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            roughness: 0.55,
+            metallic: 0.0,
+            emissive: [0.0, 0.0, 0.0],
+            uv_scale: 1.0,
+            ior: 1.5,
+            alpha_cutoff: 0.0,
+            albedo_tex: CpuTexture::white_srgb(),
+            normal_tex: CpuTexture::flat_normal(),
+            orm_tex: CpuTexture::default_orm(),
+            emissive_tex: CpuTexture::white_srgb(),
+        }
+    }
+}
+
+pub fn build_material_from_spec(
+    name: impl Into<String>,
+    spec: &Material3dSpec,
+    base_dir: &Path,
+) -> Result<CpuMaterial> {
+    let mut mat = if let Some(kind) = spec.procedural {
+        generate_procedural_pbr(kind, 512)
+    } else {
+        CpuMaterial::default()
+    };
+    mat.name = name.into();
+    mat.shading_model = spec.shading_model;
+    mat.uv_scale = spec.uv_scale.max(0.01);
+    mat.ior = spec.ior;
+    mat.emissive = [
+        spec.emissive[0] * spec.emissive_strength,
+        spec.emissive[1] * spec.emissive_strength,
+        spec.emissive[2] * spec.emissive_strength,
+    ];
+
+    // If procedural wasn't used, apply scalar base_color / roughness / metallic directly.
+    // If procedural WAS used, let base_color act as a tint when user customized it from default [0.8; 3].
+    if spec.procedural.is_none() {
+        mat.base_color = spec.base_color;
+        mat.roughness = spec.roughness.clamp(0.03, 1.0);
+        mat.metallic = spec.metallic.clamp(0.0, 1.0);
+    } else {
+        let is_default_tint = (spec.base_color[0] - 0.8).abs() < 1e-3
+            && (spec.base_color[1] - 0.8).abs() < 1e-3
+            && (spec.base_color[2] - 0.8).abs() < 1e-3;
+        if !is_default_tint {
+            mat.base_color = spec.base_color;
+        }
+    }
+
+    if let Some(p) = &spec.albedo_map {
+        mat.albedo_tex = load_texture_file(&resolve_path(p, base_dir), true)?;
+    }
+    if let Some(p) = &spec.normal_map {
+        mat.normal_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+    }
+    if let Some(p) = &spec.roughness_metallic_map {
+        mat.orm_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+    }
+    Ok(mat)
+}
+
+fn resolve_path(p: &Path, base_dir: &Path) -> std::path::PathBuf {
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base_dir.join(p)
+    }
+}
+
+pub fn load_texture_file(path: &Path, srgb: bool) -> Result<CpuTexture> {
+    let img = image::open(path)
+        .with_context(|| format!("Failed to load 3D PBR texture {}", path.display()))?
+        .to_rgba8();
+    let (width, height) = img.dimensions();
+    Ok(CpuTexture {
+        width,
+        height,
+        srgb,
+        rgba: img.into_raw(),
+    })
+}
+
+/// Deterministic tileable hash & fBm noise for seamless real-world PBR textures.
+#[inline]
+fn hash2(x: i32, y: i32, seed: u32) -> f32 {
+    let mut h = (x as u32)
+        .wrapping_mul(374761393)
+        .wrapping_add((y as u32).wrapping_mul(668265263))
+        .wrapping_add(seed.wrapping_mul(1442695041));
+    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+    ((h ^ (h >> 16)) & 0x00ff_ffff) as f32 / 16_777_215.0
+}
+
+fn tile_value_noise(u: f32, v: f32, period: i32, seed: u32) -> f32 {
+    let x = u * period as f32;
+    let y = v * period as f32;
+    let xi = x.floor() as i32;
+    let yi = y.floor() as i32;
+    let xf = x - xi as f32;
+    let yf = y - yi as f32;
+    let sx = xf * xf * (3.0 - 2.0 * xf);
+    let sy = yf * yf * (3.0 - 2.0 * yf);
+    let x0 = xi.rem_euclid(period);
+    let x1 = (xi + 1).rem_euclid(period);
+    let y0 = yi.rem_euclid(period);
+    let y1 = (yi + 1).rem_euclid(period);
+    let n00 = hash2(x0, y0, seed);
+    let n10 = hash2(x1, y0, seed);
+    let n01 = hash2(x0, y1, seed);
+    let n11 = hash2(x1, y1, seed);
+    let nx0 = n00 + (n10 - n00) * sx;
+    let nx1 = n01 + (n11 - n01) * sx;
+    nx0 + (nx1 - nx0) * sy
+}
+
+fn tile_fbm(u: f32, v: f32, base_period: i32, octaves: u32, seed: u32) -> f32 {
+    let mut sum = 0.0f32;
+    let mut amp = 0.5f32;
+    let mut norm = 0.0f32;
+    let mut p = base_period.max(1);
+    for o in 0..octaves {
+        sum += amp * tile_value_noise(u, v, p, seed.wrapping_add(o * 97));
+        norm += amp;
+        amp *= 0.5;
+        p *= 2;
+    }
+    sum / norm.max(1e-5)
+}
+
+fn height_to_normal_map_rect(heights: &[f32], w: u32, h: u32, strength: f32) -> CpuTexture {
+    let sw = w as usize;
+    let sh = h as usize;
+    let mut rgba = vec![0u8; sw * sh * 4];
+    for y in 0..sh {
+        let ym = (y + sh - 1) % sh;
+        let yp = (y + 1) % sh;
+        for x in 0..sw {
+            let xm = (x + sw - 1) % sw;
+            let xp = (x + 1) % sw;
+            let tl = heights[ym * sw + xm];
+            let t = heights[ym * sw + x];
+            let tr = heights[ym * sw + xp];
+            let l = heights[y * sw + xm];
+            let r = heights[y * sw + xp];
+            let bl = heights[yp * sw + xm];
+            let b = heights[yp * sw + x];
+            let br = heights[yp * sw + xp];
+            let dx = ((tr + 2.0 * r + br) - (tl + 2.0 * l + bl)) * 0.25;
+            let dy = ((bl + 2.0 * b + br) - (tl + 2.0 * t + tr)) * 0.25;
+            let nx = -dx * strength;
+            let ny = -dy * strength;
+            let nz = 1.0f32;
+            let inv = 1.0 / (nx * nx + ny * ny + nz * nz).sqrt();
+            let idx = (y * sw + x) * 4;
+            rgba[idx] = ((nx * inv * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8;
+            rgba[idx + 1] = ((ny * inv * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8;
+            rgba[idx + 2] = ((nz * inv * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8;
+            rgba[idx + 3] = 255;
+        }
+    }
+    CpuTexture {
+        width: w,
+        height: h,
+        srgb: false,
+        rgba,
+    }
+}
+
+fn height_to_normal_map(heights: &[f32], size: u32, strength: f32) -> CpuTexture {
+    height_to_normal_map_rect(heights, size, size, strength)
+}
+
+/// Generates (and process-caches) seamless procedural real-world Albedo + Normal + ORM PBR materials.
+pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMaterial {
+    static CACHE: OnceLock<Mutex<HashMap<(u8, u32), CpuMaterial>>> = OnceLock::new();
+    let kind_id = match kind {
+        ProceduralMaterialKind::WetAsphalt => 0,
+        ProceduralMaterialKind::WeatheredConcrete => 1,
+        ProceduralMaterialKind::RedBrick => 2,
+        ProceduralMaterialKind::BrushedMetal => 3,
+        ProceduralMaterialKind::RustedIron => 4,
+        ProceduralMaterialKind::WetWood => 5,
+        ProceduralMaterialKind::StudioPlaster => 6,
+    };
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&(kind_id, size)) {
+            return hit.clone();
+        }
+    }
+
+    let s = size as usize;
+    let mut albedo = vec![0u8; s * s * 4];
+    let mut orm = vec![0u8; s * s * 4];
+    let mut height = vec![0.0f32; s * s];
+    let mut normal_strength = 2.4f32;
+
+    for y in 0..s {
+        let v = y as f32 / s as f32;
+        for x in 0..s {
+            let u = x as f32 / s as f32;
+            let idx = (y * s + x) * 4;
+            match kind {
+                ProceduralMaterialKind::WetAsphalt => {
+                    normal_strength = 1.25;
+                    let puddle_field = tile_fbm(u, v, 3, 4, 11);
+                    let grit = tile_fbm(u, v, 32, 3, 29);
+                    let fine = tile_value_noise(u, v, 96, 53);
+                    // Smoothstep puddle mask: wider rain-slicked sheets with mirror-smooth puddles for vivid SSR
+                    let puddle = ((0.57 - puddle_field) / 0.17).clamp(0.0, 1.0);
+                    let puddle_smooth = puddle * puddle * (3.0 - 2.0 * puddle);
+
+                    let dry_base = 0.042 + grit * 0.036 + fine * 0.018;
+                    let wet_darken = 1.0 - puddle_smooth * 0.58;
+                    let r = dry_base * wet_darken * 0.96;
+                    let g = dry_base * wet_darken * 1.00;
+                    let b = dry_base * wet_darken * 1.08;
+
+                    let rough = (0.36 - grit * 0.08) * (1.0 - puddle_smooth) + 0.025 * puddle_smooth;
+                    let ao = 0.80 + grit * 0.20;
+                    height[y * s + x] = (grit * 0.50 + fine * 0.50) * (1.0 - puddle_smooth * 0.97);
+
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+
+                    orm[idx] = (ao.clamp(0.0, 1.0) * 255.0) as u8;
+                    orm[idx + 1] = (rough.clamp(0.03, 1.0) * 255.0) as u8;
+                    orm[idx + 2] = 0; // non-metal
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::WeatheredConcrete => {
+                    normal_strength = 0.72;
+                    let macro_n = tile_fbm(u, v, 4, 4, 101);
+                    let streaks = tile_fbm(u * 2.0, v * 0.25, 6, 3, 131);
+                    let pores = tile_value_noise(u, v, 72, 173);
+                    let seam_y = ((v * 4.0).fract() - 0.5).abs();
+                    let seam = if seam_y > 0.488 { 0.28 } else { 0.0 };
+
+                    let grime = (1.0 - streaks * 0.32).clamp(0.58, 1.0);
+                    let base = (0.20 + macro_n * 0.10 + pores * 0.025 - seam * 0.08) * grime;
+                    let r = base * 0.96;
+                    let g = base * 0.99;
+                    let b = base * 1.03;
+                    let rough = (0.76 + (1.0 - macro_n) * 0.16 + seam * 0.10).clamp(0.48, 0.96);
+                    let ao = (0.78 + macro_n * 0.22 - seam * 0.35).clamp(0.35, 1.0);
+                    height[y * s + x] = macro_n * 0.25 + pores * 0.55 - seam * 0.8;
+
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+
+                    orm[idx] = (ao * 255.0) as u8;
+                    orm[idx + 1] = (rough * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::RedBrick => {
+                    normal_strength = 3.2;
+                    let rows = 8.0;
+                    let cols = 4.0;
+                    let row = (v * rows).floor() as i32;
+                    let u_off = u + if row % 2 == 0 { 0.0 } else { 0.5 / cols };
+                    let col = (u_off * cols).floor() as i32;
+                    let fx = (u_off * cols).fract();
+                    let fy = (v * rows).fract();
+                    let mortar = fx < 0.06 || fy < 0.10;
+                    let brick_var = hash2(col.rem_euclid(4), row.rem_euclid(8), 211);
+                    let grain = tile_fbm(u, v, 24, 3, 223);
+
+                    let (r, g, b, rough, h, ao) = if mortar {
+                        let m = 0.18 + grain * 0.06;
+                        (m, m * 0.98, m * 0.94, 0.94, 0.15 + grain * 0.1, 0.58)
+                    } else {
+                        let br = 0.22 + brick_var * 0.12 + grain * 0.05;
+                        let bg = 0.08 + brick_var * 0.04 + grain * 0.025;
+                        let bb = 0.055 + grain * 0.02;
+                        (br, bg, bb, 0.78 + grain * 0.12, 0.78 + grain * 0.2, 0.92)
+                    };
+                    height[y * s + x] = h;
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = (ao * 255.0) as u8;
+                    orm[idx + 1] = (rough * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::BrushedMetal => {
+                    normal_strength = 0.35;
+                    let streak = tile_fbm(u * 0.5, v * 28.0, 10, 3, 307);
+                    let micro = tile_value_noise(u, v, 32, 313);
+                    let base = 0.64 + streak * 0.08 + micro * 0.015;
+                    height[y * s + x] = streak * 0.85 + micro * 0.15;
+                    albedo[idx] = to_srgb_u8(base * 0.97);
+                    albedo[idx + 1] = to_srgb_u8(base * 0.985);
+                    albedo[idx + 2] = to_srgb_u8(base * 1.01);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = 245;
+                    orm[idx + 1] = ((0.18 + streak * 0.14) * 255.0) as u8;
+                    orm[idx + 2] = 244; // metallic
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::RustedIron => {
+                    normal_strength = 2.6;
+                    let rust_mask = tile_fbm(u, v, 5, 4, 401);
+                    let grain = tile_fbm(u, v, 24, 3, 419);
+                    let rust = ((rust_mask - 0.44) / 0.18).clamp(0.0, 1.0);
+                    let r = 0.10 * (1.0 - rust) + (0.24 + grain * 0.10) * rust;
+                    let g = 0.11 * (1.0 - rust) + (0.09 + grain * 0.04) * rust;
+                    let b = 0.12 * (1.0 - rust) + 0.04 * rust;
+                    let rough = 0.42 * (1.0 - rust) + 0.88 * rust;
+                    let metal = 0.85 * (1.0 - rust) + 0.08 * rust;
+                    height[y * s + x] = grain * 0.45 + rust * 0.45;
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.75 + grain * 0.25) * 255.0) as u8;
+                    orm[idx + 1] = (rough * 255.0) as u8;
+                    orm[idx + 2] = (metal * 255.0) as u8;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::WetWood => {
+                    normal_strength = 1.8;
+                    let grain = tile_fbm(u * 0.5, v * 6.0, 6, 4, 509);
+                    let plank_seam = ((u * 4.0).fract() < 0.03) as i32 as f32;
+                    let r = (0.14 + grain * 0.09) * (1.0 - plank_seam * 0.6);
+                    let g = (0.085 + grain * 0.05) * (1.0 - plank_seam * 0.6);
+                    let b = (0.05 + grain * 0.025) * (1.0 - plank_seam * 0.6);
+                    height[y * s + x] = grain * 0.6 - plank_seam * 0.6;
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.92 - plank_seam * 0.4) * 255.0) as u8;
+                    orm[idx + 1] = ((0.30 + grain * 0.22) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::StudioPlaster => {
+                    normal_strength = 0.7;
+                    let n = tile_fbm(u, v, 8, 3, 613);
+                    let base = 0.58 + n * 0.07;
+                    height[y * s + x] = n;
+                    albedo[idx] = to_srgb_u8(base);
+                    albedo[idx + 1] = to_srgb_u8(base * 0.99);
+                    albedo[idx + 2] = to_srgb_u8(base * 0.97);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = 245;
+                    orm[idx + 1] = ((0.68 + n * 0.14) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+            }
+        }
+    }
+
+    let normal_tex = height_to_normal_map(&height, size, normal_strength);
+    let mat = CpuMaterial {
+        name: format!("procedural_{kind:?}"),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0, // Driven directly by ORM green channel
+        metallic: 1.0,  // Driven directly by ORM blue channel
+        emissive: [0.0, 0.0, 0.0],
+        uv_scale: 1.0,
+        ior: 1.5,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture::white_srgb(),
+    };
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert((kind_id, size), mat.clone());
+    }
+    mat
+}
+
+/// Generates a weathered illuminated retro Chinese shop signboard texture (beveled acrylic panel,
+/// neon tube perimeter border, vertical CJK-inspired glowing strokes, fluorescent backing gradient,
+/// and rain-streak grime edges) so street lightboxes never read as flat emissive slabs.
+pub fn generate_retro_sign_material(
+    name: &str,
+    neon_rgb: [f32; 3],
+    accent_rgb: [f32; 3],
+    strength: f32,
+    variant: u32,
+) -> CpuMaterial {
+    let w = 256u32;
+    let h = 512u32;
+    let mut albedo = vec![0u8; (w * h * 4) as usize];
+    let mut emissive = vec![0u8; (w * h * 4) as usize];
+    let mut orm = vec![0u8; (w * h * 4) as usize];
+    let mut height = vec![0.5f32; (w * h) as usize];
+
+    for y in 0..h {
+        let v = y as f32 / h as f32;
+        for x in 0..w {
+            let u = x as f32 / w as f32;
+            let idx = ((y * w + x) * 4) as usize;
+            let grime = tile_fbm(u * 1.5, v * 0.8, 6, 3, 701 + variant * 19);
+            let drip = tile_fbm(u * 4.0, v * 0.4, 5, 3, 733 + variant * 23);
+
+            // Outer dark metallic rim
+            let edge_x = u.min(1.0 - u);
+            let edge_y = v.min(1.0 - v);
+            let is_frame = edge_x < 0.055 || edge_y < 0.028;
+
+            // Glowing inner neon perimeter strip
+            let is_border = !is_frame
+                && ((edge_x > 0.08 && edge_x < 0.115 && edge_y > 0.04)
+                    || (edge_y > 0.04 && edge_y < 0.058 && edge_x > 0.08));
+
+            // 3 stacked vertical CJK-like graphic blocks (stylized strokes inside acrylic face)
+            let mut glyph = 0.0f32;
+            if u > 0.22 && u < 0.78 && v > 0.12 && v < 0.88 {
+                let cell_v = ((v - 0.12) / 0.76 * 3.0).fract();
+                let cell_idx = ((v - 0.12) / 0.76 * 3.0).floor() as u32;
+                let lu = (u - 0.22) / 0.56;
+                let lv = cell_v;
+                if lv > 0.10 && lv < 0.90 {
+                    let hbar1 = (lv - 0.24).abs() < 0.065 && lu > 0.12 && lu < 0.88;
+                    let hbar2 = (lv - 0.52).abs() < 0.06 && lu > 0.18 && lu < 0.82;
+                    let hbar3 = (lv - 0.80).abs() < 0.065 && lu > 0.10 && lu < 0.90;
+                    let vbar_c = (lu - 0.50).abs() < 0.065 && lv > 0.16 && lv < 0.84;
+                    let vbar_l = (lu - 0.24).abs() < 0.055 && lv > 0.24 && lv < 0.78;
+                    let vbar_r = (lu - 0.76).abs() < 0.055 && lv > 0.24 && lv < 0.78;
+                    let hit = match (cell_idx + variant) % 3 {
+                        0 => hbar1 || hbar2 || hbar3 || vbar_c,
+                        1 => hbar1 || hbar3 || vbar_l || vbar_r || hbar2,
+                        _ => hbar1 || vbar_l || vbar_c || hbar3,
+                    };
+                    if hit {
+                        glyph = 1.0;
+                    }
+                }
+            }
+
+            // Internal fluorescent tube glow bands (slight brightness falloff near top/bottom grime)
+            let tube = 0.72 + 0.28 * (1.0 - (u - 0.5).abs() * 1.4).clamp(0.0, 1.0);
+            let dirt_mask = (1.0 - (grime * 0.28 + drip * 0.22)).clamp(0.45, 1.0);
+
+            let (ar, ag, ab, er, eg, eb, rough, metal, hval) = if is_frame {
+                (0.06, 0.065, 0.075, 0.0, 0.0, 0.0, 0.45, 0.8, 0.85)
+            } else if is_border {
+                (
+                    accent_rgb[0],
+                    accent_rgb[1],
+                    accent_rgb[2],
+                    accent_rgb[0] * 1.15 * dirt_mask,
+                    accent_rgb[1] * 1.15 * dirt_mask,
+                    accent_rgb[2] * 1.15 * dirt_mask,
+                    0.18,
+                    0.0,
+                    0.65,
+                )
+            } else if glyph > 0.5 {
+                // Dark crisp high-contrast lettering on illuminated acrylic lightbox
+                let glow_bleed = 0.18 * dirt_mask;
+                (
+                    0.05,
+                    0.05,
+                    0.06,
+                    neon_rgb[0] * glow_bleed,
+                    neon_rgb[1] * glow_bleed,
+                    neon_rgb[2] * glow_bleed,
+                    0.22,
+                    0.0,
+                    0.56,
+                )
+            } else {
+                let panel_g = tube * dirt_mask;
+                (
+                    neon_rgb[0] * 0.85,
+                    neon_rgb[1] * 0.85,
+                    neon_rgb[2] * 0.85,
+                    neon_rgb[0] * panel_g,
+                    neon_rgb[1] * panel_g,
+                    neon_rgb[2] * panel_g,
+                    0.14 + grime * 0.18,
+                    0.0,
+                    0.50,
+                )
+            };
+
+            height[(y * w + x) as usize] = hval;
+            albedo[idx] = to_srgb_u8(ar);
+            albedo[idx + 1] = to_srgb_u8(ag);
+            albedo[idx + 2] = to_srgb_u8(ab);
+            albedo[idx + 3] = 255;
+            emissive[idx] = to_srgb_u8(er);
+            emissive[idx + 1] = to_srgb_u8(eg);
+            emissive[idx + 2] = to_srgb_u8(eb);
+            emissive[idx + 3] = 255;
+            orm[idx] = 240;
+            orm[idx + 1] = (rough * 255.0) as u8;
+            orm[idx + 2] = (metal * 255.0) as u8;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    let normal_tex = height_to_normal_map_rect(&height, w, h, 1.2);
+    CpuMaterial {
+        name: name.into(),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 1.0,
+        emissive: [strength, strength, strength],
+        uv_scale: 1.0,
+        ior: 1.5,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: w,
+            height: h,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: w,
+            height: h,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture {
+            width: w,
+            height: h,
+            srgb: true,
+            rgba: emissive,
+        },
+    }
+}
+
+/// Generates a warm lived-in apartment window texture with draped curtain folds, ceiling-lamp
+/// interior gradient, and dark window-sash crossbars.
+pub fn generate_lit_window_material(name: &str, warm_rgb: [f32; 3], strength: f32, seed: u32) -> CpuMaterial {
+    let size = 256u32;
+    let mut albedo = vec![0u8; (size * size * 4) as usize];
+    let mut emissive = vec![0u8; (size * size * 4) as usize];
+    let mut orm = vec![0u8; (size * size * 4) as usize];
+
+    for y in 0..size {
+        let v = y as f32 / size as f32;
+        for x in 0..size {
+            let u = x as f32 / size as f32;
+            let idx = ((y * size + x) * 4) as usize;
+            // Mullion bars (vertical center + horizontal transom)
+            let is_mullion = (u - 0.5).abs() < 0.028 || (v - 0.32).abs() < 0.028;
+            // Draped curtains along left and right edges with soft vertical pleats
+            let curtain_w = 0.24 + 0.05 * (v * 3.14159).sin();
+            let in_curtain = u < curtain_w || u > (1.0 - curtain_w);
+            let pleat = 0.65 + 0.35 * (u * 48.0 + seed as f32).sin();
+
+            // Interior warm room light gradient (brighter ceiling lamp upper-center, dimmer floor)
+            let dx = (u - 0.5) * 1.3;
+            let dy = (v - 0.26) * 1.25;
+            let lamp_glow = (1.0 - (dx * dx + dy * dy).sqrt()).clamp(0.18, 1.0);
+            let room_n = tile_fbm(u, v, 4, 3, 911 + seed);
+
+            let lum = if is_mullion {
+                0.02
+            } else if in_curtain {
+                lamp_glow * (0.28 + 0.20 * pleat)
+            } else {
+                lamp_glow * (0.78 + 0.22 * room_n)
+            };
+
+            let r = warm_rgb[0] * lum;
+            let g = warm_rgb[1] * lum * (0.94 + 0.06 * lamp_glow);
+            let b = warm_rgb[2] * lum * (0.82 + 0.18 * lamp_glow);
+
+            albedo[idx] = to_srgb_u8(r.min(1.0));
+            albedo[idx + 1] = to_srgb_u8(g.min(1.0));
+            albedo[idx + 2] = to_srgb_u8(b.min(1.0));
+            albedo[idx + 3] = 255;
+            emissive[idx] = to_srgb_u8(r.min(1.0));
+            emissive[idx + 1] = to_srgb_u8(g.min(1.0));
+            emissive[idx + 2] = to_srgb_u8(b.min(1.0));
+            emissive[idx + 3] = 255;
+            orm[idx] = 255;
+            orm[idx + 1] = if is_mullion { 210 } else { 24 }; // glossy glass pane
+            orm[idx + 2] = 0;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    CpuMaterial {
+        name: name.into(),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        emissive: [strength, strength, strength],
+        uv_scale: 1.0,
+        ior: 1.52,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex: CpuTexture::flat_normal(),
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: emissive,
+        },
+    }
+}
+
+/// Generates a weathered Mediterranean terracotta barrel-tile roof PBR material (512x512).
+pub fn generate_terracotta_tiles_material(size: u32) -> CpuMaterial {
+    let s = size as usize;
+    let mut albedo = vec![0u8; s * s * 4];
+    let mut orm = vec![0u8; s * s * 4];
+    let mut height = vec![0.0f32; s * s];
+
+    for y in 0..s {
+        let v = y as f32 / s as f32;
+        for x in 0..s {
+            let u = x as f32 / s as f32;
+            let idx = (y * s + x) * 4;
+            let cols = 10.0;
+            let rows = 8.0;
+            let col = (u * cols).floor() as i32;
+            let row = (v * rows).floor() as i32;
+            let fx = (u * cols).fract();
+            let fy = (v * rows).fract();
+            // Arched semicircular barrel clay tile cross-section + stepped overlap lip
+            let arch = ((fx * std::f32::consts::PI).sin()).max(0.0);
+            let lip = (1.0 - fy * 0.55).clamp(0.35, 1.0);
+            let groove = if fy < 0.08 { 0.35 } else { 1.0 };
+            let tile_var = hash2(col.rem_euclid(10), row.rem_euclid(8), 809);
+            let lichen = tile_fbm(u, v, 8, 3, 821);
+
+            let h = (arch * 0.72 + lip * 0.28) * groove;
+            height[y * s + x] = h;
+
+            let shade = (0.72 + tile_var * 0.34 - (1.0 - groove) * 0.35) * (0.85 + lichen * 0.2);
+            let r = (0.42 * shade).clamp(0.05, 0.9);
+            let g = (0.16 * shade + tile_var * 0.04).clamp(0.03, 0.8);
+            let b = (0.09 * shade).clamp(0.02, 0.7);
+            let ao = (0.45 + arch * 0.45) * groove;
+            let rough = (0.72 + (1.0 - tile_var) * 0.16).clamp(0.5, 0.95);
+
+            albedo[idx] = to_srgb_u8(r);
+            albedo[idx + 1] = to_srgb_u8(g);
+            albedo[idx + 2] = to_srgb_u8(b);
+            albedo[idx + 3] = 255;
+            orm[idx] = (ao.clamp(0.25, 1.0) * 255.0) as u8;
+            orm[idx + 1] = (rough * 255.0) as u8;
+            orm[idx + 2] = 0;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    let normal_tex = height_to_normal_map(&height, size, 2.8);
+    CpuMaterial {
+        name: "terracotta_tiles".into(),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        emissive: [0.0; 3],
+        uv_scale: 1.0,
+        ior: 1.5,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture::white_srgb(),
+    }
+}
+
+/// Generates weathered coastal ashlar harbor stone blocks (quay seawalls & stone cottages).
+pub fn generate_harbor_stone_material(size: u32) -> CpuMaterial {
+    let s = size as usize;
+    let mut albedo = vec![0u8; s * s * 4];
+    let mut orm = vec![0u8; s * s * 4];
+    let mut height = vec![0.0f32; s * s];
+
+    for y in 0..s {
+        let v = y as f32 / s as f32;
+        for x in 0..s {
+            let u = x as f32 / s as f32;
+            let idx = (y * s + x) * 4;
+            let rows = 6.0;
+            let cols = 3.0;
+            let row = (v * rows).floor() as i32;
+            let u_off = u + if row % 2 == 0 { 0.0 } else { 0.5 / cols };
+            let col = (u_off * cols).floor() as i32;
+            let fx = (u_off * cols).fract();
+            let fy = (v * rows).fract();
+            let grain = tile_fbm(u, v, 18, 4, 853);
+            let edge_d = fx.min(1.0 - fx).min(fy.min(1.0 - fy) * 0.7);
+            let mortar = edge_d < 0.045;
+            let stone_v = hash2(col.rem_euclid(3), row.rem_euclid(6), 863);
+            let moss = tile_fbm(u * 2.0, v * 2.0, 5, 3, 877);
+
+            let (r, g, b, rough, h, ao) = if mortar {
+                (0.16, 0.155, 0.145, 0.94, 0.18 + grain * 0.1, 0.48)
+            } else {
+                let warm = 0.28 + stone_v * 0.16 + grain * 0.08;
+                let moss_mix = ((moss - 0.58) / 0.20).clamp(0.0, 0.35);
+                let sr = warm * 1.04 * (1.0 - moss_mix) + 0.10 * moss_mix;
+                let sg = warm * 0.98 * (1.0 - moss_mix) + 0.16 * moss_mix;
+                let sb = warm * 0.88 * (1.0 - moss_mix) + 0.08 * moss_mix;
+                (
+                    sr,
+                    sg,
+                    sb,
+                    (0.76 + grain * 0.16).clamp(0.55, 0.95),
+                    0.72 + grain * 0.25 + (edge_d * 2.0).min(0.15),
+                    0.82 + grain * 0.18,
+                )
+            };
+            height[y * s + x] = h;
+            albedo[idx] = to_srgb_u8(r);
+            albedo[idx + 1] = to_srgb_u8(g);
+            albedo[idx + 2] = to_srgb_u8(b);
+            albedo[idx + 3] = 255;
+            orm[idx] = (ao.clamp(0.25, 1.0) * 255.0) as u8;
+            orm[idx + 1] = (rough * 255.0) as u8;
+            orm[idx + 2] = 0;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    let normal_tex = height_to_normal_map(&height, size, 2.4);
+    CpuMaterial {
+        name: "harbor_stone".into(),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        emissive: [0.0; 3],
+        uv_scale: 1.0,
+        ior: 1.5,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture::white_srgb(),
+    }
+}
+
+/// Generates sun-baked weathered coastal lime plaster (warm cream / ochre / salmon walls).
+pub fn generate_coastal_plaster_material(name: &str, tint: [f32; 3], size: u32, seed: u32) -> CpuMaterial {
+    let s = size as usize;
+    let mut albedo = vec![0u8; s * s * 4];
+    let mut orm = vec![0u8; s * s * 4];
+    let mut height = vec![0.0f32; s * s];
+
+    for y in 0..s {
+        let v = y as f32 / s as f32;
+        for x in 0..s {
+            let u = x as f32 / s as f32;
+            let idx = (y * s + x) * 4;
+            let patch = tile_fbm(u, v, 4, 3, 901 + seed);
+            let grain = tile_value_noise(u, v, 24, 919 + seed);
+            let damp_base = (1.0 - (1.0 - v).powf(4.0) * 0.22).clamp(0.74, 1.0);
+            let k = (0.82 + patch * 0.20 + grain * 0.025) * damp_base;
+            height[y * s + x] = patch * 0.80 + grain * 0.20;
+            albedo[idx] = to_srgb_u8(tint[0] * k);
+            albedo[idx + 1] = to_srgb_u8(tint[1] * k);
+            albedo[idx + 2] = to_srgb_u8(tint[2] * k);
+            albedo[idx + 3] = 255;
+            orm[idx] = ((0.88 + patch * 0.12) * 255.0) as u8;
+            orm[idx + 1] = ((0.76 + (1.0 - patch) * 0.14) * 255.0) as u8;
+            orm[idx + 2] = 0;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    let normal_tex = height_to_normal_map(&height, size, 0.55);
+    CpuMaterial {
+        name: name.into(),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        emissive: [0.0; 3],
+        uv_scale: 1.0,
+        ior: 1.5,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture::white_srgb(),
+    }
+}
+
+/// Generates weathered red-and-white painted maritime lighthouse masonry bands.
+pub fn generate_lighthouse_tower_material(size: u32) -> CpuMaterial {
+    let s = size as usize;
+    let mut albedo = vec![0u8; s * s * 4];
+    let mut orm = vec![0u8; s * s * 4];
+    let mut height = vec![0.0f32; s * s];
+
+    for y in 0..s {
+        let v = y as f32 / s as f32;
+        for x in 0..s {
+            let u = x as f32 / s as f32;
+            let idx = (y * s + x) * 4;
+            let wear = tile_fbm(u, v, 6, 3, 941);
+            let grain = tile_value_noise(u, v, 24, 953);
+            let streak = tile_fbm(u * 3.0, v * 0.5, 6, 3, 967);
+            let band = ((v * 5.0).floor() as i32) % 2 == 1;
+            let salt = (1.0 - streak * 0.18).clamp(0.76, 1.0);
+            let (r, g, b) = if band {
+                (0.58 * salt, 0.10 * salt, 0.08 * salt)
+            } else {
+                let w = (0.80 + wear * 0.10) * salt;
+                (w, w * 0.97, w * 0.92)
+            };
+            height[y * s + x] = wear * 0.78 + grain * 0.22;
+            albedo[idx] = to_srgb_u8(r);
+            albedo[idx + 1] = to_srgb_u8(g);
+            albedo[idx + 2] = to_srgb_u8(b);
+            albedo[idx + 3] = 255;
+            orm[idx] = ((0.86 + wear * 0.14) * 255.0) as u8;
+            orm[idx + 1] = ((0.64 + wear * 0.20) * 255.0) as u8;
+            orm[idx + 2] = 0;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    let normal_tex = height_to_normal_map(&height, size, 0.55);
+    CpuMaterial {
+        name: "lighthouse_masonry".into(),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        emissive: [0.0; 3],
+        uv_scale: 1.0,
+        ior: 1.5,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture::white_srgb(),
+    }
+}
+
+/// Generates weathered maritime painted fishing-boat hull (red anti-fouling lower hull + white/navy strakes).
+pub fn generate_boat_hull_material(name: &str, top_rgb: [f32; 3], size: u32) -> CpuMaterial {
+    let s = size as usize;
+    let mut albedo = vec![0u8; s * s * 4];
+    let mut orm = vec![0u8; s * s * 4];
+    let mut height = vec![0.0f32; s * s];
+
+    for y in 0..s {
+        let v = y as f32 / s as f32; // 0 = port sheer, 0.5 = keel, 1 = stbd sheer
+        let dist_keel = (v - 0.5).abs() * 2.0; // 0 = keel bottom, 1 = upper gunwale
+        for x in 0..s {
+            let u = x as f32 / s as f32;
+            let idx = (y * s + x) * 4;
+            let plank = ((dist_keel * 12.0).fract() < 0.07) as i32 as f32;
+            let grain = tile_fbm(u * 4.0, v * 12.0, 6, 3, 977);
+            let wear = tile_fbm(u, v, 5, 3, 983);
+
+            let (r, g, b, rough) = if dist_keel < 0.42 {
+                // Dark crimson anti-fouling bottom paint
+                (0.32 + wear * 0.08, 0.07 + wear * 0.02, 0.06, 0.46)
+            } else if dist_keel < 0.49 {
+                // Crisp painted waterline accent stripe
+                (0.82, 0.80, 0.75, 0.35)
+            } else {
+                // Weathered top painted strakes
+                let k = (0.84 + grain * 0.18 - plank * 0.25).clamp(0.4, 1.05);
+                (top_rgb[0] * k, top_rgb[1] * k, top_rgb[2] * k, 0.40 + wear * 0.18)
+            };
+            height[y * s + x] = grain * 0.5 - plank * 0.7;
+            albedo[idx] = to_srgb_u8(r);
+            albedo[idx + 1] = to_srgb_u8(g);
+            albedo[idx + 2] = to_srgb_u8(b);
+            albedo[idx + 3] = 255;
+            orm[idx] = ((0.92 - plank * 0.3) * 255.0) as u8;
+            orm[idx + 1] = (rough * 255.0) as u8;
+            orm[idx + 2] = 0;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    let normal_tex = height_to_normal_map(&height, size, 1.5);
+    CpuMaterial {
+        name: name.into(),
+        shading_model: ShadingModel3d::StandardPbr,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        emissive: [0.0; 3],
+        uv_scale: 1.0,
+        ior: 1.5,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture::white_srgb(),
+    }
+}
+
+/// Generates Mediterranean coastal pine needle foliage with backlit subsurface shading.
+pub fn generate_pine_foliage_material(size: u32) -> CpuMaterial {
+    let s = size as usize;
+    let mut albedo = vec![0u8; s * s * 4];
+    let mut orm = vec![0u8; s * s * 4];
+    let mut height = vec![0.0f32; s * s];
+
+    for y in 0..s {
+        let v = y as f32 / s as f32;
+        for x in 0..s {
+            let u = x as f32 / s as f32;
+            let idx = (y * s + x) * 4;
+            let clump = tile_fbm(u, v, 10, 4, 991);
+            let needle = tile_value_noise(u * 2.0, v * 2.0, 48, 997);
+            let lit = 0.65 + clump * 0.45 + needle * 0.15;
+            height[y * s + x] = clump * 0.6 + needle * 0.4;
+            albedo[idx] = to_srgb_u8(0.085 * lit);
+            albedo[idx + 1] = to_srgb_u8(0.155 * lit);
+            albedo[idx + 2] = to_srgb_u8(0.062 * lit);
+            albedo[idx + 3] = 255;
+            orm[idx] = ((0.55 + clump * 0.45) * 255.0) as u8;
+            orm[idx + 1] = ((0.68 + needle * 0.22) * 255.0) as u8;
+            orm[idx + 2] = 0;
+            orm[idx + 3] = 255;
+        }
+    }
+
+    let normal_tex = height_to_normal_map(&height, size, 2.2);
+    CpuMaterial {
+        name: "coastal_pine_foliage".into(),
+        shading_model: ShadingModel3d::FoliageSubsurface,
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        emissive: [0.0; 3],
+        uv_scale: 1.0,
+        ior: 1.45,
+        alpha_cutoff: 0.0,
+        albedo_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: true,
+            rgba: albedo,
+        },
+        normal_tex,
+        orm_tex: CpuTexture {
+            width: size,
+            height: size,
+            srgb: false,
+            rgba: orm,
+        },
+        emissive_tex: CpuTexture::white_srgb(),
+    }
+}
+
+#[inline]
+fn to_srgb_u8(linear: f32) -> u8 {
+    let c = linear.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s.clamp(0.0, 1.0) * 255.0).round() as u8
+}

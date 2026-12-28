@@ -357,6 +357,84 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                         });
                     }
                 }
+                Layer::Scene3d { scene, .. } => {
+                    if let Some(hdri) = &scene.environment.hdri_path {
+                        let resolved = resolve_path(hdri, base_dir);
+                        if !resolved.exists() {
+                            errors.push(Diagnostic {
+                                severity: DiagnosticSeverity::Error,
+                                code: "MISSING_3D_HDRI".into(),
+                                clip_id: Some(clip.id.clone()),
+                                message: format!("3D HDRI environment map not found: {}", resolved.display()),
+                                hint: Some("Provide a valid Radiance .hdr file or remove hdri_path to use the built-in physical sky.".into()),
+                            });
+                        }
+                    }
+                    if scene.camera.near <= 0.0 || scene.camera.far <= scene.camera.near {
+                        errors.push(Diagnostic {
+                            severity: DiagnosticSeverity::Error,
+                            code: "INVALID_3D_CAMERA_CLIP".into(),
+                            clip_id: Some(clip.id.clone()),
+                            message: format!(
+                                "3D camera clip planes near={} far={} are invalid",
+                                scene.camera.near, scene.camera.far
+                            ),
+                            hint: Some("Ensure 0 < near < far (e.g., near: 0.1, far: 250.0).".into()),
+                        });
+                    }
+                    for pair in scene.camera.keyframes.windows(2) {
+                        if pair[1].at <= pair[0].at {
+                            errors.push(Diagnostic {
+                                severity: DiagnosticSeverity::Error,
+                                code: "UNORDERED_3D_CAMERA_KEYS".into(),
+                                clip_id: Some(clip.id.clone()),
+                                message: format!(
+                                    "3D camera keyframes must have strictly increasing `at` values ({:.3} -> {:.3})",
+                                    pair[0].at, pair[1].at
+                                ),
+                                hint: None,
+                            });
+                            break;
+                        }
+                    }
+                    for obj in &scene.objects {
+                        match obj {
+                            crate::scene3d::Object3dSpec::Gltf { path, .. } => {
+                                let resolved = resolve_path(path, base_dir);
+                                if !resolved.exists() {
+                                    errors.push(Diagnostic {
+                                        severity: DiagnosticSeverity::Error,
+                                        code: "MISSING_3D_GLTF".into(),
+                                        clip_id: Some(clip.id.clone()),
+                                        message: format!("3D glTF/GLB asset not found: {}", resolved.display()),
+                                        hint: Some("Check the .glb/.gltf path relative to the script directory.".into()),
+                                    });
+                                }
+                            }
+                            crate::scene3d::Object3dSpec::Primitive { material, .. } => {
+                                for tex in [
+                                    &material.albedo_map,
+                                    &material.normal_map,
+                                    &material.roughness_metallic_map,
+                                ]
+                                .into_iter()
+                                .flatten()
+                                {
+                                    let resolved = resolve_path(tex, base_dir);
+                                    if !resolved.exists() {
+                                        errors.push(Diagnostic {
+                                            severity: DiagnosticSeverity::Error,
+                                            code: "MISSING_3D_TEXTURE".into(),
+                                            clip_id: Some(clip.id.clone()),
+                                            message: format!("3D PBR texture not found: {}", resolved.display()),
+                                            hint: None,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }

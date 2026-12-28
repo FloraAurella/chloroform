@@ -661,6 +661,18 @@ pub enum Layer {
         #[serde(default)]
         monochrome: bool,
     },
+    /// Native GPU-rendered 3D real-world scene composited directly onto the timeline canvas.
+    Scene3d {
+        #[serde(default = "default_full_rect")]
+        rect: NormRect,
+        #[serde(default = "default_one")]
+        opacity: f32,
+        scene: Box<crate::scene3d::Scene3dLayerSpec>,
+        #[serde(default)]
+        visible_start: f32,
+        #[serde(default = "default_one")]
+        visible_end: f32,
+    },
 }
 
 fn default_full_rect() -> NormRect {

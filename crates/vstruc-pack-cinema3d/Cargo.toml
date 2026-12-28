@@ -1,0 +1,11 @@
+[package]
+name = "vstruc-pack-cinema3d"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+schemars.workspace = true
+serde.workspace = true
+vstruc-core.workspace = true

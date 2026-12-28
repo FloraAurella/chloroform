@@ -1,0 +1,108 @@
+kind: cinema3d
+title: "2008 雨夜老巷 — M2 高精度 SSR 倒影 · 体积光 · 物理景深实测"
+width: 1280
+height: 720
+fps: 30
+seed: 20080512
+backend: raster_pbr
+quality: standard
+letterbox: true
+
+audio_beds:
+  - kind: noir_rain
+    gain: 0.42
+  - kind: dark_ambient_pad
+    gain: 0.14
+
+shots:
+  - id: s01_alley_dolly
+    duration: 4.5
+    world_preset: rainy_alley_2008
+    environment:
+      sky: night_overcast
+      ibl_intensity: 1.05
+      fog_density: 0.028
+      fog_height_falloff: 0.14
+      fog_color: [0.045, 0.062, 0.095]
+      rain_intensity: 0.85
+      rain_ripples: 0.95
+      volumetric_intensity: 0.85
+      volumetric_anisotropy: 0.65
+    camera:
+      focal_length_mm: 32.0
+      exposure_ev: -0.20
+      handheld_shake: 0.25
+      aperture_fstop: 2.8
+      auto_focus_target: true
+      keyframes:
+        - { at: 0.0, pos: [0.1, 1.55, 13.8], target: [-0.2, 1.8, -6.0] }
+        - { at: 1.0, pos: [-0.35, 1.48, 5.2], target: [0.25, 2.2, -16.0] }
+    post:
+      tone_map: agx
+      bloom_intensity: 0.26
+      bloom_threshold: 0.95
+      vignette: 0.28
+      chromatic_aberration: 0.0014
+      gtao_intensity: 0.82
+      ssr_intensity: 1.0
+    subtitle: "2008 年 5 月 12 日 23:42 · 雨夜水洼倒映着灯箱与钠灯光束"
+
+  - id: s02_low_puddle_glide
+    duration: 4.0
+    world_preset: rainy_alley_2008
+    environment:
+      sky: night_overcast
+      ibl_intensity: 1.10
+      fog_density: 0.032
+      fog_height_falloff: 0.14
+      fog_color: [0.05, 0.07, 0.11]
+      rain_intensity: 0.90
+      rain_ripples: 1.0
+      volumetric_intensity: 0.95
+      volumetric_anisotropy: 0.68
+    camera:
+      focal_length_mm: 40.0
+      exposure_ev: -0.15
+      handheld_shake: 0.16
+      aperture_fstop: 2.0
+      keyframes:
+        - { at: 0.0, pos: [1.5, 0.48, 9.6], target: [-1.8, 2.4, -0.5], focus_distance: 6.5 }
+        - { at: 1.0, pos: [0.7, 0.62, 2.8], target: [1.4, 2.8, -11.0], focus_distance: 11.5 }
+    post:
+      tone_map: agx
+      bloom_intensity: 0.30
+      bloom_threshold: 0.90
+      vignette: 0.28
+      gtao_intensity: 0.85
+      ssr_intensity: 1.15
+    subtitle: "低机位掠过涟漪水面：SSR 实景倒影与物理浅景深拉焦"
+
+  - id: s03_alley_cctv_surveillance
+    duration: 3.5
+    world_preset: rainy_alley_2008
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.95
+      fog_density: 0.034
+      fog_color: [0.04, 0.055, 0.08]
+      rain_intensity: 0.80
+      rain_ripples: 0.85
+      volumetric_intensity: 0.80
+    camera:
+      focal_length_mm: 24.0
+      exposure_ev: -0.10
+      handheld_shake: 0.04
+      keyframes:
+        - { at: 0.0, pos: [-3.1, 4.3, 11.2], target: [0.4, 1.3, -4.0] }
+        - { at: 1.0, pos: [-3.1, 4.3, 11.2], target: [-0.2, 1.5, -6.5] }
+    hud_camera_label: "CAM-ALLEY-04"
+    hud_date_label: "2008-05-12"
+    hud_start_seconds: 85360
+    clip_fx:
+      - type: vhs
+        chroma_bleed: 2
+        rgb_shift: 1
+        grain: 0.12
+        tracking_noise: 0.06
+        dropouts: 0.02
+    subtitle: "原生 3D 体积光画面可直接叠加监控时间码与胶片后期滤镜"

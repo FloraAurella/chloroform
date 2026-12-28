@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["render3d"]
+render3d = ["dep:vstruc-render3d"]
+
 [dependencies]
 anyhow.workspace = true
 cosmic-text.workspace = true
@@ -14,5 +18,6 @@ resvg.workspace = true
 serde.workspace = true
 tiny-skia.workspace = true
 vstruc-core.workspace = true
+vstruc-render3d = { workspace = true, optional = true }
 sha2.workspace = true
 serde_json.workspace = true

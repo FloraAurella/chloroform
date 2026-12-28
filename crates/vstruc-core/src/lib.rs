@@ -2,6 +2,7 @@ pub mod assets;
 pub mod ir;
 pub mod preset;
 pub mod resolver;
+pub mod scene3d;
 pub mod validator;
 
 pub use assets::{
@@ -18,4 +19,5 @@ pub use resolver::{
     audit_audio_timeline, resolve_timeline, AudioOverlapIssue, AudioTimelineAudit,
     ResolvedAudioEvent, ResolvedClip, ResolvedTimeline,
 };
+pub use scene3d::*;
 pub use validator::{validate_timeline, Diagnostic, DiagnosticSeverity, ValidationReport};

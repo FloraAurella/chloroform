@@ -214,6 +214,13 @@ pub enum CompiledLayer {
         opacity: f32,
         monochrome: bool,
     },
+    DynamicScene3d {
+        scene_idx: usize,
+        rect: NormRect,
+        opacity: f32,
+        visible_start: f32,
+        visible_end: f32,
+    },
 }
 
 /// Pre-compiled clip: combines a cached static RGBA base buffer with dynamic per-frame overlays.
@@ -235,10 +242,23 @@ pub struct CompiledSceneBank {
     pub height: u32,
     pub clips: Vec<CompiledClip>,
     pub hud_atlas: HudGlyphAtlas,
+    #[cfg(feature = "render3d")]
+    render3d: Option<std::sync::Mutex<vstruc_render3d::Render3dEngine>>,
+    #[cfg(feature = "render3d")]
+    scenes_3d: Vec<vstruc_render3d::PreparedScene>,
+    quality_3d_override: Option<vstruc_core::Quality3dPreset>,
 }
 
 impl CompiledSceneBank {
     pub fn compile(resolved: &ResolvedTimeline, base_dir: &Path) -> Result<Self> {
+        Self::compile_with_3d_quality(resolved, base_dir, None)
+    }
+
+    pub fn compile_with_3d_quality(
+        resolved: &ResolvedTimeline,
+        base_dir: &Path,
+        quality_3d_override: Option<vstruc_core::Quality3dPreset>,
+    ) -> Result<Self> {
         let width = resolved.timeline.spec.width;
         let height = resolved.timeline.spec.height;
         let mut text_compiler = TextCompiler::new(resolved.timeline.spec.fonts_dir.as_deref());
@@ -248,6 +268,10 @@ impl CompiledSceneBank {
         let mut compiled_clips = Vec::with_capacity(resolved.clips.len());
         let mut svg_cache: HashMap<(u64, u32, u32), LoadedImage> = HashMap::new();
         let mut img_cache: HashMap<(std::path::PathBuf, u32, u32), LoadedImage> = HashMap::new();
+        #[cfg(feature = "render3d")]
+        let mut render3d_engine: Option<vstruc_render3d::Render3dEngine> = None;
+        #[cfg(feature = "render3d")]
+        let mut scenes_3d: Vec<vstruc_render3d::PreparedScene> = Vec::new();
 
         for rc in &resolved.clips {
             // Dual-track camera strategy:
@@ -873,6 +897,42 @@ impl CompiledSceneBank {
                             monochrome: *monochrome,
                         });
                     }
+                    Layer::Scene3d {
+                        rect,
+                        opacity,
+                        scene,
+                        visible_start,
+                        visible_end,
+                    } => {
+                        #[cfg(feature = "render3d")]
+                        {
+                            if render3d_engine.is_none() {
+                                render3d_engine = Some(
+                                    vstruc_render3d::Render3dEngine::new()
+                                        .context("Failed initializing native GPU 3D engine")?,
+                                );
+                            }
+                            let eng = render3d_engine.as_ref().expect("render3d initialized");
+                            let prepared = eng
+                                .prepare_scene(scene, base_dir)
+                                .with_context(|| format!("Failed preparing 3D scene for clip '{}'", rc.clip.id))?;
+                            let scene_idx = scenes_3d.len();
+                            scenes_3d.push(prepared);
+                            has_dynamic_below = true;
+                            dynamic_layers.push(CompiledLayer::DynamicScene3d {
+                                scene_idx,
+                                rect: vt.rect(*rect),
+                                opacity: *opacity,
+                                visible_start: *visible_start,
+                                visible_end: *visible_end,
+                            });
+                        }
+                        #[cfg(not(feature = "render3d"))]
+                        {
+                            let _ = (rect, opacity, scene, visible_start, visible_end);
+                            anyhow::bail!("Layer::Scene3d requires `vstruc-render` built with the `render3d` feature");
+                        }
+                    }
                 }
             }
 
@@ -891,6 +951,11 @@ impl CompiledSceneBank {
             height,
             clips: compiled_clips,
             hud_atlas,
+            #[cfg(feature = "render3d")]
+            render3d: render3d_engine.map(std::sync::Mutex::new),
+            #[cfg(feature = "render3d")]
+            scenes_3d,
+            quality_3d_override,
         })
     }
 
@@ -1511,6 +1576,65 @@ impl CompiledSceneBank {
                         *monochrome,
                         seed ^ (global_frame as u64).wrapping_mul(0xD1B5_4A32_D192_ED03),
                     );
+                }
+                CompiledLayer::DynamicScene3d {
+                    scene_idx,
+                    rect,
+                    opacity,
+                    visible_start,
+                    visible_end,
+                } => {
+                    if progress < *visible_start || progress > *visible_end {
+                        continue;
+                    }
+                    #[cfg(feature = "render3d")]
+                    if let (Some(eng_mtx), Some(prepared)) =
+                        (&self.render3d, self.scenes_3d.get(*scene_idx))
+                    {
+                        let local_p = ((progress - *visible_start)
+                            / (*visible_end - *visible_start).max(0.001))
+                        .clamp(0.0, 1.0);
+                        let time_sec = local_frame as f32 / fps.max(1) as f32;
+                        let is_full = rect.x.abs() < 1e-4
+                            && rect.y.abs() < 1e-4
+                            && (rect.w - 1.0).abs() < 1e-4
+                            && (rect.h - 1.0).abs() < 1e-4;
+                        let rw = ((rect.w * cw as f32).round() as u32).clamp(64, cw.max(64));
+                        let rh = ((rect.h * ch as f32).round() as u32).clamp(64, ch.max(64));
+                        let req = vstruc_render3d::FrameRenderRequest {
+                            width: if is_full { cw } else { rw },
+                            height: if is_full { ch } else { rh },
+                            progress: local_p,
+                            time_sec,
+                            quality_override: self.quality_3d_override,
+                        };
+                        if let Ok(mut eng) = eng_mtx.lock() {
+                            if let Ok(rgba3d) = eng.render_frame(prepared, req) {
+                                if is_full
+                                    && *opacity >= 0.999
+                                    && rgba3d.len() == out_rgba.len()
+                                {
+                                    out_rgba.copy_from_slice(&rgba3d);
+                                } else {
+                                    blit_rgba_slice_clipped(
+                                        out_rgba,
+                                        cw,
+                                        ch,
+                                        &rgba3d,
+                                        req.width,
+                                        req.height,
+                                        *rect,
+                                        ImageFit::Cover,
+                                        *opacity,
+                                        false,
+                                        1.0,
+                                        1.0,
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
