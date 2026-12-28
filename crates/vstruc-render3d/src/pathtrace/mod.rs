@@ -12,7 +12,10 @@ use crate::math::{evaluate_camera, evaluate_object_transform};
 use crate::pathtrace::atlas::{pack_pt_material_atlas, PackedPtAtlas};
 use crate::pathtrace::bvh::{append_mesh_triangles, build_sah_bvh, GpuBvhNode, GpuPtTri};
 use crate::post::{PostProcessor, PostTargets};
-use crate::scene::PreparedScene;
+use crate::scene::{
+    compute_lightning_flash, select_active_lights, PreparedScene, PreparedWorld,
+};
+use crate::vfx::SceneVfxPipeline;
 use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -20,7 +23,7 @@ use std::sync::Arc;
 use vstruc_core::{Light3dSpec, Quality3dPreset};
 use wgpu::util::DeviceExt;
 
-const MAX_LIGHTS: usize = 16;
+const MAX_LIGHTS: usize = 32;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -33,6 +36,7 @@ struct PtUniformsGpu {
     trace_cfg: [u32; 4],
     env_params: [f32; 4],
     fog_color_time: [f32; 4],
+    sky_fx_params: [f32; 4],
 }
 
 #[repr(C)]
@@ -69,9 +73,37 @@ pub struct PreparedPathtraceData {
 }
 
 impl PreparedPathtraceData {
+    pub fn build_from_world(
+        ctx: &GpuContext,
+        world: &PreparedWorld,
+        progress: f32,
+        time_sec: f32,
+    ) -> Self {
+        let atlas = pack_pt_material_atlas(ctx, &world.cpu_materials);
+        let (nodes, tris, has_dyn) = flatten_world_and_build_bvh(
+            &world.static_items,
+            &world.cpu_static_meshes,
+            &world.gltf_objects,
+            progress,
+            time_sec,
+        );
+        Self::upload(ctx, atlas, nodes, tris, has_dyn)
+    }
+
     pub fn build(ctx: &GpuContext, scene: &PreparedScene, progress: f32, time_sec: f32) -> Self {
-        let atlas = pack_pt_material_atlas(ctx, &scene.cpu_materials);
+        let all_mats = scene.combined_cpu_materials();
+        let atlas = pack_pt_material_atlas(ctx, &all_mats);
         let (nodes, tris, has_dyn) = flatten_and_build_bvh(scene, progress, time_sec);
+        Self::upload(ctx, atlas, nodes, tris, has_dyn)
+    }
+
+    fn upload(
+        ctx: &GpuContext,
+        atlas: PackedPtAtlas,
+        nodes: Vec<GpuBvhNode>,
+        tris: Vec<GpuPtTri>,
+        has_dyn: bool,
+    ) -> Self {
         let tri_count = tris.len();
         let bvh_nodes_buf = ctx
             .device
@@ -105,6 +137,87 @@ impl PreparedPathtraceData {
     }
 }
 
+fn flatten_world_and_build_bvh(
+    static_items: &[crate::scene::PreparedStaticItem],
+    cpu_static_meshes: &[crate::mesh::CpuMesh],
+    gltf_objects: &[crate::scene::PreparedGltfObject],
+    progress: f32,
+    time_sec: f32,
+) -> (Vec<GpuBvhNode>, Vec<GpuPtTri>, bool) {
+    let mut raw_tris = Vec::new();
+    let mut has_dyn = false;
+    for (idx, item) in static_items.iter().enumerate() {
+        let Some(cpu_mesh) = cpu_static_meshes.get(idx) else {
+            continue;
+        };
+        if !item.keyframes.is_empty() || item.rain_fall_speed > 0.01 {
+            has_dyn = true;
+        }
+        let mut model = if let Some(m) = item.base_matrix {
+            m
+        } else {
+            evaluate_object_transform(
+                item.base_pos,
+                item.base_rot_deg,
+                item.base_scale,
+                &item.keyframes,
+                progress,
+            )
+        };
+        if item.rain_fall_speed > 0.01 {
+            let mut col = model.w_axis;
+            col.y = (col.y - time_sec * item.rain_fall_speed).rem_euclid(9.0);
+            model.w_axis = col;
+        }
+        append_mesh_triangles(
+            &mut raw_tris,
+            cpu_mesh,
+            model,
+            item.material_index as u32,
+            0,
+        );
+    }
+    for go in gltf_objects {
+        if !go.keyframes.is_empty() || go.animation.is_some() || !go.blendshapes.is_empty() {
+            has_dyn = true;
+        }
+        let root_model = evaluate_object_transform(
+            go.base_pos,
+            go.base_rot_deg,
+            go.base_scale,
+            &go.keyframes,
+            progress,
+        );
+        let (clip_name, anim_time, loop_anim) = if let Some(a) = &go.animation {
+            (
+                a.clip_name.as_deref(),
+                a.start_sec + time_sec * a.speed,
+                a.loop_anim,
+            )
+        } else {
+            (None, time_sec, true)
+        };
+        let (node_worlds, _, _) = go.asset.evaluate_pose(clip_name, anim_time, loop_anim);
+        for (pi, prim) in go.primitives.iter().enumerate() {
+            if let Some(asset_prim) = go.asset.primitives.get(pi) {
+                let nw = node_worlds
+                    .get(prim.node_index)
+                    .copied()
+                    .unwrap_or(Mat4::IDENTITY);
+                append_mesh_triangles(
+                    &mut raw_tris,
+                    &asset_prim.mesh,
+                    root_model * nw,
+                    prim.material_index as u32,
+                    0,
+                );
+            }
+        }
+    }
+    let built = build_sah_bvh(raw_tris);
+    (built.nodes, built.triangles, has_dyn)
+}
+
 fn flatten_and_build_bvh(
     scene: &PreparedScene,
     progress: f32,
@@ -113,8 +226,8 @@ fn flatten_and_build_bvh(
     let mut raw_tris = Vec::new();
     let mut has_dyn = false;
 
-    for (idx, item) in scene.static_items.iter().enumerate() {
-        let Some(cpu_mesh) = scene.cpu_static_meshes.get(idx) else {
+    for (idx, item) in scene.all_static_items().enumerate() {
+        let Some(cpu_mesh) = scene.static_cpu_mesh(idx) else {
             continue;
         };
         if !item.keyframes.is_empty() || item.rain_fall_speed > 0.01 {
@@ -145,7 +258,7 @@ fn flatten_and_build_bvh(
         );
     }
 
-    for go in &scene.gltf_objects {
+    for go in scene.all_gltf_objects() {
         if !go.keyframes.is_empty() || go.animation.is_some() || !go.blendshapes.is_empty() {
             has_dyn = true;
         }
@@ -199,6 +312,8 @@ struct PtTargets {
     pong_view: wgpu::TextureView,
     _final_hdr_tex: wgpu::Texture,
     final_hdr_view: wgpu::TextureView,
+    _linear_depth_tex: wgpu::Texture,
+    linear_depth_view: wgpu::TextureView,
     post_targets: PostTargets,
 }
 
@@ -235,6 +350,21 @@ impl PtTargets {
         let (ping_tex, ping_view) = make_rt("pt-denoise-ping");
         let (pong_tex, pong_view) = make_rt("pt-denoise-pong");
         let (final_hdr_tex, final_hdr_view) = make_rt("pt-final-hdr");
+        let linear_depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pt-linear-depth-r32f"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let linear_depth_view = linear_depth_tex.create_view(&Default::default());
         Self {
             width,
             height,
@@ -247,6 +377,8 @@ impl PtTargets {
             pong_view,
             _final_hdr_tex: final_hdr_tex,
             final_hdr_view,
+            _linear_depth_tex: linear_depth_tex,
+            linear_depth_view,
             post_targets: PostTargets::new(device, width, height),
         }
     }
@@ -266,6 +398,7 @@ pub struct PathTraceBackend {
     atlas_sampler: wgpu::Sampler,
     dummy_rgba16_view: wgpu::TextureView,
     _dummy_tex: wgpu::Texture,
+    vfx: SceneVfxPipeline,
     post: PostProcessor,
     targets: Option<PtTargets>,
 }
@@ -414,7 +547,38 @@ impl PathTraceBackend {
 
         let demod_pipe = make_dn("pt-demod", "fs_demodulate");
         let atrous_pipe = make_dn("pt-atrous", "fs_atrous");
-        let remod_pipe = make_dn("pt-remod", "fs_remodulate");
+        let remod_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("pt-remod"),
+            layout: Some(&dn_layout),
+            vertex: wgpu::VertexState {
+                module: &dn_sh,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &dn_sh,
+                entry_point: Some("fs_remodulate"),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::R32Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
 
         let pt_ubuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("pt-ubuf"),
@@ -451,6 +615,7 @@ impl PathTraceBackend {
         });
         let dummy_rgba16_view = dummy_tex.create_view(&Default::default());
 
+        let vfx = SceneVfxPipeline::new(&ctx);
         let post = PostProcessor::new(&ctx);
         Self {
             ctx,
@@ -466,6 +631,7 @@ impl PathTraceBackend {
             atlas_sampler,
             dummy_rgba16_view,
             _dummy_tex: dummy_tex,
+            vfx,
             post,
             targets: None,
         }
@@ -494,9 +660,9 @@ impl RenderBackend for PathTraceBackend {
         let device = &self.ctx.device;
         let queue = &self.ctx.queue;
 
-        // 1. Obtain static BVH/Atlas or rebuild BVH for animated frames
+        // 1. Obtain static BVH/Atlas (shared from PreparedWorld when possible!) or rebuild BVH for animated frames
         let dynamic_bvh;
-        let pt_data = if let Some(cached) = &scene.pathtrace_data {
+        let pt_data = if let Some(cached) = scene.pathtrace_data() {
             if cached.has_dynamic_geometry && req.progress > 0.0001 {
                 dynamic_bvh = PreparedPathtraceData::build(&self.ctx, scene, req.progress, req.time_sec);
                 &dynamic_bvh
@@ -528,10 +694,16 @@ impl RenderBackend for PathTraceBackend {
             0.0
         };
 
-        // 3. Upload scene lights (including physical AreaRect softboxes!)
+        // 3. Upload up to 32 proximity-culled scene lights (including physical AreaRect softboxes!)
         let mut gpu_lights = [GpuPtLight::zeroed(); MAX_LIGHTS];
-        let light_count = scene.lights.len().min(MAX_LIGHTS);
-        for (li, l) in scene.lights.iter().take(MAX_LIGHTS).enumerate() {
+        let active_lights = select_active_lights(&scene.lights, cam.pos, fwd, MAX_LIGHTS);
+        let light_count = active_lights.len().min(MAX_LIGHTS);
+        let lightning_flash = compute_lightning_flash(
+            req.time_sec,
+            scene.spec.environment.lightning_intensity,
+            scene.spec.environment.lightning_seed,
+        );
+        for (li, l) in active_lights.iter().take(MAX_LIGHTS).enumerate() {
             match l {
                 Light3dSpec::Directional {
                     direction,
@@ -543,7 +715,7 @@ impl RenderBackend for PathTraceBackend {
                     gpu_lights[li] = GpuPtLight {
                         pos_type: [0.0, 0.0, 0.0, 0.0],
                         dir_range: [dir.x, dir.y, dir.z, 0.0],
-                        color_int: [color[0], color[1], color[2], *intensity],
+                        color_int: [color[0], color[1], color[2], *intensity + lightning_flash * 4.5],
                         u_vec_p0: [0.0; 4],
                         v_vec_p1: [0.0; 4],
                     };
@@ -661,11 +833,11 @@ impl RenderBackend for PathTraceBackend {
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&scene.ibl.env_cube_view),
+                    resource: wgpu::BindingResource::TextureView(&scene.ibl().env_cube_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
-                    resource: wgpu::BindingResource::Sampler(&scene.ibl.sampler),
+                    resource: wgpu::BindingResource::Sampler(&scene.ibl().sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 7,
@@ -722,6 +894,12 @@ impl RenderBackend for PathTraceBackend {
                     scene.spec.environment.fog_color[1],
                     scene.spec.environment.fog_color[2],
                     req.time_sec,
+                ],
+                sky_fx_params: [
+                    scene.spec.environment.starfield_intensity,
+                    scene.spec.environment.aurora_intensity,
+                    lightning_flash,
+                    0.0,
                 ],
             };
             queue.write_buffer(&self.pt_ubuf, 0, bytemuck::bytes_of(&pt_u));
@@ -840,16 +1018,53 @@ impl RenderBackend for PathTraceBackend {
                     },
                 );
             }
-            // Final Remodulate: ping (after 4 passes, index 3 wrote to ping) -> final_hdr
-            run_dn(
-                &self.remod_pipe,
-                &targets.ping_view,
-                &targets.final_hdr_view,
-                DenoiseUniformsGpu {
+            // Final Remodulate: ping -> (final_hdr, linear_depth_r32f)
+            {
+                let u_val = DenoiseUniformsGpu {
                     res_params: [req.width as f32, req.height as f32, inv_spp, 1.0],
                     cfg_params: [52.0, 0.07, 1.10, 1.0],
-                },
-            );
+                };
+                queue.write_buffer(&self.denoise_ubuf, 0, bytemuck::bytes_of(&u_val));
+                let bg = make_dn_bg(&targets.ping_view);
+                let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("pt-remod-enc"),
+                });
+                {
+                    let mut rpass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("pt-remod-pass"),
+                        color_attachments: &[
+                            Some(wgpu::RenderPassColorAttachment {
+                                view: &targets.final_hdr_view,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            }),
+                            Some(wgpu::RenderPassColorAttachment {
+                                view: &targets.linear_depth_view,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                                        r: 1000.0,
+                                        g: 0.0,
+                                        b: 0.0,
+                                        a: 1.0,
+                                    }),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            }),
+                        ],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                    });
+                    rpass.set_pipeline(&self.remod_pipe);
+                    rpass.set_bind_group(0, &bg, &[]);
+                    rpass.draw(0..3, 0..1);
+                }
+                queue.submit(Some(enc.finish()));
+            }
         } else {
             // Raw Monte Carlo output without denoiser -> final_hdr
             run_dn(
@@ -861,12 +1076,57 @@ impl RenderBackend for PathTraceBackend {
                     cfg_params: [48.0, 0.08, 1.15, 0.0],
                 },
             );
+            // Clear linear depth fallback to far plane so VFX still composites cleanly
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("pt-depth-clear-enc"),
+            });
+            {
+                let _rpass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("pt-depth-clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &targets.linear_depth_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 1000.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+            }
+            queue.submit(Some(enc.finish()));
         }
 
-        // 6. Shared Dual-Kawase Bloom + Exposure + AgX Tone Map + RGBA8 Readback
+        // 6. Milestone 5: Unified Depth-Tested 3D Venue VFX + Bloom + AgX Tone Map + RGBA8 Readback
         let mut post_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("pt-post-enc"),
         });
+        if !scene.spec.vfx.is_empty() {
+            self.vfx.encode(
+                device,
+                queue,
+                &mut post_enc,
+                &targets.final_hdr_view,
+                &targets.linear_depth_view,
+                true,
+                &cam,
+                &active_lights,
+                &scene.spec.vfx,
+                req.time_sec,
+                req.progress,
+                req.width,
+                req.height,
+                scene.spec.seed,
+                scene.spec.environment.ibl_intensity,
+            );
+        }
         self.post.encode_post_and_copy(
             device,
             &mut post_enc,

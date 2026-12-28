@@ -10,7 +10,7 @@
 
 const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
-const MAX_LIGHTS: u32 = 16u;
+const MAX_LIGHTS: u32 = 32u;
 const EPS_RAY: f32 = 0.00045;
 
 struct PtUniforms {
@@ -22,6 +22,7 @@ struct PtUniforms {
     trace_cfg: vec4<u32>,          // x = max_bounces, y = light_count, z = frame_seed, w = total_spp
     env_params: vec4<f32>,         // x = ibl_intensity, y = firefly_clamp, z = fog_density, w = fog_height_falloff
     fog_color_time: vec4<f32>,     // rgb = fog_color, w = time_sec
+    sky_fx_params: vec4<f32>,      // x = starfield_intensity, y = aurora_intensity, z = lightning_flash, w = 0
 }
 
 struct GpuBvhNode {
@@ -62,7 +63,7 @@ struct GpuPtLight {
 }
 
 struct PtLightBuffer {
-    lights: array<GpuPtLight, 16>,
+    lights: array<GpuPtLight, 32>,
 }
 
 @group(0) @binding(0) var<uniform> u: PtUniforms;
@@ -363,8 +364,55 @@ fn eval_cook_torrance(
     return brdf * ndotl;
 }
 
+fn pt_sky_hash3(p_in: vec3<f32>) -> f32 {
+    var p = fract(p_in * 0.3183099 + vec3<f32>(0.1, 0.2, 0.3));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+fn pt_sky_noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let uu = f * f * (3.0 - 2.0 * f);
+    let a = pt_sky_hash3(vec3<f32>(i.x, i.y, 1.0));
+    let b = pt_sky_hash3(vec3<f32>(i.x + 1.0, i.y, 1.0));
+    let c = pt_sky_hash3(vec3<f32>(i.x, i.y + 1.0, 1.0));
+    let d = pt_sky_hash3(vec3<f32>(i.x + 1.0, i.y + 1.0, 1.0));
+    return mix(mix(a, b, uu.x), mix(c, d, uu.x), uu.y);
+}
+
 fn eval_sky(rd: vec3<f32>) -> vec3<f32> {
     var col = textureSampleLevel(env_cube, env_sampler, rd, 0.0).rgb * u.env_params.x;
+    let t = u.fog_color_time.w;
+    let star_int = u.sky_fx_params.x;
+    if (star_int > 0.001 && rd.y > 0.02) {
+        let p1 = rd * 135.0;
+        let h1 = pt_sky_hash3(floor(p1));
+        if (h1 > 0.968) {
+            let d = length(fract(p1) - vec3<f32>(0.5));
+            let b = smoothstep(0.24, 0.02, d) * pow((h1 - 0.968) / 0.032, 1.6) * 3.5;
+            col += vec3<f32>(0.85, 0.91, 1.0) * b * smoothstep(0.04, 0.28, rd.y) * star_int;
+        }
+    }
+    let aur_int = u.sky_fx_params.y;
+    if (aur_int > 0.001 && rd.y > 0.04) {
+        let horiz = rd.xz / max(rd.y + 0.22, 0.25);
+        var acc = vec3<f32>(0.0);
+        for (var i = 0; i < 3; i++) {
+            let fi = f32(i);
+            let q = horiz * (0.78 + fi * 0.3) + vec2<f32>(t * (0.04 + fi * 0.012), -t * 0.025 + fi * 1.7);
+            let wave = sin(q.x * 2.1 + pt_sky_noise2(q * 1.3) * 3.4) * 0.5 + 0.5;
+            let ribbon = pow(clamp(1.0 - abs(q.y * 0.55 - (wave - 0.5) * 1.4), 0.0, 1.0), 4.0);
+            let bc = mix(vec3<f32>(0.14, 0.94, 0.58), vec3<f32>(0.28, 0.44, 0.98), clamp(fi * 0.4 + rd.y * 0.4, 0.0, 1.0));
+            acc += bc * ribbon * (0.42 - fi * 0.09);
+        }
+        let elev = smoothstep(0.06, 0.26, rd.y) * (1.0 - smoothstep(0.62, 0.95, rd.y));
+        col += acc * elev * aur_int;
+    }
+    let flash = u.sky_fx_params.z;
+    if (flash > 0.005) {
+        col += vec3<f32>(0.55, 0.68, 0.95) * flash * smoothstep(-0.05, 0.55, rd.y) * 0.85;
+    }
     let fog_d = u.env_params.z;
     if (fog_d > 0.0001) {
         let horizon = pow(1.0 - clamp(abs(rd.y), 0.0, 1.0), 3.0);

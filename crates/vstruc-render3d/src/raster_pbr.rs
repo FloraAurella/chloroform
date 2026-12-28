@@ -7,8 +7,9 @@ use crate::context::GpuContext;
 use crate::math::{evaluate_camera, evaluate_object_transform};
 use crate::mesh::Vertex3d;
 use crate::post::{PostProcessor, PostTargets};
-use crate::scene::{GpuMesh, PreparedScene};
+use crate::scene::{compute_lightning_flash, select_active_lights, GpuMesh, PreparedScene};
 use crate::screen_fx::{ScreenFxPipeline, ScreenFxTargets, ScreenFxUniformsGpu};
+use crate::vfx::SceneVfxPipeline;
 use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -16,8 +17,8 @@ use std::sync::Arc;
 use vstruc_core::{Light3dSpec, Quality3dPreset};
 use wgpu::util::DeviceExt;
 
-const MAX_LIGHTS: usize = 16;
-const MAX_DRAWS_PER_FRAME: usize = 4096;
+const MAX_LIGHTS: usize = 32;
+const MAX_DRAWS_PER_FRAME: usize = 16384;
 const MAX_JOINTS: usize = 1024;
 
 #[repr(C)]
@@ -262,6 +263,7 @@ pub struct PbrRasterBackend {
     obj_stride: u32,
     joint_buf: wgpu::Buffer,
     screen_fx: ScreenFxPipeline,
+    vfx: SceneVfxPipeline,
     post: PostProcessor,
     targets: Option<RenderTargetSet>,
 }
@@ -741,6 +743,7 @@ impl PbrRasterBackend {
         let sky_pipe_1x = make_sky_pipe(1);
         let sky_pipe_4x = make_sky_pipe(4);
         let screen_fx = ScreenFxPipeline::new(&ctx);
+        let vfx = SceneVfxPipeline::new(&ctx);
         let post = PostProcessor::new(&ctx);
 
         Self {
@@ -765,6 +768,7 @@ impl PbrRasterBackend {
             obj_stride,
             joint_buf,
             screen_fx,
+            vfx,
             post,
             targets: None,
         }
@@ -833,9 +837,16 @@ impl RenderBackend for PbrRasterBackend {
         let mut spot_light_vp = Mat4::IDENTITY;
         let mut has_spot_shadow = false;
         let mut spot_light_idx = -1.0f32;
-        let light_count = scene.lights.len().min(MAX_LIGHTS);
+        let cam_fwd = (cam.target - cam.pos).normalize_or(Vec3::NEG_Z);
+        let active_lights = select_active_lights(&scene.lights, cam.pos, cam_fwd, MAX_LIGHTS);
+        let light_count = active_lights.len().min(MAX_LIGHTS);
+        let lightning_flash = compute_lightning_flash(
+            req.time_sec,
+            scene.spec.environment.lightning_intensity,
+            scene.spec.environment.lightning_seed,
+        );
 
-        for (li, l) in scene.lights.iter().take(MAX_LIGHTS).enumerate() {
+        for (li, l) in active_lights.iter().take(MAX_LIGHTS).enumerate() {
             match l {
                 Light3dSpec::Directional {
                     direction,
@@ -848,18 +859,42 @@ impl RenderBackend for PbrRasterBackend {
                     if *cast_shadow && !has_dir_shadow {
                         has_dir_shadow = true;
                         shadow_slot = 0.0;
-                        let r = scene.scene_radius;
-                        let focus = scene.scene_center;
-                        let l_pos = focus - dir * (r * 1.8);
+                        // M5: Camera-following texel-snapped directional shadow frustum (zero swimming on long takes!)
+                        let r = scene
+                            .spec
+                            .dynamic_shadow_radius
+                            .unwrap_or(scene.scene_radius)
+                            .clamp(12.0, 64.0);
+                        let raw_focus = cam.pos + cam_fwd * (r * 0.45);
                         let up = if dir.y.abs() > 0.96 { Vec3::Z } else { Vec3::Y };
-                        let l_view = Mat4::look_at_rh(l_pos, focus, up);
-                        let l_proj = Mat4::orthographic_rh(-r, r, -r, r, 0.5, r * 4.2);
+                        let l_view_raw = Mat4::look_at_rh(raw_focus - dir * (r * 2.2), raw_focus, up);
+                        let ls_origin = l_view_raw.transform_point3(raw_focus);
+                        let texel_size = (2.0 * r) / (targets.shadow_size.max(256) as f32);
+                        let snapped_x = (ls_origin.x / texel_size).floor() * texel_size;
+                        let snapped_y = (ls_origin.y / texel_size).floor() * texel_size;
+                        let snap_delta_ls = Vec3::new(snapped_x - ls_origin.x, snapped_y - ls_origin.y, 0.0);
+                        let inv_rot = l_view_raw.inverse();
+                        let snapped_focus = raw_focus + inv_rot.transform_vector3(snap_delta_ls);
+                        let l_pos = snapped_focus - dir * (r * 2.2);
+                        let l_view = Mat4::look_at_rh(l_pos, snapped_focus, up);
+                        let l_proj = Mat4::orthographic_rh(-r, r, -r, r, 0.5, r * 5.0);
                         dir_light_vp = l_proj * l_view;
                     }
+                    let eff_int = *intensity + lightning_flash * 4.5;
+                    let eff_col = if lightning_flash > 0.02 {
+                        let f = (lightning_flash * 0.65).clamp(0.0, 0.85);
+                        [
+                            color[0] * (1.0 - f) + 0.82 * f,
+                            color[1] * (1.0 - f) + 0.90 * f,
+                            color[2] * (1.0 - f) + 1.0 * f,
+                        ]
+                    } else {
+                        *color
+                    };
                     gpu_lights[li] = LightGpu {
                         pos_type: [0.0, 0.0, 0.0, 0.0],
                         dir_range: [dir.x, dir.y, dir.z, 0.0],
-                        color_int: [color[0], color[1], color[2], *intensity],
+                        color_int: [eff_col[0], eff_col[1], eff_col[2], eff_int],
                         spot_params: [0.0, 0.0, shadow_slot, 0.0],
                     };
                 }
@@ -982,7 +1017,12 @@ impl RenderBackend for PbrRasterBackend {
                 if has_spot_shadow { 1.0 } else { 0.0 },
                 spot_light_idx,
             ],
-            extra_params: [eff_ripples, 0.0, 0.0, 0.0],
+            extra_params: [
+                eff_ripples,
+                scene.spec.environment.starfield_intensity,
+                scene.spec.environment.aurora_intensity,
+                lightning_flash,
+            ],
         };
         queue.write_buffer(&self.frame_ubuf, 0, bytemuck::bytes_of(&frame_u));
         queue.write_buffer(
@@ -1035,8 +1075,8 @@ impl RenderBackend for PbrRasterBackend {
             Some(offset)
         };
 
-        // Static & procedural world items
-        for item in &scene.static_items {
+        // Static & procedural world items (shared world + shot-local extras)
+        for item in scene.all_static_items() {
             let mut model = if let Some(m) = item.base_matrix {
                 m
             } else {
@@ -1065,8 +1105,8 @@ impl RenderBackend for PbrRasterBackend {
             }
         }
 
-        // Imported glTF / .glb objects (with hierarchy, skeletal skinning, and morph targets!)
-        for go in &scene.gltf_objects {
+        // Imported glTF / .glb objects (shared world + shot-local extras, with skinning & morph targets)
+        for go in scene.all_gltf_objects() {
             let root_model = evaluate_object_transform(
                 go.base_pos,
                 go.base_rot_deg,
@@ -1178,19 +1218,19 @@ impl RenderBackend for PbrRasterBackend {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&scene.ibl.irradiance_view),
+                    resource: wgpu::BindingResource::TextureView(&scene.ibl().irradiance_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&scene.ibl.prefilter_view),
+                    resource: wgpu::BindingResource::TextureView(&scene.ibl().prefilter_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&scene.ibl.brdf_lut_view),
+                    resource: wgpu::BindingResource::TextureView(&scene.ibl().brdf_lut_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::Sampler(&scene.ibl.sampler),
+                    resource: wgpu::BindingResource::Sampler(&scene.ibl().sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
@@ -1217,11 +1257,11 @@ impl RenderBackend for PbrRasterBackend {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&scene.ibl.env_cube_view),
+                    resource: wgpu::BindingResource::TextureView(&scene.ibl().env_cube_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&scene.ibl.sampler),
+                    resource: wgpu::BindingResource::Sampler(&scene.ibl().sampler),
                 },
             ],
         });
@@ -1408,8 +1448,11 @@ impl RenderBackend for PbrRasterBackend {
 
             rpass.set_pipeline(pbr_pipe);
             rpass.set_bind_group(0, &frame_bg, &[]);
+            let max_mat_idx = scene.material_count().saturating_sub(1);
             for (di, d) in draws.iter().enumerate() {
-                let mat = &scene.materials[d.material_index.min(scene.materials.len() - 1)];
+                let mat = scene
+                    .material(d.material_index.min(max_mat_idx))
+                    .expect("at least one material");
                 rpass.set_bind_group(1, &obj_bgs[di], &[d.dynamic_offset]);
                 rpass.set_bind_group(2, &mat.bind_group, &[]);
                 rpass.set_vertex_buffer(0, d.mesh.vertex_buf.slice(..));
@@ -1490,6 +1533,27 @@ impl RenderBackend for PbrRasterBackend {
             &self.shadow_sampler,
             &targets.screen_fx_targets,
         );
+
+        // 7.5 Milestone 5: Unified Depth-Tested GPU 3D Venue VFX (Snow, Rain, Smoke, Embers, Dust, Mist)
+        if !scene.spec.vfx.is_empty() {
+            self.vfx.encode(
+                device,
+                queue,
+                &mut encoder,
+                final_hdr_view,
+                &targets.screen_fx_targets.depth_r32_view,
+                false,
+                &cam,
+                &active_lights,
+                &scene.spec.vfx,
+                req.time_sec,
+                req.progress,
+                req.width,
+                req.height,
+                scene.spec.seed,
+                scene.spec.environment.ibl_intensity,
+            );
+        }
 
         // 8. Bloom + Exposure + AgX Tone Map + Copy to Staging Buffer
         self.post.encode_post_and_copy(

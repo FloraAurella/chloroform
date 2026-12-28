@@ -16,11 +16,12 @@ pub mod post;
 pub mod raster_pbr;
 pub mod scene;
 pub mod screen_fx;
+pub mod vfx;
 pub mod worlds;
 
 pub use backend::{FrameRenderRequest, PathTraceStubBackend, RenderBackend};
 pub use context::{GpuAdapterInfo, GpuContext};
-pub use scene::PreparedScene;
+pub use scene::{PreparedScene, PreparedWorld, WorldCache};
 
 use crate::ibl::IblBaker;
 use crate::pathtrace::PathTraceBackend;
@@ -36,12 +37,13 @@ use vstruc_core::{
     Scene3dLayerSpec, SkyPreset3d,
 };
 
-/// Top-level native 3D rendering engine managing headless GPU resources, IBL baking, and backends.
+/// Top-level native 3D rendering engine managing headless GPU resources, IBL baking, shared worlds, and backends.
 pub struct Render3dEngine {
     ctx: Arc<GpuContext>,
     ibl_baker: IblBaker,
     raster_pbr: PbrRasterBackend,
     pathtrace: PathTraceBackend,
+    world_cache: WorldCache,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +72,7 @@ impl Render3dEngine {
             ibl_baker,
             raster_pbr,
             pathtrace,
+            world_cache: WorldCache::default(),
         })
     }
 
@@ -77,9 +80,13 @@ impl Render3dEngine {
         &self.ctx.info
     }
 
-    /// Compiles and uploads a `Scene3dLayerSpec` to GPU memory (meshes, textures, glTF assets, baked IBL).
+    pub fn world_cache_hits(&self) -> usize {
+        self.world_cache.hits()
+    }
+
+    /// Compiles and uploads a `Scene3dLayerSpec` to GPU memory (reusing cached shared worlds when `world_id` matches).
     pub fn prepare_scene(
-        &self,
+        &mut self,
         spec: &Scene3dLayerSpec,
         base_dir: &Path,
     ) -> Result<PreparedScene> {
@@ -90,6 +97,7 @@ impl Render3dEngine {
             &self.raster_pbr.mat_sampler,
             spec,
             base_dir,
+            &mut self.world_cache,
         )
     }
 
@@ -896,5 +904,197 @@ mod tests {
             mean_luma > 12.0 && mean_luma < 235.0,
             "studio_showcase under pathtrace should be cleanly exposed, got mean_luma={mean_luma:.2}"
         );
+    }
+
+    #[test]
+    fn m5_shared_world_cache_vfx_and_packed_snow_render_across_both_backends() {
+        use vstruc_core::{Light3dSpec, Material3dSpec, ProceduralMaterialKind, SceneVfx3dSpec};
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let shared_objs = vec![Object3dSpec::Primitive {
+            kind: Primitive3dKind::Plane,
+            pos: [0.0, 0.0, 0.0],
+            rot_deg: [0.0, 0.0, 0.0],
+            scale: [30.0, 1.0, 30.0],
+            keyframes: Vec::new(),
+            instances: Vec::new(),
+            material: Material3dSpec {
+                procedural: Some(ProceduralMaterialKind::PackedSnow),
+                uv_scale: 4.0,
+                ..Default::default()
+            },
+            cast_shadow: false,
+        }];
+
+        let base_spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::RasterPbr,
+            quality: Quality3dPreset::Preview,
+            world_id: Some("m5_snow_test_world".into()),
+            world_preset: None,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::NightOvercast,
+                fog_density: 0.015,
+                starfield_intensity: 0.9,
+                aurora_intensity: 0.75,
+                lightning_intensity: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [0.0, 2.0, 8.0],
+                target: [0.0, 1.8, -4.0],
+                ..Default::default()
+            },
+            lights: vec![Light3dSpec::Point {
+                pos: [0.0, 3.0, 2.0],
+                color: [1.0, 0.78, 0.48],
+                color_end: None,
+                intensity: 45.0,
+                range: 18.0,
+                flicker: 0.0,
+            }],
+            world_objects: shared_objs.clone(),
+            objects: Vec::new(),
+            vfx: Vec::new(),
+            ..Default::default()
+        };
+
+        // Shot 1 (no VFX) -> populates shared world cache
+        let prep1 = engine
+            .prepare_scene(&base_spec, Path::new("."))
+            .expect("prep shot 1");
+        assert_eq!(engine.world_cache_hits(), 0);
+        let frame_no_vfx = engine
+            .render_frame(
+                &prep1,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 1.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render raster without vfx");
+
+        // Shot 2 (same world_id + snowfall + smoke + embers + ground_mist) -> MUST hit SharedWorldCache!
+        let mut vfx_spec = base_spec.clone();
+        vfx_spec.vfx = vec![
+            SceneVfx3dSpec::Snowfall {
+                density: 1.2,
+                size: 0.06,
+                wind: [0.8, -1.6, 0.2],
+                turbulence: 1.0,
+                color: [0.95, 0.98, 1.0],
+                volume_radius: 16.0,
+            },
+            SceneVfx3dSpec::Smoke {
+                pos: [0.0, 0.5, 0.0],
+                emit_radius: 0.4,
+                rise_height: 5.0,
+                rise_speed: 0.9,
+                spread: 1.8,
+                wind: [0.4, 0.0, 0.0],
+                color: [0.78, 0.84, 0.92],
+                opacity: 0.45,
+                particle_size: 1.2,
+                count: 48,
+            },
+            SceneVfx3dSpec::Embers {
+                pos: [0.0, 1.2, 2.0],
+                spread_radius: 2.5,
+                height: 3.0,
+                rise_speed: 0.4,
+                color: [1.0, 0.65, 0.22],
+                intensity: 8.0,
+                size: 0.08,
+                count: 120,
+                pulse_speed: 2.0,
+            },
+            SceneVfx3dSpec::GroundMist {
+                height: 0.35,
+                thickness: 0.8,
+                radius: 8.0,
+                center: [0.0, 0.0, 0.0],
+                color: [0.65, 0.78, 0.95],
+                opacity: 0.30,
+                drift_speed: 0.4,
+            },
+        ];
+        let prep2 = engine
+            .prepare_scene(&vfx_spec, Path::new("."))
+            .expect("prep shot 2");
+        assert_eq!(
+            engine.world_cache_hits(),
+            1,
+            "second shot sharing world_id must reuse Arc<PreparedWorld>"
+        );
+        let frame_with_vfx = engine
+            .render_frame(
+                &prep2,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 1.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render raster with vfx");
+        assert_ne!(
+            frame_no_vfx, frame_with_vfx,
+            "3D VFX particles should visibly composite into raster_pbr HDR output"
+        );
+
+        // Shot 3: PathTrace backend with the exact same VFX + aurora + starfield
+        let mut pt_spec = vfx_spec.clone();
+        pt_spec.backend = Render3dBackendKind::PathTrace;
+        pt_spec.pathtrace = vstruc_core::Pathtrace3dSpec {
+            spp: Some(4),
+            max_bounces: 4,
+            firefly_clamp: 12.0,
+            denoise: true,
+        };
+        let prep3 = engine
+            .prepare_scene(&pt_spec, Path::new("."))
+            .expect("prep pathtrace vfx");
+        let frame_pt_vfx = engine
+            .render_frame(
+                &prep3,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 2.5,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render pathtrace with vfx");
+        assert_eq!(frame_pt_vfx.len(), 256 * 144 * 4);
+    }
+
+    #[test]
+    fn m5_proximity_light_culling_keeps_directional_and_nearest_32() {
+        use crate::scene::select_active_lights;
+        use vstruc_core::Light3dSpec;
+
+        let mut lights = vec![Light3dSpec::Directional {
+            direction: [0.0, -1.0, 0.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 2.0,
+            cast_shadow: true,
+        }];
+        for i in 0..50 {
+            lights.push(Light3dSpec::Point {
+                pos: [0.0, 2.0, -(i as f32) * 3.0],
+                color: [1.0, 0.8, 0.5],
+                color_end: None,
+                intensity: 25.0,
+                range: 15.0,
+                flicker: 0.0,
+            });
+        }
+        let chosen = select_active_lights(&lights, glam::Vec3::new(0.0, 2.0, 0.0), glam::Vec3::NEG_Z, 32);
+        assert_eq!(chosen.len(), 32);
+        assert!(matches!(chosen[0], Light3dSpec::Directional { .. }));
     }
 }

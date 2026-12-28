@@ -6,6 +6,7 @@ mod preview;
 mod qa;
 mod render3d_cmd;
 mod sandbox_cmd;
+mod scene_builder;
 
 use anyhow::{bail, Context, Result};
 use audio_cmd::{handle_audio_command, AudioAction};
@@ -1378,8 +1379,10 @@ fn load_timeline(
         || pack_name == "cinema3d"
         || (val.get("shots").is_some() && val.get("clips").is_none() && val.get("scenes").is_none())
     {
-        let c3d: Cinema3dScript =
+        let mut c3d: Cinema3dScript =
             serde_json::from_value(val).context("Failed parsing Cinema3d native 3D script")?;
+        let cache = resolve_cache_dir(cache_dir, &base_dir);
+        scene_builder::resolve_cinema3d_builders(&mut c3d, &base_dir, &cache)?;
         compile_cinema3d_script(&c3d)?
     } else if pack_name == "screenlife"
         || (val.get("steps").is_some() && val.get("scenes").is_none())

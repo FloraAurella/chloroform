@@ -103,6 +103,8 @@ pub enum ProceduralMaterialKind {
     TerrazzoStone,
     /// M4: Soft woven natural linen fabric twill.
     WovenLinen,
+    /// M5: Compacted winter snow with micro-crystalline normal sparkle and cool subsurface tint.
+    PackedSnow,
 }
 
 /// Complete PBR material description for procedural objects or glTF overrides.
@@ -237,6 +239,24 @@ pub struct Environment3dSpec {
     /// Henyey-Greenstein Mie forward-scattering anisotropy g in [-0.2..0.92].
     #[serde(default = "default_volumetric_anisotropy")]
     pub volumetric_anisotropy: f32,
+    /// M5: Procedural night sky starfield intensity [0.0..2.0].
+    #[serde(default)]
+    pub starfield_intensity: f32,
+    /// M5: Procedural polar aurora curtain intensity [0.0..2.0].
+    #[serde(default)]
+    pub aurora_intensity: f32,
+    /// M5: Primary aurora emission color (default emerald green).
+    #[serde(default = "default_aurora_a")]
+    pub aurora_color_a: [f32; 3],
+    /// M5: Secondary upper aurora emission color (default ice violet/cyan).
+    #[serde(default = "default_aurora_b")]
+    pub aurora_color_b: [f32; 3],
+    /// M5: Procedural storm lightning flash intensity [0.0..2.0].
+    #[serde(default)]
+    pub lightning_intensity: f32,
+    /// M5: Deterministic seed for storm lightning flash cadence.
+    #[serde(default = "default_scene_seed")]
+    pub lightning_seed: u64,
 }
 
 impl Default for Environment3dSpec {
@@ -254,8 +274,122 @@ impl Default for Environment3dSpec {
             rain_ripples: 0.0,
             volumetric_intensity: default_volumetric_intensity(),
             volumetric_anisotropy: default_volumetric_anisotropy(),
+            starfield_intensity: 0.0,
+            aurora_intensity: 0.0,
+            aurora_color_a: default_aurora_a(),
+            aurora_color_b: default_aurora_b(),
+            lightning_intensity: 0.0,
+            lightning_seed: default_scene_seed(),
         }
     }
+}
+
+/// M5: Declarative GPU-accelerated, depth-tested 3D venue & atmospheric VFX emitter.
+/// Works identically in both `raster_pbr` and `pathtrace` backends (composited into HDR before Bloom & AgX).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SceneVfx3dSpec {
+    /// Camera-following 3D swirling snowfall volume with foreground bokeh flakes and light scattering.
+    Snowfall {
+        #[serde(default = "default_vfx_density")]
+        density: f32,
+        #[serde(default = "default_snow_size")]
+        size: f32,
+        #[serde(default = "default_snow_wind")]
+        wind: [f32; 3],
+        #[serde(default = "default_one")]
+        turbulence: f32,
+        #[serde(default = "default_snow_color")]
+        color: [f32; 3],
+        #[serde(default = "default_volume_radius")]
+        volume_radius: f32,
+    },
+    /// Camera-following 3D velocity-aligned rain streaks lit by scene lights.
+    Rain {
+        #[serde(default = "default_vfx_density")]
+        density: f32,
+        #[serde(default = "default_rain_streak_len")]
+        streak_length: f32,
+        #[serde(default = "default_rain_wind")]
+        wind: [f32; 3],
+        #[serde(default = "default_rain_color")]
+        color: [f32; 3],
+        #[serde(default = "default_volume_radius")]
+        volume_radius: f32,
+    },
+    /// Positioned soft billowing smoke / chimney plume / fountain steam emitter with soft depth feathering.
+    Smoke {
+        pos: [f32; 3],
+        #[serde(default = "default_smoke_emit_radius")]
+        emit_radius: f32,
+        #[serde(default = "default_smoke_rise_height")]
+        rise_height: f32,
+        #[serde(default = "default_smoke_rise_speed")]
+        rise_speed: f32,
+        #[serde(default = "default_smoke_spread")]
+        spread: f32,
+        #[serde(default = "default_smoke_wind")]
+        wind: [f32; 3],
+        #[serde(default = "default_smoke_color")]
+        color: [f32; 3],
+        #[serde(default = "default_smoke_opacity")]
+        opacity: f32,
+        #[serde(default = "default_smoke_size")]
+        particle_size: f32,
+        #[serde(default = "default_smoke_count")]
+        count: u32,
+    },
+    /// High-HDR glowing embers, sparks, fireflies, or magic motes that trigger real Bloom halos.
+    Embers {
+        #[serde(default)]
+        pos: [f32; 3],
+        #[serde(default = "default_ember_spread")]
+        spread_radius: f32,
+        #[serde(default = "default_ember_height")]
+        height: f32,
+        #[serde(default = "default_ember_rise")]
+        rise_speed: f32,
+        #[serde(default = "default_ember_color")]
+        color: [f32; 3],
+        #[serde(default = "default_ember_intensity")]
+        intensity: f32,
+        #[serde(default = "default_ember_size")]
+        size: f32,
+        #[serde(default = "default_ember_count")]
+        count: u32,
+        #[serde(default = "default_ember_pulse")]
+        pulse_speed: f32,
+    },
+    /// Subtle drifting sunlit or lamplit dust motes inside a camera-following 3D volume.
+    DustMotes {
+        #[serde(default = "default_vfx_density")]
+        density: f32,
+        #[serde(default = "default_dust_color")]
+        color: [f32; 3],
+        #[serde(default = "default_dust_intensity")]
+        intensity: f32,
+        #[serde(default = "default_dust_size")]
+        size: f32,
+        #[serde(default = "default_dust_radius")]
+        volume_radius: f32,
+    },
+    /// Low-lying drifting ground mist / dry-ice fog bank hugging a horizontal surface.
+    GroundMist {
+        #[serde(default = "default_mist_height")]
+        height: f32,
+        #[serde(default = "default_mist_thickness")]
+        thickness: f32,
+        #[serde(default = "default_mist_radius")]
+        radius: f32,
+        #[serde(default)]
+        center: [f32; 3],
+        #[serde(default = "default_mist_color")]
+        color: [f32; 3],
+        #[serde(default = "default_mist_opacity")]
+        opacity: f32,
+        #[serde(default = "default_mist_drift")]
+        drift_speed: f32,
+    },
 }
 
 /// Keyframe along a 3D camera motion path (normalized clip progress `at` in [0.0..1.0]).
@@ -641,7 +775,10 @@ pub struct Scene3dLayerSpec {
     pub backend: Render3dBackendKind,
     #[serde(default)]
     pub quality: Quality3dPreset,
-    /// Optional built-in procedural world preset (`rainy_alley_2008`, `studio_showcase`).
+    /// M5: Optional shared world cache key so multiple shots reuse one GPU upload, IBL bake & SAH BVH.
+    #[serde(default)]
+    pub world_id: Option<String>,
+    /// Optional built-in procedural world preset (`rainy_alley_2008`, `studio_showcase`, `harbor_island`).
     #[serde(default)]
     pub world_preset: Option<String>,
     #[serde(default)]
@@ -650,12 +787,25 @@ pub struct Scene3dLayerSpec {
     pub camera: Camera3dSpec,
     #[serde(default)]
     pub lights: Vec<Light3dSpec>,
+    /// M5: Shared world geometry objects (cached under `world_id` when present).
+    #[serde(default)]
+    pub world_objects: Vec<Object3dSpec>,
+    /// Shot-local objects (or all objects when `world_id` is None).
     #[serde(default)]
     pub objects: Vec<Object3dSpec>,
     #[serde(default)]
     pub post: Post3dSpec,
     #[serde(default)]
     pub pathtrace: Pathtrace3dSpec,
+    /// M5: Declarative GPU 3D venue & atmospheric VFX emitters.
+    #[serde(default)]
+    pub vfx: Vec<SceneVfx3dSpec>,
+    /// M5: Timeline-continuous world time offset in seconds (eliminates cut-boundary particle/water resets).
+    #[serde(default)]
+    pub time_offset_sec: f32,
+    /// M5: Optional override for camera-following directional shadow frustum radius (meters).
+    #[serde(default)]
+    pub dynamic_shadow_radius: Option<f32>,
     #[serde(default = "default_scene_seed")]
     pub seed: u64,
 }
@@ -665,13 +815,18 @@ impl Default for Scene3dLayerSpec {
         Self {
             backend: Render3dBackendKind::RasterPbr,
             quality: Quality3dPreset::Standard,
+            world_id: None,
             world_preset: Some("rainy_alley_2008".into()),
             environment: Environment3dSpec::default(),
             camera: Camera3dSpec::default(),
             lights: Vec::new(),
+            world_objects: Vec::new(),
             objects: Vec::new(),
             post: Post3dSpec::default(),
             pathtrace: Pathtrace3dSpec::default(),
+            vfx: Vec::new(),
+            time_offset_sec: 0.0,
+            dynamic_shadow_radius: None,
             seed: default_scene_seed(),
         }
     }
@@ -817,4 +972,115 @@ fn default_radial_segs() -> u32 {
 }
 fn default_subdiv_grid() -> u32 {
     48
+}
+fn default_aurora_a() -> [f32; 3] {
+    [0.14, 0.92, 0.56]
+}
+fn default_aurora_b() -> [f32; 3] {
+    [0.24, 0.42, 0.96]
+}
+fn default_vfx_density() -> f32 {
+    0.85
+}
+fn default_snow_size() -> f32 {
+    0.048
+}
+fn default_snow_wind() -> [f32; 3] {
+    [0.9, -1.65, 0.35]
+}
+fn default_snow_color() -> [f32; 3] {
+    [0.92, 0.96, 1.0]
+}
+fn default_volume_radius() -> f32 {
+    22.0
+}
+fn default_rain_streak_len() -> f32 {
+    0.58
+}
+fn default_rain_wind() -> [f32; 3] {
+    [0.8, -13.5, 0.25]
+}
+fn default_rain_color() -> [f32; 3] {
+    [0.68, 0.78, 0.92]
+}
+fn default_smoke_emit_radius() -> f32 {
+    0.42
+}
+fn default_smoke_rise_height() -> f32 {
+    7.5
+}
+fn default_smoke_rise_speed() -> f32 {
+    0.85
+}
+fn default_smoke_spread() -> f32 {
+    2.4
+}
+fn default_smoke_wind() -> [f32; 3] {
+    [0.65, 0.0, 0.2]
+}
+fn default_smoke_color() -> [f32; 3] {
+    [0.72, 0.76, 0.84]
+}
+fn default_smoke_opacity() -> f32 {
+    0.34
+}
+fn default_smoke_size() -> f32 {
+    1.15
+}
+fn default_smoke_count() -> u32 {
+    72
+}
+fn default_ember_spread() -> f32 {
+    5.5
+}
+fn default_ember_height() -> f32 {
+    4.5
+}
+fn default_ember_rise() -> f32 {
+    0.45
+}
+fn default_ember_color() -> [f32; 3] {
+    [1.0, 0.62, 0.22]
+}
+fn default_ember_intensity() -> f32 {
+    6.5
+}
+fn default_ember_size() -> f32 {
+    0.055
+}
+fn default_ember_count() -> u32 {
+    160
+}
+fn default_ember_pulse() -> f32 {
+    2.2
+}
+fn default_dust_color() -> [f32; 3] {
+    [1.0, 0.88, 0.70]
+}
+fn default_dust_intensity() -> f32 {
+    1.8
+}
+fn default_dust_size() -> f32 {
+    0.032
+}
+fn default_dust_radius() -> f32 {
+    14.0
+}
+fn default_mist_height() -> f32 {
+    0.35
+}
+fn default_mist_thickness() -> f32 {
+    0.95
+}
+fn default_mist_radius() -> f32 {
+    11.0
+}
+fn default_mist_color() -> [f32; 3] {
+    [0.62, 0.74, 0.90]
+}
+fn default_mist_opacity() -> f32 {
+    0.22
+}
+fn default_mist_drift() -> f32 {
+    0.35
 }

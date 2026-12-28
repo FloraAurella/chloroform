@@ -2,7 +2,7 @@
 // (Combines HDR * GTAO + SSR Reflections + Bilateral Upsampled Volumetric Lighting).
 
 const PI: f32 = 3.14159265359;
-const MAX_LIGHTS: u32 = 16u;
+const MAX_LIGHTS: u32 = 32u;
 
 struct ScreenFxUniforms {
     view: mat4x4<f32>,
@@ -29,7 +29,7 @@ struct LightGpu {
 }
 
 struct LightBuffer {
-    lights: array<LightGpu, 16>,
+    lights: array<LightGpu, 32>,
 }
 
 @group(0) @binding(0) var<uniform> u: ScreenFxUniforms;

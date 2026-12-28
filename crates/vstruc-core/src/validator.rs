@@ -397,7 +397,7 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                             break;
                         }
                     }
-                    for obj in &scene.objects {
+                    for obj in scene.world_objects.iter().chain(scene.objects.iter()) {
                         match obj {
                             crate::scene3d::Object3dSpec::Gltf { path, .. } => {
                                 let resolved = resolve_path(path, base_dir);

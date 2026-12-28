@@ -1,13 +1,13 @@
 //! glTF 2.0 / `.glb` asset importer with PBR materials, node hierarchy, skeletal skinning,
 //! morph targets (Blendshapes), and TRS/morph keyframe animations.
 
-use crate::material::{CpuMaterial, CpuTexture};
+use crate::material::{generate_procedural_pbr, CpuMaterial, CpuTexture};
 use crate::mesh::{compute_aabb, compute_tangents, CpuMesh, MorphDeltaGpu, Vertex3d};
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 use std::path::Path;
-use vstruc_core::ShadingModel3d;
+use vstruc_core::{ProceduralMaterialKind, ShadingModel3d};
 
 #[derive(Debug, Clone)]
 pub struct LoadedGltfPrimitive {
@@ -326,24 +326,125 @@ fn parse_gltf_document(
             _ => 0.0,
         };
 
+        // M5: Parse standard glTF 2.0 KHR PBR extensions emitted by Three.js GLTFExporter & Blender
+        let em_strength = mat.emissive_strength().unwrap_or(1.0).max(0.0);
+        let ef = mat.emissive_factor();
+        let mut emissive = [ef[0] * em_strength, ef[1] * em_strength, ef[2] * em_strength];
+        let mut ior = mat.ior().unwrap_or(1.5).clamp(1.0, 2.8);
+        let mut transmission = mat
+            .transmission()
+            .map(|t| t.transmission_factor())
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let mut absorption_distance = mat
+            .volume()
+            .map(|v| v.attenuation_distance())
+            .filter(|d| d.is_finite() && *d > 0.005)
+            .unwrap_or(0.25);
+        let mut uv_scale = pbr
+            .base_color_texture()
+            .and_then(|t| t.texture_transform())
+            .map(|xf| xf.scale()[0].abs().max(0.01))
+            .unwrap_or(1.0);
+        let mut clearcoat = 0.0f32;
+        let mut clearcoat_roughness = 0.08f32;
+        let mut shading_model = if transmission > 0.05 {
+            ShadingModel3d::ClearcoatGlass
+        } else {
+            ShadingModel3d::StandardPbr
+        };
+
+        let mut base_color = pbr.base_color_factor();
+        let mut roughness = pbr.roughness_factor().clamp(0.03, 1.0);
+        let mut metallic = pbr.metallic_factor().clamp(0.0, 1.0);
+        let mut final_albedo = albedo_tex;
+        let mut final_normal = normal_tex;
+        let mut final_orm = orm_tex;
+
+        // M5: Parse optional Three.js `mat.userData.chl` extras hook to bind native 1024px Rust procedural PBR & shaders
+        if let Some(raw_extras) = mat.extras().as_ref() {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(raw_extras.get()) {
+                let chl = val.get("chl").unwrap_or(&val);
+                if let Some(proc_name) = chl.get("procedural").and_then(|v| v.as_str()) {
+                    let proc_json = serde_json::Value::String(proc_name.to_string());
+                    if let Ok(kind) = serde_json::from_value::<ProceduralMaterialKind>(proc_json) {
+                        let proc_mat = generate_procedural_pbr(kind, 1024);
+                        final_albedo = proc_mat.albedo_tex;
+                        final_normal = proc_mat.normal_tex;
+                        final_orm = proc_mat.orm_tex;
+                        // Keep base_color as tint multiplier when Three.js specified a non-white tint
+                        roughness = 1.0;
+                        metallic = 1.0;
+                    }
+                }
+                if let Some(sm_name) = chl.get("shading_model").and_then(|v| v.as_str()) {
+                    let sm_json = serde_json::Value::String(sm_name.to_string());
+                    if let Ok(sm) = serde_json::from_value::<ShadingModel3d>(sm_json) {
+                        shading_model = sm;
+                    }
+                }
+                if let Some(v) = chl.get("uv_scale").and_then(|v| v.as_f64()) {
+                    uv_scale = (v as f32).max(0.01);
+                }
+                if let Some(v) = chl.get("clearcoat").and_then(|v| v.as_f64()) {
+                    clearcoat = (v as f32).clamp(0.0, 1.0);
+                }
+                if let Some(v) = chl.get("clearcoat_roughness").and_then(|v| v.as_f64()) {
+                    clearcoat_roughness = (v as f32).clamp(0.02, 0.6);
+                }
+                if let Some(v) = chl.get("ior").and_then(|v| v.as_f64()) {
+                    ior = (v as f32).clamp(1.0, 2.8);
+                }
+                if let Some(v) = chl.get("transmission").and_then(|v| v.as_f64()) {
+                    transmission = (v as f32).clamp(0.0, 1.0);
+                    if transmission > 0.05 && shading_model == ShadingModel3d::StandardPbr {
+                        shading_model = ShadingModel3d::ClearcoatGlass;
+                    }
+                }
+                if let Some(v) = chl.get("absorption_distance").and_then(|v| v.as_f64()) {
+                    absorption_distance = (v as f32).max(0.01);
+                }
+                if let Some(v) = chl.get("emissive_strength").and_then(|v| v.as_f64()) {
+                    let s = (v as f32).max(0.0);
+                    emissive = [ef[0] * s, ef[1] * s, ef[2] * s];
+                }
+                if let Some(v) = chl.get("roughness").and_then(|v| v.as_f64()) {
+                    roughness = (v as f32).clamp(0.02, 1.0);
+                }
+                if let Some(v) = chl.get("metallic").and_then(|v| v.as_f64()) {
+                    metallic = (v as f32).clamp(0.0, 1.0);
+                }
+                if let Some(arr) = chl.get("base_color").and_then(|v| v.as_array()) {
+                    if arr.len() >= 3 {
+                        base_color[0] = arr[0].as_f64().unwrap_or(base_color[0] as f64) as f32;
+                        base_color[1] = arr[1].as_f64().unwrap_or(base_color[1] as f64) as f32;
+                        base_color[2] = arr[2].as_f64().unwrap_or(base_color[2] as f64) as f32;
+                    }
+                }
+            }
+        }
+
         materials.push(CpuMaterial {
             name: mat
                 .name()
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("gltf_mat_{mi}")),
-            shading_model: ShadingModel3d::StandardPbr,
-            base_color: pbr.base_color_factor(),
-            roughness: pbr.roughness_factor().clamp(0.03, 1.0),
-            metallic: pbr.metallic_factor().clamp(0.0, 1.0),
-            emissive: mat.emissive_factor(),
-            uv_scale: 1.0,
-            ior: 1.5,
+            shading_model,
+            base_color,
+            roughness,
+            metallic,
+            emissive,
+            uv_scale,
+            ior,
+            transmission,
+            clearcoat,
+            clearcoat_roughness,
+            absorption_distance,
             alpha_cutoff,
-            albedo_tex,
-            normal_tex,
-            orm_tex,
+            albedo_tex: final_albedo,
+            normal_tex: final_normal,
+            orm_tex: final_orm,
             emissive_tex,
-            ..CpuMaterial::default()
         });
     }
     let default_mat_idx = materials.len();

@@ -13,7 +13,10 @@ use crate::worlds::build_world_preset;
 use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::sync::Arc;
 use vstruc_core::{
     BlendshapeTrack, GltfAnimSpec, Light3dSpec, Object3dSpec, Primitive3dKind,
     Render3dBackendKind, Scene3dLayerSpec, ShadingModel3d, Transform3dKeyframe,
@@ -79,21 +82,218 @@ pub struct PreparedGltfObject {
     pub cast_shadow: bool,
 }
 
-pub struct PreparedScene {
-    pub spec: Scene3dLayerSpec,
+/// M5: Immutable GPU-uploaded world assets shared across multiple shots via `Arc<PreparedWorld>`.
+pub struct PreparedWorld {
     pub ibl: BakedIbl,
     pub materials: Vec<GpuMaterial>,
     pub static_items: Vec<PreparedStaticItem>,
     pub gltf_objects: Vec<PreparedGltfObject>,
-    pub lights: Vec<Light3dSpec>,
-    pub scene_center: Vec3,
-    pub scene_radius: f32,
+    pub default_lights: Vec<Light3dSpec>,
     /// CPU-side material palette retained for M4 PathTrace atlas packing.
     pub cpu_materials: Vec<CpuMaterial>,
     /// CPU-side static meshes retained when `backend == PathTrace` for SAH BVH building.
     pub cpu_static_meshes: Vec<CpuMesh>,
-    /// Pre-built GPU SAH BVH + Packed PBR Atlas when `backend == PathTrace`.
+    /// Pre-built GPU SAH BVH + Packed PBR Atlas for the shared world when `backend == PathTrace`.
     pub pathtrace_data: Option<PreparedPathtraceData>,
+    pub bounds_radius: f32,
+}
+
+/// M5: Cross-shot cache deduplicating GPU uploads, IBL baking, and SAH-BVH builds for shared worlds.
+#[derive(Default)]
+pub struct WorldCache {
+    entries: HashMap<String, Arc<PreparedWorld>>,
+    hits: usize,
+}
+
+impl WorldCache {
+    pub fn hits(&self) -> usize {
+        self.hits
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+pub struct PreparedScene {
+    pub spec: Scene3dLayerSpec,
+    /// Shared GPU world (reused across all shots referencing the same `world_id`).
+    pub world: Arc<PreparedWorld>,
+    /// Shot-local extra materials (indices start at `world.materials.len()`).
+    pub extra_materials: Vec<GpuMaterial>,
+    /// Shot-local extra static meshes (or visible AreaRect panels).
+    pub extra_static_items: Vec<PreparedStaticItem>,
+    /// Shot-local extra glTF objects.
+    pub extra_gltf_objects: Vec<PreparedGltfObject>,
+    /// Shot-local CPU materials retained for PathTrace when shot adds extra geometry.
+    pub extra_cpu_materials: Vec<CpuMaterial>,
+    /// Shot-local CPU static meshes retained for PathTrace when shot adds extra geometry.
+    pub extra_cpu_static_meshes: Vec<CpuMesh>,
+    pub lights: Vec<Light3dSpec>,
+    pub scene_center: Vec3,
+    pub scene_radius: f32,
+    /// Optional shot-local SAH BVH override (only built when shot adds extra geometry on top of a shared world).
+    pub pathtrace_override: Option<PreparedPathtraceData>,
+}
+
+impl PreparedScene {
+    #[inline]
+    pub fn ibl(&self) -> &BakedIbl {
+        &self.world.ibl
+    }
+
+    #[inline]
+    pub fn material(&self, idx: usize) -> Option<&GpuMaterial> {
+        let wlen = self.world.materials.len();
+        if idx < wlen {
+            self.world.materials.get(idx)
+        } else {
+            self.extra_materials.get(idx - wlen)
+        }
+    }
+
+    #[inline]
+    pub fn material_count(&self) -> usize {
+        self.world.materials.len() + self.extra_materials.len()
+    }
+
+    #[inline]
+    pub fn all_static_items(&self) -> impl Iterator<Item = &PreparedStaticItem> {
+        self.world
+            .static_items
+            .iter()
+            .chain(self.extra_static_items.iter())
+    }
+
+    #[inline]
+    pub fn all_gltf_objects(&self) -> impl Iterator<Item = &PreparedGltfObject> {
+        self.world
+            .gltf_objects
+            .iter()
+            .chain(self.extra_gltf_objects.iter())
+    }
+
+    #[inline]
+    pub fn static_cpu_mesh(&self, idx: usize) -> Option<&CpuMesh> {
+        let wlen = self.world.cpu_static_meshes.len();
+        if idx < wlen {
+            self.world.cpu_static_meshes.get(idx)
+        } else {
+            self.extra_cpu_static_meshes.get(idx - wlen)
+        }
+    }
+
+    pub fn combined_cpu_materials(&self) -> Vec<CpuMaterial> {
+        let mut all = Vec::with_capacity(
+            self.world.cpu_materials.len() + self.extra_cpu_materials.len(),
+        );
+        all.extend(self.world.cpu_materials.iter().cloned());
+        all.extend(self.extra_cpu_materials.iter().cloned());
+        all
+    }
+
+    #[inline]
+    pub fn pathtrace_data(&self) -> Option<&PreparedPathtraceData> {
+        self.pathtrace_override
+            .as_ref()
+            .or(self.world.pathtrace_data.as_ref())
+    }
+}
+
+/// M5: Selects up to `max_lights` most relevant lights for the current camera position & view direction.
+/// Directional lights are always preserved; point/spot/area lights are ranked by distance & forward alignment.
+pub fn select_active_lights(
+    lights: &[Light3dSpec],
+    cam_pos: Vec3,
+    cam_fwd: Vec3,
+    max_lights: usize,
+) -> Vec<Light3dSpec> {
+    if lights.len() <= max_lights {
+        return lights.to_vec();
+    }
+    let mut scored: Vec<(usize, f32)> = lights
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let score = match l {
+                Light3dSpec::Directional { intensity, .. } => 1e9 + *intensity,
+                Light3dSpec::Spot {
+                    pos,
+                    intensity,
+                    range,
+                    ..
+                } => {
+                    let v = Vec3::from_array(*pos) - cam_pos;
+                    let d = v.length().max(0.25);
+                    let fwd_dot = if d > 0.01 { v.dot(cam_fwd) / d } else { 1.0 };
+                    let dir_bonus = if fwd_dot > -0.15 { 1.45 } else { 0.55 };
+                    let range_bonus = if d < *range * 1.2 { 1.35 } else { 0.4 };
+                    (*intensity * 3.5 / (1.0 + d * d * 0.04)) * dir_bonus * range_bonus
+                }
+                Light3dSpec::AreaRect {
+                    pos,
+                    width,
+                    height,
+                    intensity,
+                    ..
+                } => {
+                    let v = Vec3::from_array(*pos) - cam_pos;
+                    let d = v.length().max(0.25);
+                    let fwd_dot = if d > 0.01 { v.dot(cam_fwd) / d } else { 1.0 };
+                    let dir_bonus = if fwd_dot > -0.2 { 1.4 } else { 0.6 };
+                    let area = (width.max(0.1) * height.max(0.1)).sqrt();
+                    (*intensity * area * 2.8 / (1.0 + d * d * 0.05)) * dir_bonus
+                }
+                Light3dSpec::Point {
+                    pos,
+                    intensity,
+                    range,
+                    ..
+                } => {
+                    let v = Vec3::from_array(*pos) - cam_pos;
+                    let d = v.length().max(0.25);
+                    let fwd_dot = if d > 0.01 { v.dot(cam_fwd) / d } else { 1.0 };
+                    let dir_bonus = if fwd_dot > -0.2 { 1.35 } else { 0.5 };
+                    let range_bonus = if d < *range * 1.15 { 1.5 } else { 0.35 };
+                    (*intensity / (1.0 + d * d * 0.07)) * dir_bonus * range_bonus
+                }
+            };
+            (i, score)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    scored.truncate(max_lights);
+    scored.sort_by_key(|(i, _)| *i);
+    scored.into_iter().map(|(i, _)| lights[i].clone()).collect()
+}
+
+/// M5: Deterministic storm lightning flash pulse [0..intensity] with realistic double-strike cadence.
+pub fn compute_lightning_flash(time_sec: f32, intensity: f32, seed: u64) -> f32 {
+    if intensity <= 0.001 {
+        return 0.0;
+    }
+    let cycle_len = 5.6f32;
+    let cycle_idx = (time_sec / cycle_len).floor().max(0.0) as u64;
+    let local_t = time_sec.rem_euclid(cycle_len);
+    let h = (cycle_idx.wrapping_mul(6364136223846793005) ^ seed.wrapping_mul(1442695041)) >> 32;
+    let strike_offset = 0.9 + ((h & 0xFFFF) as f32 / 65535.0) * 3.2;
+    let dt = local_t - strike_offset;
+    if dt < 0.0 || dt > 0.55 {
+        return 0.0;
+    }
+    // Primary sharp bolt + 110ms secondary re-strike
+    let p1 = (-dt * 24.0).exp() * (dt * 95.0).clamp(0.0, 1.0);
+    let dt2 = (dt - 0.11).max(0.0);
+    let p2 = if dt >= 0.11 {
+        0.72 * (-dt2 * 16.0).exp() * (dt2 * 80.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (p1.max(p2) * intensity).clamp(0.0, intensity * 1.25)
 }
 
 pub fn upload_gpu_mesh(device: &wgpu::Device, mesh: &CpuMesh) -> GpuMesh {
@@ -336,133 +536,40 @@ pub fn upload_gpu_material(
     }
 }
 
-pub fn prepare_scene(
+fn compute_world_cache_key(spec: &Scene3dLayerSpec, base_dir: &Path) -> Option<String> {
+    let wid = spec.world_id.as_deref()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    wid.hash(&mut hasher);
+    (spec.backend == Render3dBackendKind::PathTrace).hash(&mut hasher);
+    spec.world_preset.hash(&mut hasher);
+    format!("{:?}", spec.environment.sky).hash(&mut hasher);
+    spec.environment.hdri_path.hash(&mut hasher);
+    spec.environment.sun_elevation_deg.to_bits().hash(&mut hasher);
+    spec.environment.sun_azimuth_deg.to_bits().hash(&mut hasher);
+    spec.environment.rain_intensity.to_bits().hash(&mut hasher);
+    base_dir.hash(&mut hasher);
+    if let Ok(obj_json) = serde_json::to_string(&spec.world_objects) {
+        obj_json.hash(&mut hasher);
+    }
+    Some(format!("{}#{:016x}", wid, hasher.finish()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn upload_objects_list(
     ctx: &GpuContext,
-    ibl_baker: &IblBaker,
     mat_bgl: &wgpu::BindGroupLayout,
     mat_sampler: &wgpu::Sampler,
-    spec: &Scene3dLayerSpec,
+    objects: &[Object3dSpec],
     base_dir: &Path,
-) -> Result<PreparedScene> {
-    let ibl = ibl_baker.bake(ctx, &spec.environment, base_dir)?;
-
-    let need_pt_cpu = spec.backend == Render3dBackendKind::PathTrace;
-    let mut materials = Vec::new();
-    let mut cpu_materials = Vec::new();
-    let mut static_items = Vec::new();
-    let mut cpu_static_meshes = Vec::new();
-    let mut gltf_objects = Vec::new();
-    let mut lights = Vec::new();
-
-    // 1. Optional procedural world preset
-    if let Some(preset) = &spec.world_preset {
-        if let Some(world) = build_world_preset(
-            preset,
-            spec.environment.rain_intensity,
-            !spec.objects.is_empty(),
-            spec.seed,
-        ) {
-            let mat_offset = materials.len();
-            for m in &world.materials {
-                materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, m));
-                if need_pt_cpu {
-                    cpu_materials.push(m.clone());
-                }
-            }
-            for item in world.items {
-                static_items.push(PreparedStaticItem {
-                    mesh: upload_gpu_mesh(&ctx.device, &item.mesh),
-                    material_index: mat_offset + item.material_index,
-                    base_pos: [0.0; 3],
-                    base_rot_deg: [0.0; 3],
-                    base_scale: [1.0; 3],
-                    base_matrix: Some(item.transform),
-                    keyframes: Vec::new(),
-                    cast_shadow: item.cast_shadow,
-                    rain_fall_speed: item.rain_fall_speed,
-                });
-                if need_pt_cpu {
-                    cpu_static_meshes.push(item.mesh);
-                }
-            }
-            if spec.lights.is_empty() {
-                lights.extend(world.default_lights);
-            }
-        }
-    }
-
-    // User lights override or supplement world lights
-    if !spec.lights.is_empty() {
-        lights.extend(spec.lights.iter().cloned());
-    }
-    // Always ensure at least one directional key light if none provided
-    if lights.is_empty() {
-        lights.push(Light3dSpec::Directional {
-            direction: [-0.45, -0.82, -0.35],
-            color: [1.0, 0.96, 0.90],
-            intensity: 3.0,
-            cast_shadow: true,
-        });
-    }
-
-    // Spawn visible emissive studio softbox panels for `Light3dSpec::AreaRect { visible: true, .. }`
-    for (li, l) in lights.iter().enumerate() {
-        if let Light3dSpec::AreaRect {
-            pos,
-            target,
-            width,
-            height,
-            color,
-            intensity,
-            visible: true,
-        } = l
-        {
-            let p = Vec3::from_array(*pos);
-            let tgt = Vec3::from_array(*target);
-            let dir = (tgt - p).normalize_or(Vec3::NEG_Y);
-            let up_l = if dir.y.abs() > 0.96 { Vec3::Z } else { Vec3::Y };
-            let u_ax = dir.cross(up_l).normalize_or(Vec3::X);
-            let v_ax = u_ax.cross(dir).normalize_or(Vec3::Y);
-            // Map horizontal XZ plane (normal +Y) -> softbox emitting face (normal = dir)
-            let rot = Mat4::from_cols(
-                u_ax.extend(0.0),
-                dir.extend(0.0),
-                v_ax.extend(0.0),
-                p.extend(1.0),
-            );
-            let em_scale = (intensity * 0.35).clamp(1.2, 8.0);
-            let panel_mat = CpuMaterial {
-                name: format!("area_rect_panel_{li}"),
-                base_color: [color[0], color[1], color[2], 1.0],
-                emissive: [color[0] * em_scale, color[1] * em_scale, color[2] * em_scale],
-                roughness: 0.25,
-                ..CpuMaterial::default()
-            };
-            let mat_idx = materials.len();
-            materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &panel_mat));
-            if need_pt_cpu {
-                cpu_materials.push(panel_mat);
-            }
-            let quad = make_plane(width.max(0.05), height.max(0.05), 1.0, 1.0);
-            static_items.push(PreparedStaticItem {
-                mesh: upload_gpu_mesh(&ctx.device, &quad),
-                material_index: mat_idx,
-                base_pos: [0.0; 3],
-                base_rot_deg: [0.0; 3],
-                base_scale: [1.0; 3],
-                base_matrix: Some(rot),
-                keyframes: Vec::new(),
-                cast_shadow: false,
-                rain_fall_speed: 0.0,
-            });
-            if need_pt_cpu {
-                cpu_static_meshes.push(quad);
-            }
-        }
-    }
-
-    // 2. User-declared objects (glTF assets, primitives, and M4 high-precision parametric shapes)
-    for (oi, obj) in spec.objects.iter().enumerate() {
+    need_pt_cpu: bool,
+    mat_index_offset: usize,
+    materials: &mut Vec<GpuMaterial>,
+    cpu_materials: &mut Vec<CpuMaterial>,
+    static_items: &mut Vec<PreparedStaticItem>,
+    cpu_static_meshes: &mut Vec<CpuMesh>,
+    gltf_objects: &mut Vec<PreparedGltfObject>,
+) -> Result<()> {
+    for (oi, obj) in objects.iter().enumerate() {
         match obj {
             Object3dSpec::Primitive {
                 kind,
@@ -475,7 +582,7 @@ pub fn prepare_scene(
                 cast_shadow,
             } => {
                 let cpu_mat = build_material_from_spec(format!("prim_{oi}"), material, base_dir)?;
-                let mat_idx = materials.len();
+                let mat_idx = mat_index_offset + materials.len();
                 materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &cpu_mat));
                 if need_pt_cpu {
                     cpu_materials.push(cpu_mat);
@@ -543,7 +650,7 @@ pub fn prepare_scene(
                 cast_shadow,
             } => {
                 let cpu_mat = build_material_from_spec(format!("param_{oi}"), material, base_dir)?;
-                let mat_idx = materials.len();
+                let mat_idx = mat_index_offset + materials.len();
                 materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &cpu_mat));
                 if need_pt_cpu {
                     cpu_materials.push(cpu_mat);
@@ -612,7 +719,7 @@ pub fn prepare_scene(
                     base_dir.join(path)
                 };
                 let asset = load_gltf_asset(&resolved)?;
-                let mat_offset = materials.len();
+                let mat_offset = mat_index_offset + materials.len();
                 for m in &asset.materials {
                     if let Some(ov) = material_overrides.get(&m.name) {
                         let replaced = apply_material_override(m, ov, base_dir)?;
@@ -651,8 +758,321 @@ pub fn prepare_scene(
             }
         }
     }
+    Ok(())
+}
 
-    // Ensure at least one material exists
+fn estimate_bounds_radius(
+    static_items: &[PreparedStaticItem],
+    gltf_objects: &[PreparedGltfObject],
+    world_preset: Option<&str>,
+) -> f32 {
+    if world_preset.is_some_and(|w| w.starts_with("harbor_island")) {
+        return 58.0;
+    }
+    if world_preset.is_some_and(|w| w.starts_with("rainy_alley")) {
+        return 26.0;
+    }
+    let mut bmin = Vec3::splat(f32::INFINITY);
+    let mut bmax = Vec3::splat(f32::NEG_INFINITY);
+    for it in static_items {
+        let p = if let Some(m) = it.base_matrix {
+            m.w_axis.truncate()
+        } else {
+            Vec3::from_array(it.base_pos)
+        };
+        let s = Vec3::from_array(it.base_scale).abs();
+        let lo = p + it.mesh.aabb_min * s;
+        let hi = p + it.mesh.aabb_max * s;
+        bmin = bmin.min(lo.min(hi));
+        bmax = bmax.max(lo.max(hi));
+    }
+    for go in gltf_objects {
+        let p = Vec3::from_array(go.base_pos);
+        let s = Vec3::from_array(go.base_scale).abs();
+        for pr in &go.primitives {
+            let lo = p + pr.mesh.aabb_min * s;
+            let hi = p + pr.mesh.aabb_max * s;
+            bmin = bmin.min(lo.min(hi));
+            bmax = bmax.max(lo.max(hi));
+        }
+    }
+    if bmin.x.is_finite() && bmax.x.is_finite() {
+        let ext = (bmax - bmin).length() * 0.5;
+        ext.clamp(14.0, 56.0)
+    } else {
+        18.0
+    }
+}
+
+pub fn prepare_scene(
+    ctx: &GpuContext,
+    ibl_baker: &IblBaker,
+    mat_bgl: &wgpu::BindGroupLayout,
+    mat_sampler: &wgpu::Sampler,
+    spec: &Scene3dLayerSpec,
+    base_dir: &Path,
+    world_cache: &mut WorldCache,
+) -> Result<PreparedScene> {
+    let need_pt_cpu = spec.backend == Render3dBackendKind::PathTrace;
+    let cache_key = compute_world_cache_key(spec, base_dir);
+
+    let world = if let Some(key) = &cache_key {
+        if let Some(cached) = world_cache.entries.get(key) {
+            world_cache.hits += 1;
+            Arc::clone(cached)
+        } else {
+            let built = Arc::new(build_prepared_world(
+                ctx,
+                ibl_baker,
+                mat_bgl,
+                mat_sampler,
+                spec,
+                base_dir,
+                need_pt_cpu,
+                true,
+            )?);
+            world_cache.entries.insert(key.clone(), Arc::clone(&built));
+            built
+        }
+    } else {
+        Arc::new(build_prepared_world(
+            ctx,
+            ibl_baker,
+            mat_bgl,
+            mat_sampler,
+            spec,
+            base_dir,
+            need_pt_cpu,
+            false,
+        )?)
+    };
+
+    // Assemble lights (user lights override world default lights)
+    let mut lights = Vec::new();
+    if !spec.lights.is_empty() {
+        lights.extend(spec.lights.iter().cloned());
+    } else {
+        lights.extend(world.default_lights.iter().cloned());
+    }
+    if lights.is_empty() {
+        lights.push(Light3dSpec::Directional {
+            direction: [-0.45, -0.82, -0.35],
+            color: [1.0, 0.96, 0.90],
+            intensity: 3.0,
+            cast_shadow: true,
+        });
+    }
+
+    // Shot-local extra objects + visible AreaRect softbox panels
+    let mut extra_materials = Vec::new();
+    let mut extra_cpu_materials = Vec::new();
+    let mut extra_static_items = Vec::new();
+    let mut extra_cpu_static_meshes = Vec::new();
+    let mut extra_gltf_objects = Vec::new();
+    let mat_offset = world.materials.len();
+
+    for (li, l) in lights.iter().enumerate() {
+        if let Light3dSpec::AreaRect {
+            pos,
+            target,
+            width,
+            height,
+            color,
+            intensity,
+            visible: true,
+        } = l
+        {
+            let p = Vec3::from_array(*pos);
+            let tgt = Vec3::from_array(*target);
+            let dir = (tgt - p).normalize_or(Vec3::NEG_Y);
+            let up_l = if dir.y.abs() > 0.96 { Vec3::Z } else { Vec3::Y };
+            let u_ax = dir.cross(up_l).normalize_or(Vec3::X);
+            let v_ax = u_ax.cross(dir).normalize_or(Vec3::Y);
+            let rot = Mat4::from_cols(
+                u_ax.extend(0.0),
+                dir.extend(0.0),
+                v_ax.extend(0.0),
+                p.extend(1.0),
+            );
+            let em_scale = (intensity * 0.35).clamp(1.2, 8.0);
+            let panel_mat = CpuMaterial {
+                name: format!("area_rect_panel_{li}"),
+                base_color: [color[0], color[1], color[2], 1.0],
+                emissive: [color[0] * em_scale, color[1] * em_scale, color[2] * em_scale],
+                roughness: 0.25,
+                ..CpuMaterial::default()
+            };
+            let mat_idx = mat_offset + extra_materials.len();
+            extra_materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &panel_mat));
+            if need_pt_cpu {
+                extra_cpu_materials.push(panel_mat);
+            }
+            let quad = make_plane(width.max(0.05), height.max(0.05), 1.0, 1.0);
+            extra_static_items.push(PreparedStaticItem {
+                mesh: upload_gpu_mesh(&ctx.device, &quad),
+                material_index: mat_idx,
+                base_pos: [0.0; 3],
+                base_rot_deg: [0.0; 3],
+                base_scale: [1.0; 3],
+                base_matrix: Some(rot),
+                keyframes: Vec::new(),
+                cast_shadow: false,
+                rain_fall_speed: 0.0,
+            });
+            if need_pt_cpu {
+                extra_cpu_static_meshes.push(quad);
+            }
+        }
+    }
+
+    // Upload shot-local objects (when world_id is None, objects were already built into world)
+    if spec.world_id.is_some() && !spec.objects.is_empty() {
+        upload_objects_list(
+            ctx,
+            mat_bgl,
+            mat_sampler,
+            &spec.objects,
+            base_dir,
+            need_pt_cpu,
+            mat_offset,
+            &mut extra_materials,
+            &mut extra_cpu_materials,
+            &mut extra_static_items,
+            &mut extra_cpu_static_meshes,
+            &mut extra_gltf_objects,
+        )?;
+    }
+
+    let focus = Vec3::from_array(
+        spec.camera
+            .keyframes
+            .first()
+            .map(|k| k.target)
+            .unwrap_or(spec.camera.target),
+    );
+    let radius = spec
+        .dynamic_shadow_radius
+        .unwrap_or(world.bounds_radius)
+        .clamp(10.0, 80.0);
+
+    let has_extra_geom = !extra_static_items.is_empty() || !extra_gltf_objects.is_empty();
+    let mut prepared = PreparedScene {
+        spec: spec.clone(),
+        world,
+        extra_materials,
+        extra_static_items,
+        extra_gltf_objects,
+        extra_cpu_materials,
+        extra_cpu_static_meshes,
+        lights,
+        scene_center: focus,
+        scene_radius: radius,
+        pathtrace_override: None,
+    };
+
+    // Reuse world's prebuilt SAH-BVH when shot adds zero extra geometry!
+    if need_pt_cpu && (has_extra_geom || prepared.world.pathtrace_data.is_none()) {
+        prepared.pathtrace_override = Some(PreparedPathtraceData::build(ctx, &prepared, 0.0, 0.0));
+    }
+    Ok(prepared)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_prepared_world(
+    ctx: &GpuContext,
+    ibl_baker: &IblBaker,
+    mat_bgl: &wgpu::BindGroupLayout,
+    mat_sampler: &wgpu::Sampler,
+    spec: &Scene3dLayerSpec,
+    base_dir: &Path,
+    need_pt_cpu: bool,
+    is_shared_world: bool,
+) -> Result<PreparedWorld> {
+    let ibl = ibl_baker.bake(ctx, &spec.environment, base_dir)?;
+
+    let mut materials = Vec::new();
+    let mut cpu_materials = Vec::new();
+    let mut static_items = Vec::new();
+    let mut cpu_static_meshes = Vec::new();
+    let mut gltf_objects = Vec::new();
+    let mut default_lights = Vec::new();
+
+    // 1. Optional procedural world preset
+    if let Some(preset) = &spec.world_preset {
+        let has_user_objs = !spec.world_objects.is_empty() || !spec.objects.is_empty();
+        if let Some(world) = build_world_preset(
+            preset,
+            spec.environment.rain_intensity,
+            has_user_objs,
+            spec.seed,
+        ) {
+            let mat_offset = materials.len();
+            for m in &world.materials {
+                materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, m));
+                if need_pt_cpu {
+                    cpu_materials.push(m.clone());
+                }
+            }
+            for item in world.items {
+                static_items.push(PreparedStaticItem {
+                    mesh: upload_gpu_mesh(&ctx.device, &item.mesh),
+                    material_index: mat_offset + item.material_index,
+                    base_pos: [0.0; 3],
+                    base_rot_deg: [0.0; 3],
+                    base_scale: [1.0; 3],
+                    base_matrix: Some(item.transform),
+                    keyframes: Vec::new(),
+                    cast_shadow: item.cast_shadow,
+                    rain_fall_speed: item.rain_fall_speed,
+                });
+                if need_pt_cpu {
+                    cpu_static_meshes.push(item.mesh);
+                }
+            }
+            default_lights.extend(world.default_lights);
+        }
+    }
+
+    // 2. Shared world objects (or all objects when not using a named world)
+    let objs_to_upload: &[Object3dSpec] = if is_shared_world {
+        &spec.world_objects
+    } else if !spec.world_objects.is_empty() {
+        &spec.world_objects
+    } else {
+        &spec.objects
+    };
+    upload_objects_list(
+        ctx,
+        mat_bgl,
+        mat_sampler,
+        objs_to_upload,
+        base_dir,
+        need_pt_cpu,
+        0,
+        &mut materials,
+        &mut cpu_materials,
+        &mut static_items,
+        &mut cpu_static_meshes,
+        &mut gltf_objects,
+    )?;
+
+    if !is_shared_world && !spec.world_objects.is_empty() && !spec.objects.is_empty() {
+        upload_objects_list(
+            ctx,
+            mat_bgl,
+            mat_sampler,
+            &spec.objects,
+            base_dir,
+            need_pt_cpu,
+            0,
+            &mut materials,
+            &mut cpu_materials,
+            &mut static_items,
+            &mut cpu_static_meshes,
+            &mut gltf_objects,
+        )?;
+    }
+
     if materials.is_empty() {
         let def_m = CpuMaterial::default();
         materials.push(upload_gpu_material(ctx, mat_bgl, mat_sampler, &def_m));
@@ -661,47 +1081,26 @@ pub fn prepare_scene(
         }
     }
 
-    // Approximate shadow-fitting focus bounds around camera target
-    let focus = Vec3::from_array(
-        spec.camera
-            .keyframes
-            .first()
-            .map(|k| k.target)
-            .unwrap_or(spec.camera.target),
-    );
-    let radius = if spec
-        .world_preset
-        .as_deref()
-        .is_some_and(|w| w.starts_with("harbor_island"))
-    {
-        58.0
-    } else if spec
-        .world_preset
-        .as_deref()
-        .is_some_and(|w| w.starts_with("rainy_alley"))
-    {
-        26.0
-    } else {
-        14.0
-    };
+    let bounds_radius =
+        estimate_bounds_radius(&static_items, &gltf_objects, spec.world_preset.as_deref());
 
-    let mut prepared = PreparedScene {
-        spec: spec.clone(),
+    let mut world = PreparedWorld {
         ibl,
         materials,
         static_items,
         gltf_objects,
-        lights,
-        scene_center: focus,
-        scene_radius: radius,
+        default_lights,
         cpu_materials,
         cpu_static_meshes,
         pathtrace_data: None,
+        bounds_radius,
     };
+
     if need_pt_cpu {
-        prepared.pathtrace_data = Some(PreparedPathtraceData::build(ctx, &prepared, 0.0, 0.0));
+        world.pathtrace_data = Some(PreparedPathtraceData::build_from_world(ctx, &world, 0.0, 0.0));
     }
-    Ok(prepared)
+
+    Ok(world)
 }
 
 /// Ensures `Vertex3d` stride matches WGSL expectations.

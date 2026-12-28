@@ -16,6 +16,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
+sha2.workspace = true
 vstruc-audio.workspace = true
 vstruc-core.workspace = true
 vstruc-pack-analog.workspace = true

@@ -1,8 +1,10 @@
 //! `chl render3d` subcommand: inspect native GPU adapter capabilities & benchmark real-world 3D throughput.
 
+use crate::scene_builder::build_three_scene;
 use anyhow::Result;
 use clap::{Subcommand, ValueEnum};
 use serde::Serialize;
+use std::path::PathBuf;
 use vstruc_core::{Quality3dPreset, Render3dBackendKind};
 use vstruc_render3d::{probe_gpu_adapter, Render3dEngine};
 
@@ -60,6 +62,25 @@ pub enum Render3dAction {
         #[arg(long)]
         json: bool,
     },
+    /// M5: Compile a Three.js `.scene.mjs`/`.scene.ts` builder script into cached `.glb` + `.manifest.json`.
+    BuildScene {
+        /// Path to the Three.js scene builder script (`.scene.mjs` or `.scene.ts`).
+        script: PathBuf,
+        /// Output directory for compiled `.glb` and `.manifest.json` (default: `<script_dir>/.chl-cache/scenes`).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Deterministic RNG seed passed to the scene builder.
+        #[arg(long, default_value_t = 20080512)]
+        seed: u64,
+        /// Also emit a standalone browser OrbitControls HTML inspector alongside the `.glb`.
+        #[arg(long)]
+        inspect_html: bool,
+        /// Bypass SHA-256 cache and force rebuild.
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -90,6 +111,7 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
                     "dark_walnut_wood",
                     "terrazzo_stone",
                     "woven_linen",
+                    "packed_snow",
                 ],
             };
             if json {
@@ -137,6 +159,51 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
                     report.avg_ms_per_frame,
                     report.effective_fps,
                     report.effective_fps / 30.0
+                );
+            }
+            Ok(())
+        }
+        Render3dAction::BuildScene {
+            script,
+            out,
+            seed,
+            inspect_html,
+            force,
+            json,
+        } => {
+            let default_out = script
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join(".chl-cache/scenes");
+            let out_dir = out.unwrap_or(default_out);
+            let res = build_three_scene(&script, &out_dir, seed, inspect_html, force)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!(
+                    "Three.js Scene Built ({})",
+                    if res.cache_hit {
+                        "SHA-256 cache hit".to_string()
+                    } else {
+                        format!("{} ms", res.elapsed_ms)
+                    }
+                );
+                println!("  GLB       : {}", res.glb_path.display());
+                println!("  Manifest  : {}", res.manifest_path.display());
+                if let Some(hp) = &res.inspect_html_path {
+                    println!("  Inspector : {}", hp.display());
+                }
+                println!(
+                    "  Geometry  : {} meshes | {} triangles | {} materials",
+                    res.manifest.stats.meshes,
+                    res.manifest.stats.triangles,
+                    res.manifest.stats.materials
+                );
+                println!(
+                    "  Exports   : {} lights | {} VFX emitters | {} anchors",
+                    res.manifest.lights.len(),
+                    res.manifest.vfx.len(),
+                    res.manifest.anchors.len()
                 );
             }
             Ok(())

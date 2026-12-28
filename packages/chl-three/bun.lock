@@ -1,0 +1,20 @@
+{
+  "lockfileVersion": 1,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "chl-three",
+      "dependencies": {
+        "three": "^0.174.0",
+        "three-bvh-csg": "^0.0.17",
+      },
+    },
+  },
+  "packages": {
+    "three": ["three@0.174.0", "https://registry.npmmirror.com/three/-/three-0.174.0.tgz", {}, "sha512-p+WG3W6Ov74alh3geCMkGK9NWuT62ee21cV3jEnun201zodVF4tCE5aZa2U122/mkLRmhJJUQmLLW1BH00uQJQ=="],
+
+    "three-bvh-csg": ["three-bvh-csg@0.0.17", "https://registry.npmmirror.com/three-bvh-csg/-/three-bvh-csg-0.0.17.tgz", { "peerDependencies": { "three": ">=0.151.0", "three-mesh-bvh": ">=0.6.6" } }, "sha512-iEkHDF8GRfGM6593Cuw8SnF1vfENCp46gIAtRzuL4nGXGWPcR1sbTBwM9ptDONb5twqlZp5WkAKya5aBKe2qcA=="],
+
+    "three-mesh-bvh": ["three-mesh-bvh@0.10.1", "https://registry.npmmirror.com/three-mesh-bvh/-/three-mesh-bvh-0.10.1.tgz", { "peerDependencies": { "three": ">= 0.159.0" } }, "sha512-iFaMOwSfUV34x6t5b5rxjfQ/uiobViRUh2xEZhFsNjsFB20mYeNfSSkLgSibysLuxMA0yPXhSrXiTvZNBjKRIw=="],
+  }
+}

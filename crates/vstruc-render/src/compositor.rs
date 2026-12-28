@@ -912,7 +912,7 @@ impl CompiledSceneBank {
                                         .context("Failed initializing native GPU 3D engine")?,
                                 );
                             }
-                            let eng = render3d_engine.as_ref().expect("render3d initialized");
+                            let eng = render3d_engine.as_mut().expect("render3d initialized");
                             let prepared = eng
                                 .prepare_scene(scene, base_dir)
                                 .with_context(|| format!("Failed preparing 3D scene for clip '{}'", rc.clip.id))?;
@@ -1594,7 +1594,8 @@ impl CompiledSceneBank {
                         let local_p = ((progress - *visible_start)
                             / (*visible_end - *visible_start).max(0.001))
                         .clamp(0.0, 1.0);
-                        let time_sec = local_frame as f32 / fps.max(1) as f32;
+                        let time_sec =
+                            prepared.spec.time_offset_sec + local_frame as f32 / fps.max(1) as f32;
                         let is_full = rect.x.abs() < 1e-4
                             && rect.y.abs() < 1e-4
                             && (rect.w - 1.0).abs() < 1e-4

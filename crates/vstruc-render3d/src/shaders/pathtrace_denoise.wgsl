@@ -133,9 +133,14 @@ fn fs_atrous(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(acc / max(w_sum, 1e-5), center.a);
 }
 
-// Final Pass: Remodulate denoised irradiance with crisp surface albedo into HDR buffer for Bloom + AgX
+struct RemodOut {
+    @location(0) hdr_color: vec4<f32>,
+    @location(1) linear_depth: f32,
+}
+
+// Final Pass: Remodulate denoised irradiance with crisp surface albedo + export linear depth AOV for M5 VFX
 @fragment
-fn fs_remodulate(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_remodulate(in: VsOut) -> RemodOut {
     let coord = vec2<i32>(in.pos.xy);
     let w = i32(d.res_params.x);
     let h = i32(d.res_params.y);
@@ -144,5 +149,8 @@ fn fs_remodulate(in: VsOut) -> @location(0) vec4<f32> {
     let alb_info = albedo_buf[idx];
     let is_spec = alb_info.a > 0.5;
     let factor = select(max(alb_info.rgb, vec3<f32>(0.04)), vec3<f32>(1.0), is_spec);
-    return vec4<f32>(filtered * factor, 1.0);
+    var out: RemodOut;
+    out.hdr_color = vec4<f32>(filtered * factor, 1.0);
+    out.linear_depth = nrm_depth_buf[idx].w;
+    return out;
 }

@@ -2,6 +2,8 @@
 /dist
 /out
 **/.vstruc-cache
+**/.chl-cache
+packages/chl-three/node_modules
 *.mp4
 *.wav
 *.aiff

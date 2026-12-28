@@ -314,6 +314,7 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
         ProceduralMaterialKind::DarkWalnutWood => 8,
         ProceduralMaterialKind::TerrazzoStone => 9,
         ProceduralMaterialKind::WovenLinen => 10,
+        ProceduralMaterialKind::PackedSnow => 11,
     };
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock() {
@@ -602,6 +603,35 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
                     albedo[idx + 3] = 255;
                     orm[idx] = ((0.82 + weave * 0.18) * 255.0) as u8;
                     orm[idx + 1] = ((0.82 + (1.0 - weave) * 0.10) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::PackedSnow => {
+                    normal_strength = 1.15;
+                    // Wind-sculpted soft drift undulations + fine granular snow crust + micro-crystal glint
+                    let drift = tile_fbm(u, v, 4, 4, 2027);
+                    let grain = tile_fbm(u, v, 24, 3, 2113);
+                    let spark_h = hash2((x as i32).wrapping_mul(3), (y as i32).wrapping_mul(3), 7919);
+                    let micro_glint = if spark_h > 0.986 { 1.0 } else { 0.0 };
+                    let h_val = drift * 0.72 + grain * 0.25 + micro_glint * 0.08;
+                    height[y * s + x] = h_val;
+                    // Cool ice-blue crevices vs bright sunlit snow crests
+                    let crest = (drift * 0.7 + grain * 0.3).clamp(0.0, 1.0);
+                    let r = (0.76 + crest * 0.19 + micro_glint * 0.05).clamp(0.0, 1.0);
+                    let g = (0.82 + crest * 0.15 + micro_glint * 0.03).clamp(0.0, 1.0);
+                    let b = (0.91 + crest * 0.08 + micro_glint * 0.01).clamp(0.0, 1.0);
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    let ao = (0.78 + crest * 0.22).clamp(0.0, 1.0);
+                    let rough = if micro_glint > 0.5 {
+                        0.09
+                    } else {
+                        (0.46 + (1.0 - crest) * 0.32).clamp(0.15, 0.88)
+                    };
+                    orm[idx] = (ao * 255.0) as u8;
+                    orm[idx + 1] = (rough * 255.0) as u8;
                     orm[idx + 2] = 0;
                     orm[idx + 3] = 255;
                 }
