@@ -4,6 +4,7 @@ pub mod events;
 pub mod extra_apps;
 pub mod icons;
 pub mod ime_dict;
+pub mod lint;
 pub mod macos;
 pub mod markdown;
 pub mod schema;
@@ -16,4 +17,5 @@ mod xp;
 
 pub use compiler::{compile_screenlife_script_with_context, ScreenlifeCompileContext};
 pub use events::{AiEventPayload, AiToolEventKind, ImeMode};
+pub use lint::lint_screenlife_script;
 pub use schema::*;

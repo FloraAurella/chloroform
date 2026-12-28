@@ -142,6 +142,22 @@ pub fn default_inspect_output(video: &Path, explicit_project: Option<&str>) -> P
         .join(format!("{stem}_sheet.png"))
 }
 
+/// Default per-project fast-preview directory: `out/<project>/preview/<stem>/`.
+pub fn default_preview_dir(
+    out_root: &Path,
+    script: &Path,
+    explicit_project: Option<&str>,
+) -> PathBuf {
+    let project = infer_project_name(script, explicit_project);
+    let stem = slugify(
+        script
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&project),
+    );
+    out_root.join(project).join("preview").join(stem)
+}
+
 /// Default per-project QA report directory: `out/<project>/qa/<stem>`.
 pub fn default_qa_report_dir(
     out_root: &Path,

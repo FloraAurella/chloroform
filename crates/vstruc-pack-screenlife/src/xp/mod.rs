@@ -537,7 +537,13 @@ pub(crate) fn window(
 ) {
     let mut u = Ui { s, tc, l };
     let (title, key) = match id {
-        "qq" if s.qq.open => (format!("与 {} 聊天中", s.qq.contact), "qq"),
+        "qq" if s.qq.open => (
+            match s.qq.typing_indicator.as_deref() {
+                Some(ind) if !ind.is_empty() => format!("与 {} 聊天中 — {ind}", s.qq.contact),
+                _ => format!("与 {} 聊天中", s.qq.contact),
+            },
+            "qq",
+        ),
         "explorer" if s.explorer.open => {
             if s.explorer.preview_image.is_some() {
                 (

@@ -53,4 +53,16 @@ body:not(.clean) #screen.compact { max-width:var(--preview-width); box-shadow:0 
 .v-card-alert p { font-size:12.5px; line-height:1.5; margin:0 }
 .v-code-out { padding:10px 14px; border-top:1px solid var(--band); font-size:12px; opacity:.88; background:rgba(0,0,0,.18); white-space:pre-wrap }
 .light-code .v-code-out { background:rgba(0,0,0,.03) }
+.v-md-quote { margin:10px 0; padding:8px 12px; border-left:3px solid rgba(138,180,248,.78); background:rgba(255,255,255,.04); border-radius:0 8px 8px 0; font-size:13.5px; line-height:1.58; opacity:.9 }
+.light-code .v-md-quote { border-left-color:#2563eb; background:rgba(37,99,235,.06); color:#1f2937 }
+.v-md-table-wrap { margin:12px 0; border-radius:10px; overflow:hidden; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.025) }
+.light-code .v-md-table-wrap { border-color:rgba(0,0,0,.12); background:#fff }
+.v-md-table { width:100%; border-collapse:collapse; font-size:12.5px; line-height:1.45 }
+.v-md-table th { text-align:left; font-weight:600; padding:7px 10px; background:rgba(255,255,255,.07); border-bottom:1px solid rgba(255,255,255,.12); color:#e8eaed }
+.light-code .v-md-table th { background:#f3f4f6; border-bottom-color:rgba(0,0,0,.12); color:#111827 }
+.v-md-table td { padding:6.5px 10px; border-bottom:1px solid rgba(255,255,255,.07); vertical-align:top }
+.light-code .v-md-table td { border-bottom-color:rgba(0,0,0,.08) }
+.v-md-table tbody tr:last-child td { border-bottom:none }
+.v-md-table tbody tr:nth-child(even) { background:rgba(255,255,255,.02) }
+.light-code .v-md-table tbody tr:nth-child(even) { background:rgba(0,0,0,.02) }
 @media(max-width:700px) { #controls { gap:6px; padding:6px; flex-wrap:wrap; max-height:30dvh } .segment button { padding:4px 7px } }

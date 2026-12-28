@@ -818,7 +818,11 @@ pub enum ScreenlifeStep {
         #[serde(default)]
         background: bool,
         time: String,
+        #[serde(default)]
         text: String,
+        /// Optional "对方正在输入..." anticipation beat before the message lands (or before disconnect if `text` is empty).
+        #[serde(default)]
+        typing_before_sec: Option<f32>,
         #[serde(default)]
         system_notice: Option<String>,
         #[serde(default)]
@@ -1054,12 +1058,24 @@ pub enum ScreenlifeStep {
         section_title: Option<String>,
         #[serde(default)]
         headlines: Vec<String>,
+        /// Optional 0-based headline indices to highlight in amber/crimson emphasis.
+        #[serde(default)]
+        highlight_headlines: Vec<usize>,
+        /// Optional top-of-article alert/archive notice box (e.g. deleted post / proxy IP stamp).
+        #[serde(default)]
+        alert_banner: Option<String>,
         #[serde(default)]
         post_title: Option<String>,
         #[serde(default)]
         post_meta: Option<String>,
         #[serde(default)]
         post_body: Option<String>,
+        /// Optional structured Tieba/BBS floor replies rendered natively below the post body.
+        #[serde(default)]
+        replies: Vec<BrowserReply>,
+        /// Progressively reveal `replies` floor-by-floor across the clip duration.
+        #[serde(default)]
+        reveal_replies: bool,
         #[serde(default)]
         post_image: Option<PathBuf>,
         /// Optional 2008 municipal traffic-camera live snapshot page inside IE 6.0.
@@ -1172,6 +1188,20 @@ pub enum ScreenlifeStep {
         lines: Vec<String>,
         #[serde(default)]
         highlight_line: Option<usize>,
+        /// Additional 0-based line indices highlighted in warm yellow marker.
+        #[serde(default)]
+        highlight_lines: Vec<usize>,
+        /// 0-based line indices highlighted in urgent red alert tint + crimson bold text.
+        #[serde(default)]
+        alert_lines: Vec<usize>,
+        /// Progressively reveal/type lines inside Notepad across the clip duration.
+        #[serde(default)]
+        typewriter: bool,
+        /// Optional 0-based line index displaying a text editing caret at line end.
+        #[serde(default)]
+        cursor_line: Option<usize>,
+        #[serde(default)]
+        instant: bool,
         #[serde(default)]
         rect: Option<NormRect>,
         #[serde(default)]
@@ -1339,6 +1369,185 @@ pub enum ScreenlifeStep {
         #[serde(default = "default_step_dur")]
         duration: f32,
     },
+    /// Dynamically switch the active AI window's model & thinking effort mid-chapter
+    /// (e.g. silent security routing from `"氖 高"` to `"氦 中"`).
+    SetAiModel {
+        model: String,
+        #[serde(default)]
+        processing_status: Option<String>,
+        #[serde(default)]
+        instant: bool,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_short_dur")]
+        duration: f32,
+    },
+    /// Full-screen pure-typography intertitle / time-jump / silence beat (zero external images).
+    /// Preferred over image `cutaway` for AI time-travel transitions, chapter cards, and dramatic text beats.
+    TextCard {
+        #[serde(default)]
+        kicker: Option<String>,
+        headline: String,
+        #[serde(default)]
+        subline: Option<String>,
+        /// Optional time-jump banner (`from ──▶ to`) rendered in high-contrast monospace.
+        #[serde(default)]
+        time_jump: Option<TimeJumpSpec>,
+        #[serde(default)]
+        theme: TextCardTheme,
+        #[serde(default = "default_true")]
+        typewriter: bool,
+        /// Mute background beds and omit impact stinger for dead-air textual tension.
+        #[serde(default)]
+        silence: bool,
+        #[serde(default)]
+        accent_red: bool,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default = "default_text_card_dur")]
+        duration: f32,
+    },
+    /// Native 2008 Spreadsheet / Structured Ledger & Evidence Table Window (`table`).
+    /// Replaces PNG-drawn tables, financial ledgers, call logs, and timeline cross-checks.
+    TableOpen {
+        #[serde(default = "default_table_title")]
+        title: String,
+        /// Optional file name in the currently focused Explorer folder to double-click before opening.
+        #[serde(default)]
+        from_file: Option<String>,
+        #[serde(default = "default_sheet_name")]
+        sheet_name: String,
+        columns: Vec<String>,
+        /// Optional relative column width weights (auto-balanced when omitted).
+        #[serde(default)]
+        col_widths: Vec<f32>,
+        #[serde(default)]
+        rows: Vec<Vec<String>>,
+        /// 0-based row indices highlighted in warm yellow.
+        #[serde(default)]
+        highlight_rows: Vec<usize>,
+        /// 0-based row indices highlighted in urgent red alert tint + crimson bold ink.
+        #[serde(default)]
+        alert_rows: Vec<usize>,
+        /// Progressively reveal table rows top-to-bottom across the clip.
+        #[serde(default)]
+        reveal_rows: bool,
+        #[serde(default)]
+        footer_note: Option<String>,
+        #[serde(default)]
+        rect: Option<NormRect>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        #[serde(default)]
+        instant: bool,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraDirective>,
+        #[serde(default = "default_table_dur")]
+        duration: f32,
+    },
+    /// Pure-text 2008 Mobile Phone SMS / Mobile QQ screen (zero PNG background needed).
+    /// Replaces static PIL-drawn phone screenshots with crisp progressive message arrival.
+    PhoneChat {
+        #[serde(default)]
+        style: PhoneChatStyle,
+        #[serde(default = "default_phone_carrier")]
+        carrier: String,
+        #[serde(default = "default_phone_time")]
+        time: String,
+        contact: String,
+        #[serde(default)]
+        status_line: Option<String>,
+        messages: Vec<PhoneChatMessage>,
+        #[serde(default = "default_true")]
+        reveal_messages: bool,
+        #[serde(default)]
+        caption: Option<String>,
+        #[serde(default)]
+        clock: Option<String>,
+        #[serde(default = "default_phone_dur")]
+        duration: f32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TextCardTheme {
+    #[default]
+    Dark,
+    Paper,
+    Terminal,
+    Crimson,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TimeJumpSpec {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneChatStyle {
+    #[default]
+    #[serde(rename = "mobile_qq_2008", alias = "mobile_qq2008")]
+    MobileQq2008,
+    NokiaSms,
+    SmsDark,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PhoneChatMessage {
+    #[serde(default)]
+    pub sender: Option<String>,
+    #[serde(default)]
+    pub time: Option<String>,
+    pub text: String,
+    #[serde(default)]
+    pub is_self: bool,
+    #[serde(default)]
+    pub alert: bool,
+    #[serde(default)]
+    pub system_notice: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct BrowserReply {
+    #[serde(default)]
+    pub floor: Option<String>,
+    pub author: String,
+    #[serde(default)]
+    pub meta: Option<String>,
+    pub body: String,
+    #[serde(default)]
+    pub alert: bool,
+}
+
+fn default_text_card_dur() -> f32 {
+    4.2
+}
+fn default_table_title() -> String {
+    "核查记录.xls - Microsoft Excel".into()
+}
+fn default_sheet_name() -> String {
+    "Sheet1".into()
+}
+fn default_table_dur() -> f32 {
+    5.5
+}
+fn default_phone_carrier() -> String {
+    "中国移动 · EDGE".into()
+}
+fn default_phone_time() -> String {
+    "02:18".into()
+}
+fn default_phone_dur() -> f32 {
+    6.5
 }
 
 fn default_mail_title() -> String {

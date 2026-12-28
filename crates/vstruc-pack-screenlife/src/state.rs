@@ -1,5 +1,5 @@
 use crate::schema::{
-    AiEvidenceCard, AiToolCall, AiUserAttachment, CameraDirective, CameraFocusAnchor,
+    AiEvidenceCard, AiToolCall, AiUserAttachment, BrowserReply, CameraDirective, CameraFocusAnchor,
     ChatMessageItem, DesktopConfig, DesktopIconSpec, DesktopOs, ExplorerItem, MailInboxItem,
     ToastApp, TrafficCamPage,
 };
@@ -230,6 +230,7 @@ pub struct QqWindowState {
     pub contact: String,
     pub signature: String,
     pub entries: Vec<QqEntry>,
+    pub typing_indicator: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -253,9 +254,13 @@ pub struct BrowserWindowState {
     pub nav_tabs: Vec<String>,
     pub section_title: Option<String>,
     pub headlines: Vec<String>,
+    pub highlight_headlines: Vec<usize>,
+    pub alert_banner: Option<String>,
     pub post_title: Option<String>,
     pub post_meta: Option<String>,
     pub post_body: Option<String>,
+    pub replies: Vec<BrowserReply>,
+    pub reveal_replies: bool,
     pub post_image: Option<PathBuf>,
     pub traffic_cam: Option<TrafficCamPage>,
 }
@@ -279,6 +284,25 @@ pub struct NotepadWindowState {
     pub title: String,
     pub lines: Vec<String>,
     pub highlight_line: Option<usize>,
+    pub highlight_lines: Vec<usize>,
+    pub alert_lines: Vec<usize>,
+    pub typewriter: bool,
+    pub cursor_line: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TableWindowState {
+    pub open: bool,
+    pub rect: NormRect,
+    pub title: String,
+    pub sheet_name: String,
+    pub columns: Vec<String>,
+    pub col_widths: Vec<f32>,
+    pub rows: Vec<Vec<String>>,
+    pub highlight_rows: Vec<usize>,
+    pub alert_rows: Vec<usize>,
+    pub reveal_rows: bool,
+    pub footer_note: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -374,6 +398,7 @@ pub struct DesktopState {
     pub browser: BrowserWindowState,
     pub terminal: TerminalWindowState,
     pub notepad: NotepadWindowState,
+    pub table: TableWindowState,
     pub viewer: ViewerWindowState,
     pub player: PlayerWindowState,
     pub mail: MailWindowState,
@@ -419,6 +444,7 @@ impl DesktopState {
                 contact: "联系人".into(),
                 signature: "在线".into(),
                 entries: Vec::new(),
+                typing_indicator: None,
             },
             explorer: ExplorerWindowState {
                 open: false,
@@ -444,9 +470,13 @@ impl DesktopState {
                 ],
                 section_title: Some("社会新闻".into()),
                 headlines: Vec::new(),
+                highlight_headlines: Vec::new(),
+                alert_banner: None,
                 post_title: None,
                 post_meta: None,
                 post_body: None,
+                replies: Vec::new(),
+                reveal_replies: false,
                 post_image: None,
                 traffic_cam: None,
             },
@@ -466,6 +496,23 @@ impl DesktopState {
                 title: "冲印记录.txt - 记事本".into(),
                 lines: Vec::new(),
                 highlight_line: None,
+                highlight_lines: Vec::new(),
+                alert_lines: Vec::new(),
+                typewriter: false,
+                cursor_line: None,
+            },
+            table: TableWindowState {
+                open: false,
+                rect: NormRect::new(0.456, 0.056, 0.512, 0.824),
+                title: "核查记录.xls - Microsoft Excel".into(),
+                sheet_name: "Sheet1".into(),
+                columns: Vec::new(),
+                col_widths: Vec::new(),
+                rows: Vec::new(),
+                highlight_rows: Vec::new(),
+                alert_rows: Vec::new(),
+                reveal_rows: false,
+                footer_note: None,
             },
             viewer: ViewerWindowState {
                 open: false,
@@ -616,6 +663,7 @@ impl DesktopState {
             "browser" => self.browser.open = false,
             "terminal" => self.terminal.open = false,
             "notepad" => self.notepad.open = false,
+            "table" => self.table.open = false,
             "viewer" => self.viewer.open = false,
             "player" => self.player.open = false,
             "mail" => self.mail.open = false,
@@ -643,6 +691,7 @@ impl DesktopState {
             "browser" => self.browser.rect,
             "terminal" => self.terminal.rect,
             "notepad" => self.notepad.rect,
+            "table" => self.table.rect,
             "viewer" => self.viewer.rect,
             "player" => self.player.rect,
             "mail" => self.mail.rect,
@@ -679,8 +728,8 @@ impl DesktopState {
                 CameraFocusAnchor::Input => 1.82,
                 _ => 1.72,
             },
-            "terminal" | "notepad" | "viewer" | "player" | "mail" | "music_player" | "notes"
-            | "chat_app" => 1.62,
+            "terminal" | "notepad" | "table" | "viewer" | "player" | "mail" | "music_player"
+            | "notes" | "chat_app" => 1.62,
             "explorer" | "browser" => 1.60,
             _ => 1.0,
         };
@@ -719,6 +768,9 @@ impl DesktopState {
         }
         if self.notepad.open {
             tabs.push(("notepad".into(), self.notepad.title.clone()));
+        }
+        if self.table.open {
+            tabs.push(("table".into(), self.table.title.clone()));
         }
         if self.viewer.open {
             tabs.push(("viewer".into(), self.viewer.title.clone()));
@@ -796,6 +848,10 @@ impl DesktopState {
                 *animate = false;
             }
         }
+        self.qq.typing_indicator = None;
+        self.notepad.typewriter = false;
+        self.table.reveal_rows = false;
+        self.browser.reveal_replies = false;
         if let Some(t) = &mut self.toast {
             t.animate_in = false;
         }

@@ -94,7 +94,7 @@ function gemComposer(s, opts = {}) {
 
   return `<div class="gm-pill ${hasDraft ? 'has-draft' : ''} ${agent ? 'gm-pill-agent' : ''}">
     ${gi('plus', 21)}
-    <input data-draft aria-label="${esc(placeholder)}" placeholder="${esc(placeholder)}" value="${esc(s.draft)}">
+    <textarea rows="1" data-draft aria-label="${esc(placeholder)}" placeholder="${esc(placeholder)}">${esc(s.draft)}</textarea>
     ${showInlineModel ? gemModelButton(s, 'bottom') : ''}
     ${rightAction}
   </div>`;
@@ -218,9 +218,9 @@ function gemStreamRich(text, limit) {
   const tailLen = 10;
   const solidEnd = Math.max(0, visibleCount - tailLen);
   const solidRaw = segs.slice(0, solidEnd).join('');
-  // Avoid dangling unclosed ** in solid chunk by stripping odd trailing **
+  // Keep in-progress **bold** phrases bold during streaming (closing dangling **) so words never snap-reflow
   const starCount = (solidRaw.match(/\*\*/g) || []).length;
-  const safeSolid = starCount % 2 === 1 ? solidRaw.replace(/\*\*([^*]*)$/, '$1') : solidRaw;
+  const safeSolid = starCount % 2 === 1 ? `${solidRaw}**` : solidRaw;
   const tailChars = segs.slice(solidEnd, visibleCount).map((ch, idx, arr) => {
     if (ch === '\n') return '<br>';
     if (ch === '*') return '';
@@ -235,7 +235,10 @@ function gemBlockWeight(b) {
   switch (b.type) {
     case 'heading':
     case 'p':
+    case 'quote':
       return Math.max(6, Array.from(String(b.text || '')).length);
+    case 'table':
+      return Math.max(18, ((b.rows || []).length + 1) * 14);
     case 'ul':
     case 'ol':
       return (b.items || []).reduce((acc, it) => acc + Math.max(6, Array.from(String(it)).length), 0);

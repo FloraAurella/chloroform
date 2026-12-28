@@ -509,6 +509,7 @@ pub fn compile_screenlife_script_with_context(
                 background,
                 time,
                 text,
+                typing_before_sec,
                 system_notice,
                 subtitle,
                 instant,
@@ -541,6 +542,39 @@ pub fn compile_screenlife_script_with_context(
                     state.toast = None;
                     state.focus("qq");
                 }
+                if !*instant {
+                    emit_camera_transition(
+                        &mut state,
+                        &mut tc,
+                        camera.as_ref(),
+                        &step_tag,
+                        &mut clips,
+                    );
+                    if let Some(wait_sec) = typing_before_sec.filter(|s| *s > 0.15) {
+                        state.qq.typing_indicator = Some(format!("{sender} 正在输入..."));
+                        let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                        let wait_layers = build_desktop_layers(
+                            &state,
+                            &mut tc,
+                            &FrameOverlay {
+                                ime: None,
+                                cursor_move: None,
+                                cursor_style: CursorStyle::Arrow,
+                                subtitle: None,
+                                active_cam,
+                            },
+                        );
+                        clips.push(make_clip(
+                            format!("{step_tag}_qq_typing"),
+                            DurationSpec::Fixed { seconds: wait_sec },
+                            wait_layers,
+                            vec![],
+                            Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                        ));
+                        state.qq.typing_indicator = None;
+                    }
+                }
+                state.qq.typing_indicator = None;
                 state.qq.entries.push(QqEntry::Message {
                     sender: sender.clone(),
                     is_self: *is_self,
@@ -552,7 +586,6 @@ pub fn compile_screenlife_script_with_context(
                     continue;
                 }
 
-                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
                 let layers = build_desktop_layers(
                     &state,
@@ -565,7 +598,9 @@ pub fn compile_screenlife_script_with_context(
                         active_cam,
                     },
                 );
-                let sfx = if *is_self {
+                let sfx = if text.trim().is_empty() && system_notice.is_some() {
+                    sfx_event(0.05, 0.40, SynthPreset::XpError, 0.30)
+                } else if *is_self {
                     sfx_event(0.05, 0.34, SynthPreset::MouseClick, 0.14)
                 } else {
                     sfx_event(0.06, 0.54, SynthPreset::ImMessagePing, 0.38)
@@ -1765,9 +1800,13 @@ pub fn compile_screenlife_script_with_context(
                 nav_tabs,
                 section_title,
                 headlines,
+                highlight_headlines,
+                alert_banner,
                 post_title,
                 post_meta,
                 post_body,
+                replies,
+                reveal_replies,
                 post_image,
                 traffic_cam,
                 rect,
@@ -1795,9 +1834,13 @@ pub fn compile_screenlife_script_with_context(
                 }
                 state.browser.section_title = section_title.clone();
                 state.browser.headlines = headlines.clone();
+                state.browser.highlight_headlines = highlight_headlines.clone();
+                state.browser.alert_banner = alert_banner.clone();
                 state.browser.post_title = post_title.clone();
                 state.browser.post_meta = post_meta.clone();
                 state.browser.post_body = post_body.clone();
+                state.browser.replies = replies.clone();
+                state.browser.reveal_replies = *reveal_replies;
                 state.browser.post_image = post_image.clone();
                 state.browser.traffic_cam = traffic_cam.clone();
                 state.focus("browser");
@@ -2176,6 +2219,11 @@ pub fn compile_screenlife_script_with_context(
                 from_file,
                 lines,
                 highlight_line,
+                highlight_lines,
+                alert_lines,
+                typewriter,
+                cursor_line,
+                instant,
                 rect,
                 subtitle,
                 clock,
@@ -2185,8 +2233,10 @@ pub fn compile_screenlife_script_with_context(
                 if let Some(c) = clock {
                     state.clock = c.clone();
                 }
-                if let Some(fname) = from_file.as_deref() {
-                    emit_file_double_click(&mut state, &mut tc, fname, &step_tag, &mut clips)?;
+                if !*instant {
+                    if let Some(fname) = from_file.as_deref() {
+                        emit_file_double_click(&mut state, &mut tc, fname, &step_tag, &mut clips)?;
+                    }
                 }
                 state.notepad.open = true;
                 if let Some(r) = rect {
@@ -2195,7 +2245,15 @@ pub fn compile_screenlife_script_with_context(
                 state.notepad.title = title.clone();
                 state.notepad.lines = lines.clone();
                 state.notepad.highlight_line = *highlight_line;
+                state.notepad.highlight_lines = highlight_lines.clone();
+                state.notepad.alert_lines = alert_lines.clone();
+                state.notepad.typewriter = *typewriter;
+                state.notepad.cursor_line = *cursor_line;
                 state.focus("notepad");
+                if *instant {
+                    state.notepad.typewriter = false;
+                    continue;
+                }
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
                 let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
                 let layers = build_desktop_layers(
@@ -2209,13 +2267,20 @@ pub fn compile_screenlife_script_with_context(
                         active_cam,
                     },
                 );
+                let dur = duration.max(1.2);
+                let mut audio = vec![sfx_event(0.04, 0.34, SynthPreset::XpNavigate, 0.16)];
+                if *typewriter && !lines.is_empty() {
+                    let clicks = (lines.len() * 3).clamp(4, 18);
+                    for k in 0..clicks {
+                        let t = 0.12 + (k as f32 / clicks as f32) * (dur * 0.72);
+                        audio.push(sfx_event(t, 0.24, SynthPreset::KeyboardKeyTap, 0.045));
+                    }
+                }
                 clips.push(make_clip(
                     format!("{step_tag}_notepad"),
-                    DurationSpec::Fixed {
-                        seconds: duration.max(1.2),
-                    },
+                    DurationSpec::Fixed { seconds: dur },
                     layers,
-                    vec![sfx_event(0.04, 0.34, SynthPreset::XpNavigate, 0.16)],
+                    audio,
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
                 ));
             }
@@ -2613,6 +2678,241 @@ pub fn compile_screenlife_script_with_context(
                     Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
                 ));
             }
+
+            ScreenlifeStep::SetAiModel {
+                model,
+                processing_status,
+                instant,
+                subtitle,
+                clock,
+                camera,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                state.config.ai_model = model.clone();
+                if let Some(ps) = processing_status {
+                    state.ai.processing_status = if ps.is_empty() {
+                        None
+                    } else {
+                        Some(ps.clone())
+                    };
+                }
+                if *instant {
+                    continue;
+                }
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
+                let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                let layers = build_desktop_layers(
+                    &state,
+                    &mut tc,
+                    &FrameOverlay {
+                        ime: None,
+                        cursor_move: None,
+                        cursor_style: CursorStyle::Arrow,
+                        subtitle: subtitle.clone(),
+                        active_cam,
+                    },
+                );
+                clips.push(make_clip(
+                    format!("{step_tag}_set_ai_model"),
+                    DurationSpec::Fixed {
+                        seconds: duration.max(0.5),
+                    },
+                    layers,
+                    vec![sfx_event(0.04, 0.22, SynthPreset::SlideClick, 0.12)],
+                    Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                ));
+            }
+
+            ScreenlifeStep::TextCard {
+                kicker,
+                headline,
+                subline,
+                time_jump,
+                theme,
+                typewriter,
+                silence,
+                accent_red,
+                clock,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                let layers = crate::extra_apps::build_text_card_layers(
+                    kicker.as_deref(),
+                    headline,
+                    subline.as_deref(),
+                    time_jump.as_ref(),
+                    *theme,
+                    *typewriter,
+                    *accent_red,
+                    &mut tc,
+                );
+                let dur = duration.max(1.4);
+                let mut audio = Vec::new();
+                if !*silence {
+                    if time_jump.is_some() {
+                        audio.push(sfx_event(0.04, 0.34, SynthPreset::SubBassHit, 0.55));
+                        audio.push(sfx_event(0.24, 0.26, SynthPreset::ClockTick, 0.16));
+                    } else {
+                        audio.push(sfx_event(0.04, 0.22, SynthPreset::ClockTick, 0.14));
+                    }
+                    if *typewriter {
+                        let taps = headline.chars().count().clamp(4, 16);
+                        for k in 0..taps {
+                            let t = 0.16 + (k as f32 / taps as f32) * (dur * 0.52);
+                            audio.push(sfx_event(t, 0.18, SynthPreset::KeyboardKeyTap, 0.04));
+                        }
+                    }
+                }
+                clips.push(Clip {
+                    id: format!("{step_tag}_text_card"),
+                    duration: DurationSpec::Fixed { seconds: dur },
+                    layers,
+                    clip_fx: vec![],
+                    audio_events: audio,
+                    mute_beds: *silence,
+                    transition_in: Some(Transition::BlackDip),
+                    camera: None,
+                });
+            }
+
+            ScreenlifeStep::TableOpen {
+                title,
+                from_file,
+                sheet_name,
+                columns,
+                col_widths,
+                rows,
+                highlight_rows,
+                alert_rows,
+                reveal_rows,
+                footer_note,
+                rect,
+                subtitle,
+                instant,
+                clock,
+                camera,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                if !*instant {
+                    if let Some(fname) = from_file.as_deref() {
+                        emit_file_double_click(&mut state, &mut tc, fname, &step_tag, &mut clips)?;
+                    }
+                }
+                state.table.open = true;
+                if let Some(r) = rect {
+                    state.table.rect = *r;
+                }
+                state.table.title = title.clone();
+                state.table.sheet_name = sheet_name.clone();
+                state.table.columns = columns.clone();
+                state.table.col_widths = col_widths.clone();
+                state.table.rows = rows.clone();
+                state.table.highlight_rows = highlight_rows.clone();
+                state.table.alert_rows = alert_rows.clone();
+                state.table.reveal_rows = *reveal_rows;
+                state.table.footer_note = footer_note.clone();
+                state.focus("table");
+                if *instant {
+                    state.table.reveal_rows = false;
+                    continue;
+                }
+                emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
+                let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
+                let layers = build_desktop_layers(
+                    &state,
+                    &mut tc,
+                    &FrameOverlay {
+                        ime: None,
+                        cursor_move: None,
+                        cursor_style: CursorStyle::Arrow,
+                        subtitle: subtitle.clone(),
+                        active_cam,
+                    },
+                );
+                let dur = duration.max(1.5);
+                let mut audio = vec![sfx_event(0.04, 0.34, SynthPreset::XpNavigate, 0.16)];
+                if *reveal_rows && !rows.is_empty() {
+                    let n = rows.len().min(10);
+                    for ri in 0..n {
+                        let t = (0.08 + (ri as f32 / n as f32) * 0.68) * dur;
+                        let preset = if alert_rows.contains(&ri) {
+                            SynthPreset::ErrorBeep
+                        } else {
+                            SynthPreset::SlideClick
+                        };
+                        audio.push(sfx_event(t, 0.26, preset, 0.12));
+                    }
+                }
+                clips.push(make_clip(
+                    format!("{step_tag}_table"),
+                    DurationSpec::Fixed { seconds: dur },
+                    layers,
+                    audio,
+                    Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
+                ));
+            }
+
+            ScreenlifeStep::PhoneChat {
+                style,
+                carrier,
+                time,
+                contact,
+                status_line,
+                messages,
+                reveal_messages,
+                caption,
+                clock,
+                duration,
+            } => {
+                if let Some(c) = clock {
+                    state.clock = c.clone();
+                }
+                let layers = crate::extra_apps::build_phone_chat_layers(
+                    *style,
+                    carrier,
+                    time,
+                    contact,
+                    status_line.as_deref(),
+                    messages,
+                    *reveal_messages,
+                    caption.as_deref(),
+                    &mut tc,
+                );
+                let dur = duration.max(1.8);
+                let mut audio = Vec::new();
+                if *reveal_messages && !messages.is_empty() {
+                    let n = messages.len().max(1);
+                    for (mi, msg) in messages.iter().enumerate() {
+                        let t = ((0.06 + (mi as f32 / n as f32) * 0.70) * dur).clamp(0.05, dur - 0.15);
+                        let preset = if msg.is_self {
+                            SynthPreset::KeyboardKeyTap
+                        } else {
+                            SynthPreset::ImMessagePing
+                        };
+                        audio.push(sfx_event(t, 0.42, preset, 0.28));
+                    }
+                } else {
+                    audio.push(sfx_event(0.08, 0.44, SynthPreset::ImMessagePing, 0.30));
+                }
+                clips.push(Clip {
+                    id: format!("{step_tag}_phone_chat"),
+                    duration: DurationSpec::Fixed { seconds: dur },
+                    layers,
+                    clip_fx: vec![],
+                    audio_events: audio,
+                    mute_beds: false,
+                    transition_in: Some(Transition::BlackDip),
+                    camera: None,
+                });
+            }
         }
     }
 
@@ -2668,7 +2968,7 @@ pub fn compile_screenlife_script_with_context(
     })
 }
 
-const MAX_INPUT_KEYS: usize = 512;
+const MAX_INPUT_KEYS: usize = 1024;
 const MAX_INPUT_SECONDS: f32 = 600.0;
 const INPUT_TAP_SEC: f32 = 0.065;
 
@@ -4156,7 +4456,7 @@ mod tests {
             ("{action: input_edit, duration: 1, ops: [{at: 1, op: send}]}", "at must be in"),
             ("{action: input_edit, duration: 1, ops: [{at: 0.9, op: insert, text: abc}]}", "falls outside"),
             ("{action: input_edit, duration: 1, ops: [{at: 0, op: backspace, count: 2, interval: 0}]}", "interval must be"),
-            ("{action: input_edit, duration: 1, ops: [{at: 0, op: backspace, count: 513}]}", "backspace count must be"),
+            ("{action: input_edit, duration: 1, ops: [{at: 0, op: backspace, count: 1025}]}", "backspace count must be"),
             ("{action: input_edit, duration: 1, ops: [{at: 0, op: ime_commit, choice: 1}]}", "requires a nonempty preedit"),
             ("{action: input_edit, duration: 1, ops: [{at: 0, op: ime_type, pinyin: d, choices: [灯]}, {at: 0.2, op: ime_commit, choice: 0}]}", "choice 0 is out of range"),
         ] {
@@ -4273,6 +4573,7 @@ mod tests {
                     background: false,
                     time: "19:30:12".into(),
                     text: "内存卡放房东那了。".into(),
+                    typing_before_sec: None,
                     system_notice: None,
                     subtitle: None,
                     instant: false,
@@ -4891,5 +5192,272 @@ steps:
             .expect("input cursor");
         assert_eq!(input_cursor.0, CursorStyle::IBeam);
         assert!((input_cursor.1 - tx).abs() < 1e-4 && (input_cursor.2 - ty).abs() < 1e-4);
+    }
+
+    #[test]
+    fn set_ai_model_switches_neon_to_helium_mid_chapter() {
+        let yaml = r#"
+pack: screenlife
+meta: {title: 静默路由测试, year: '2008', clock_start: '02:14', seed: 20081115}
+video: {width: 1920, height: 1080, fps: 30}
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  ai_skin: gemini
+  ai_chrome: frameless
+  ai_name: Gemini
+  ai_model: 氖 高
+steps:
+  - action: open_window
+    window: ai
+    rect: {x: 0.295, y: 0.04, w: 0.41, h: 0.86}
+    greeting: 有什么可以帮你的？
+    duration: 1.0
+  - action: set_ai_model
+    model: 氦 中
+    clock: '02:15'
+    duration: 1.0
+"#;
+        let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
+        let tl = compile_screenlife_script_with_context(&script, &Default::default()).unwrap();
+        assert!(tl.clips.iter().any(|c| c.id == "s02_set_ai_model"));
+        let mut st = DesktopState::new(script.desktop.clone(), "02:14".into());
+        st.config.ai_model = "氦 中".into();
+        let (val, _) = crate::web_ui::build_preview_state(
+            &st,
+            None,
+            520,
+            true,
+            None,
+            std::path::Path::new("."),
+        );
+        assert_eq!(val["model"], "氦");
+        assert_eq!(val["effort"], "medium");
+    }
+
+    #[test]
+    fn qq_typing_never_leaks_ime_or_draft_into_open_ai_window() {
+        let yaml = r#"
+pack: screenlife
+meta: {title: qq_ai_isolation, year: '2008', clock_start: '21:12', seed: 42}
+video: {width: 1280, height: 720, fps: 15}
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  ai_skin: gemini
+  ai_renderer: rust
+  ai_name: Gemini
+  ai_model: 氖 高
+steps:
+  - action: open_window
+    window: ai
+    rect: {x: 0.03, y: 0.04, w: 0.42, h: 0.86}
+    instant: true
+  - action: open_window
+    window: qq
+    title: 可宝(39482107)
+    rect: {x: 0.48, y: 0.05, w: 0.48, h: 0.85}
+    instant: true
+  - action: typing
+    target: qq
+    text: 别去城北
+"#;
+        let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
+        let tl = compile_screenlife_script_with_context(&script, &Default::default()).unwrap();
+        let input_clip = tl
+            .clips
+            .iter()
+            .find(|c| c.id.contains("s03_input_0"))
+            .expect("qq input clip");
+        // No IME candidate or QQ draft text should appear inside the left AI window (x < 0.45)
+        for layer in &input_clip.layers {
+            if let Layer::TextBox { text, rect, .. } = layer {
+                if text.contains("别去") || text.contains("bie") || text.starts_with("1.") {
+                    assert!(
+                        rect.x >= 0.45,
+                        "QQ input/IME layer `{text}` leaked into left AI window at x={}",
+                        rect.x
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hesitate_delete_uses_pinyin_ime_candidates() {
+        let (ops, dur) = crate::ime_dict::build_auto_ime_ops(
+            "没事了",
+            None,
+            &[],
+            Some("别去了"),
+            None,
+            true,
+            None,
+        );
+        assert!(dur > 1.2);
+        // First backspace deletes the hesitate_delete draft; there must be ImeType ops BEFORE it!
+        let first_bs = ops
+            .iter()
+            .position(|o| matches!(o.kind, InputEditOpKind::Backspace { .. }))
+            .expect("hesitate_delete backspace");
+        let ime_before_bs = ops[..first_bs]
+            .iter()
+            .filter(|o| matches!(o.kind, InputEditOpKind::ImeType { .. }))
+            .count();
+        assert!(
+            ime_before_bs >= 3,
+            "hesitate_delete Chinese draft must emit Pinyin IME ops before backspace, got {ime_before_bs}"
+        );
+    }
+
+    #[test]
+    fn text_first_primitives_compile_without_any_images() {
+        let yaml = r#"
+pack: screenlife
+meta: {title: 纯文字穿越验证, year: '2008', clock_start: '21:10', seed: 20081112}
+video: {width: 1280, height: 720, fps: 15}
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  ai_skin: gemini
+  ai_renderer: rust
+  ai_name: Gemini
+  ai_model: 氖 高
+steps:
+  - action: text_card
+    kicker: "CLOCK ROLLBACK"
+    time_jump: { from: "2026-11-15 23:48", to: "2008-11-12 21:10" }
+    headline: "距离失联还有 72 小时。"
+    subline: "这一次，只用文字改写结局。"
+    theme: dark
+    duration: 2.5
+  - action: notepad_open
+    title: "案卷备忘.txt - 记事本"
+    lines:
+      - "1. 2008-10-19 市三中女生失联"
+      - "2. 2008-11-15 19:30 冷库清仓窗口"
+    highlight_lines: [0]
+    alert_lines: [1]
+    typewriter: true
+    duration: 2.2
+  - action: table_open
+    title: "冷链夜间用电审计.xls - Microsoft Excel"
+    sheet_name: "异常用电"
+    columns: ["日期", "地点", "夜间用电", "异常比对"]
+    rows:
+      - ["10-19", "旧冷库3号间", "+412 kWh", "市三中失联"]
+      - ["11-15", "旧冷库3号间", "满载发车", "高危清仓窗"]
+    highlight_rows: [0]
+    alert_rows: [1]
+    reveal_rows: true
+    footer_note: "锁定目标：北郊工业一路 18 号 3 号冷间"
+    duration: 2.8
+  - action: browser_open
+    url: "http://tieba.baidu.com/f?kz=498210774"
+    page_title: "江城吧_百度贴吧"
+    site_header: "百度贴吧 · 江城吧"
+    alert_banner: "原帖已于 2008-11-12 09:34 被异常删除（本地快照）"
+    post_title: "【急寻】高三学生失联求线索"
+    post_meta: "发帖人：家长 | 2008-11-12 09:14"
+    post_body: "昨晚放学未归，书包里发现无商标蓝白胶囊。"
+    replies:
+      - { floor: "2楼", author: "匿名 218.76.x.x", meta: "09:20", body: "少往城北乱跑，已举报删帖。", alert: true }
+    reveal_replies: true
+    duration: 2.5
+  - action: qq_message
+    contact: "可宝(39482107)"
+    sender: "可宝"
+    time: "19:22:48"
+    typing_before_sec: 1.2
+    text: "哥，卷帘门拉下来了——"
+    system_notice: "对方连接突然中断"
+    duration: 2.4
+  - action: ai_event
+    event: text_reply
+    text: |
+      ### 交叉核验结果
+      | 节点 | 时间 | 结论 |
+      | --- | --- | --- |
+      | 药盒批号 | 11-12 | HK-0811-B7 |
+      | 异常冷间 | 11-15 | COLD-03 |
+      > 所有线索指向同一时间窗口。
+    duration: 2.6
+  - action: phone_chat
+    style: mobile_qq_2008
+    time: "02:18"
+    contact: "Gemini (88402026)"
+    status_line: "K407 次列车 · EDGE"
+    messages:
+      - { sender: "Gemini", time: "02:16", alert: true, text: "已切至 氦·中 将来人引向城东。" }
+      - { sender: "林屿", time: "02:18", is_self: true, text: "盯死冷库，我天亮到站。" }
+    caption: "02:18 · 夜车上的老手机"
+    duration: 3.0
+"#;
+        let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
+        let lints = crate::lint_screenlife_script(&script);
+        assert!(
+            lints.is_empty(),
+            "pure text-first script should emit 0 image lint warnings, got: {lints:?}"
+        );
+        let tl = compile_screenlife_script_with_context(&script, &Default::default()).unwrap();
+        assert!(tl.clips.iter().any(|c| c.id.contains("text_card")));
+        assert!(tl.clips.iter().any(|c| c.id.contains("notepad")));
+        assert!(tl.clips.iter().any(|c| c.id.contains("table")));
+        assert!(tl.clips.iter().any(|c| c.id.contains("browser")));
+        assert!(tl.clips.iter().any(|c| c.id.contains("qq_typing")));
+        assert!(tl.clips.iter().any(|c| c.id.contains("qq_msg")));
+        assert!(tl.clips.iter().any(|c| c.id.contains("phone_chat")));
+        // Verify Markdown table parsing in both Rust markdown & web_ui blocks
+        let md_blocks = crate::markdown::parse_markdown_blocks(
+            "| 节点 | 时间 |\n| --- | --- |\n| 冷间 | 19:30 |",
+        );
+        assert!(matches!(
+            md_blocks.first(),
+            Some(crate::markdown::MdBlock::Table { headers, rows })
+                if headers.len() == 2 && rows.len() == 1
+        ));
+    }
+
+    #[test]
+    fn screenlife_linter_flags_image_overuse_but_allows_monitor_and_evidence() {
+        let yaml = r#"
+pack: screenlife
+meta: {title: linter_check, year: '2008', clock_start: '21:10', seed: 1}
+video: {width: 1280, height: 720, fps: 15}
+steps:
+  - action: player_open
+    title: "CAM-DOOR 走廊监控"
+    media: "assets/cam_door.png"
+    duration: 2.0
+  - action: viewer_open
+    title: "药盒照片.jpg"
+    image: "assets/pillbox_evidence.jpg"
+    duration: 2.0
+  - action: cutaway
+    media: "assets/cut_01_rain_alley.png"
+    duration: 2.0
+  - action: cutaway
+    media: "assets/phone_android_qq_01.png"
+    duration: 2.0
+  - action: viewer_open
+    title: "暗账表.png"
+    image: "assets/doc_ledger_coldchain.png"
+    duration: 2.0
+"#;
+        let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
+        let lints = crate::lint_screenlife_script(&script);
+        let codes: Vec<&str> = lints.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains(&"SCREENLIFE_IMAGE_CUTAWAY"), "{codes:?}");
+        assert!(codes.contains(&"SCREENLIFE_TEXT_AS_PNG"), "{codes:?}");
+        assert!(codes.contains(&"SCREENLIFE_HIGH_IMAGE_RATIO"), "{codes:?}");
+        // Monitor (s01) and clean evidence photo (s02) must NOT be flagged individually
+        assert!(
+            !lints.iter().any(|d| d.clip_id.as_deref() == Some("s01")),
+            "player_open monitor must be whitelisted: {lints:?}"
+        );
+        assert!(
+            !lints.iter().any(|d| d.clip_id.as_deref() == Some("s02")),
+            "evidence photo viewer_open must be whitelisted: {lints:?}"
+        );
     }
 }

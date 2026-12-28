@@ -44,6 +44,15 @@ function sharedCardBlock(b) {
       return `<div class="v-card-chip"><span>📄 ${esc(b.filename || '')}</span><small>${esc(b.meta || '')}</small></div>`;
     case 'alert_banner':
       return `<section class="v-card-alert"><b>${esc(b.title || '')}</b><p>${rich(b.body || '')}</p></section>`;
+    case 'quote':
+      return `<blockquote class="v-md-quote">${rich(b.text || '')}</blockquote>`;
+    case 'table': {
+      const headers = Array.isArray(b.headers) ? b.headers : [];
+      const rows = Array.isArray(b.rows) ? b.rows : [];
+      const ths = headers.map(h => `<th>${rich(h)}</th>`).join('');
+      const trs = rows.map(r => `<tr>${(Array.isArray(r) ? r : []).map(c => `<td>${rich(c)}</td>`).join('')}</tr>`).join('');
+      return `<div class="v-md-table-wrap"><table class="v-md-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+    }
     default:
       return '';
   }
@@ -165,6 +174,15 @@ function sharedCardBlock(b) {
       root.querySelectorAll('.v-caret').forEach(el => el.remove());
       const draftEl = root.querySelector('[data-draft]');
       const composerEl = draftEl ? (draftEl.closest('.gm-pill, .cl-box, .gp-compose') || draftEl) : null;
+      if (draftEl && draftEl.tagName === 'TEXTAREA') {
+        const csPre = getComputedStyle(draftEl);
+        const maxH = parseFloat(csPre.maxHeight) || 124;
+        const minH = parseFloat(csPre.minHeight) || 32;
+        draftEl.style.height = 'auto';
+        const targetH = Math.max(minH, Math.min(draftEl.scrollHeight, maxH));
+        draftEl.style.height = `${targetH}px`;
+        draftEl.scrollTop = draftEl.scrollHeight;
+      }
       const toBox = el => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
@@ -180,21 +198,48 @@ function sharedCardBlock(b) {
         const fontSize = parseFloat(cs.fontSize) || 15;
         const lineHeight = parseFloat(cs.lineHeight) || fontSize * 1.4;
         const textVal = String(visible.draft ?? '');
-        const canvas = syncCaretAndMeasure._c || (syncCaretAndMeasure._c = document.createElement('canvas'));
-        const ctx = canvas.getContext('2d');
-        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const lines = textVal.split('\n');
-        const lastLine = lines[lines.length - 1] || '';
-        const textW = ctx.measureText(lastLine).width;
-        const innerW = Math.max(40, draftBox.w - padL - (parseFloat(cs.paddingRight) || 0));
-        const wrappedLines = draftEl.tagName === 'TEXTAREA'
-          ? Math.max(1, lines.length + Math.floor(textW / innerW))
-          : 1;
-        const dx = draftEl.tagName === 'TEXTAREA' && textW > innerW ? (textW % innerW) : Math.min(textW, innerW - 2);
-        const cx = draftBox.x + padL + dx + 1;
-        const cy = draftEl.tagName === 'TEXTAREA'
-          ? draftBox.y + padT + (wrappedLines - 1) * lineHeight
-          : draftBox.y + (draftBox.h - fontSize * 1.15) * 0.5;
+        let cx = draftBox.x + padL + 1;
+        let cy = draftBox.y + padT;
+        if (draftEl.tagName === 'TEXTAREA') {
+          // Exact pixel-accurate wrapped caret measurement using a hidden mirror DOM element
+          const mirror = document.createElement('div');
+          mirror.style.position = 'fixed';
+          mirror.style.visibility = 'hidden';
+          mirror.style.pointerEvents = 'none';
+          mirror.style.left = `${draftBox.x}px`;
+          mirror.style.top = `${draftBox.y}px`;
+          mirror.style.width = `${draftBox.w}px`;
+          mirror.style.boxSizing = cs.boxSizing;
+          mirror.style.padding = cs.padding;
+          mirror.style.border = cs.border;
+          mirror.style.font = cs.font;
+          mirror.style.fontFamily = cs.fontFamily;
+          mirror.style.fontSize = cs.fontSize;
+          mirror.style.fontWeight = cs.fontWeight;
+          mirror.style.lineHeight = cs.lineHeight;
+          mirror.style.letterSpacing = cs.letterSpacing;
+          mirror.style.whiteSpace = 'pre-wrap';
+          mirror.style.overflowWrap = cs.overflowWrap || 'anywhere';
+          mirror.style.wordBreak = cs.wordBreak || 'break-word';
+          mirror.textContent = textVal;
+          const probe = document.createElement('span');
+          probe.textContent = '\u200b';
+          mirror.appendChild(probe);
+          document.body.appendChild(mirror);
+          const pr = probe.getBoundingClientRect();
+          document.body.removeChild(mirror);
+          cx = Math.min(Math.max(pr.left, draftBox.x + padL), draftBox.x + draftBox.w - 3);
+          const rawCy = pr.top - draftEl.scrollTop + (Math.max(0, pr.height - fontSize * 1.15) * 0.5);
+          cy = Math.min(Math.max(rawCy, draftBox.y + padT), draftBox.y + draftBox.h - fontSize * 1.18);
+        } else {
+          const canvas = syncCaretAndMeasure._c || (syncCaretAndMeasure._c = document.createElement('canvas'));
+          const ctx = canvas.getContext('2d');
+          ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const textW = ctx.measureText(textVal).width;
+          const innerW = Math.max(40, draftBox.w - padL - (parseFloat(cs.paddingRight) || 0));
+          cx = draftBox.x + padL + Math.min(textW, innerW - 2) + 1;
+          cy = draftBox.y + (draftBox.h - fontSize * 1.15) * 0.5;
+        }
         caret = { x: cx, y: cy, h: fontSize * 1.18 };
         if (state.showCaret) {
           const caretEl = document.createElement('i');

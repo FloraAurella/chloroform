@@ -1,0 +1,181 @@
+pack: screenlife
+meta:
+  title: "2008 · 零图纯文字穿越样板（Text-First Screenlife Showcase）"
+  year: "2008"
+  clock_start: "21:10"
+  seed: 20081112
+
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+
+bgm:
+  track: "cold_case_piano"
+  gain: 0.20
+  fade_in_sec: 0.8
+  fade_out_sec: 1.2
+  duck_under_speech: true
+
+desktop:
+  os: xp_bliss
+  xp_assets: qingchuan_2008
+  ai_skin: gemini
+  ai_renderer: auto
+  ai_chrome: frameless
+  ai_name: "Gemini"
+  ai_model: "氖 高"
+  ai_header_model: true
+  ai_sidebar_expanded: false
+  user_name: "林屿"
+  monitor_look: false
+
+steps:
+  - action: text_card
+    kicker: "时间锚点回滚 · CLOCK ROLLBACK"
+    time_jump:
+      from: "2026-11-15 23:48"
+      to: "2008-11-12 21:10"
+    headline: "距离最后一条消息，还有 72 小时。"
+    subline: "这一次，不需要任何插画——屏幕上的每一行字，都是真枪实弹。"
+    theme: dark
+    typewriter: true
+    clock: "21:10"
+    duration: 4.4
+
+  - action: open_window
+    window: ai
+    rect: { x: 0.034, y: 0.036, w: 0.426, h: 0.876 }
+    greeting: "有什么可以帮你的？"
+    clock: "21:10"
+    duration: 1.2
+
+  - action: browser_open
+    url: "http://tieba.baidu.com/f?kz=498210774"
+    page_title: "江城吧_百度贴吧 - 寻人启事（本地快照）"
+    site_header: "百度贴吧 · 江城吧"
+    nav_tabs: ["看贴", "图片", "精品"]
+    alert_banner: "⚠ 原帖已于发布 18 分钟后被异常举报删除 · 当前为本地网页缓存快照"
+    post_title: "【急寻】高三学生周琳 11 月 11 日放学后失联，书包夹层发现无商标蓝白胶囊"
+    post_meta: "发帖人：心急如焚的父亲  |  2008-11-12 09:14  |  回复：2"
+    post_body: "昨晚放学一直未归，有人私信说在城北旧冷库外见过她的蓝色帆布书包，可再问就不回了……"
+    replies:
+      - floor: "2楼"
+        author: "路过热心人"
+        meta: "2008-11-12 09:19"
+        body: "帮顶！市三中上个月也有个女生失踪，听说也买过校外那种“提神胶囊”。"
+      - floor: "3楼"
+        author: "匿名代理 (218.76.x.x)"
+        meta: "2008-11-12 09:27"
+        body: "别瞎传谣，少往城北工业区乱跑。已举报删帖。"
+        alert: true
+    reveal_replies: true
+    rect: { x: 0.478, y: 0.044, w: 0.488, h: 0.858 }
+    clock: "21:11"
+    camera: { target: "browser", focus: "center", zoom: 1.46, pan_sec: 0.55 }
+    duration: 5.4
+
+  - action: table_open
+    title: "宏康冷链夜间用电与失踪记录交叉表.xls - Microsoft Excel"
+    sheet_name: "异常用电审计"
+    columns: ["日期", "登记名目", "异常去向/用电", "交叉比对"]
+    rows:
+      - ["2008-10-19", "药品保温测试", "旧冷库3号间 +412kWh", "市三中高二女生失联"]
+      - ["2008-10-28", "冷链车检修", "江B·8M319 凌晨离城", "艺考班2名学生失踪"]
+      - ["2008-11-11", "批号 HK-0811-B7", "三所中学周边投放", "高三周琳放学失联"]
+      - ["2008-11-15", "【加急清仓转运】", "19:30 3号冷间发车", "高危窗口：全员转移"]
+    highlight_rows: [2]
+    alert_rows: [3]
+    reveal_rows: true
+    footer_note: "审计结论：四起失联日期与冷库夜间满载用电 100% 重合，锁定北郊工业一路 18 号 3 号冷间。"
+    rect: { x: 0.472, y: 0.048, w: 0.496, h: 0.848 }
+    clock: "21:12"
+    camera: { target: "table", focus: "center", zoom: 1.44, pan_sec: 0.55 }
+    duration: 5.8
+
+  - action: notepad_open
+    title: "离家前核对清单.txt - 记事本"
+    lines:
+      - "【2008-11-14 22:36 · 离家前最后确认】"
+      - "1. 绝不让可宝和同学私自靠近城北旧冷库；"
+      - "2. 后台持续交叉核验 218.76.x.x 代理与冷链暗账；"
+      - "3. 警告：已有假同城快递核对过租屋门牌 4栋302室！"
+    highlight_lines: [1]
+    alert_lines: [3]
+    typewriter: true
+    cursor_line: 3
+    rect: { x: 0.482, y: 0.056, w: 0.480, h: 0.822 }
+    clock: "21:13"
+    camera: { target: "notepad", focus: "center", zoom: 1.50, pan_sec: 0.50 }
+    duration: 4.8
+
+  - action: typing
+    target: ai
+    text: "Gemini，把这几条时间线做成对照表，告诉我最晚什么时候必须报警。"
+    clock: "21:14"
+    camera: { target: "ai", focus: "input", zoom: 1.58, pan_sec: 0.50 }
+
+  - action: ai_event
+    event: text_reply
+    text: |
+      ### 72 小时临界窗口核验表
+      | 时间节点 | 风险信号 | 建议动作 |
+      | --- | --- | --- |
+      | 11-12 21:10 | 药盒批号 `HK-0811-B7` | 阻断学生前往城北 |
+      | 11-15 02:14 | 代理 `218.76.x.x` 反查 | 静默路由隔离上下文 |
+      | 11-15 19:30 | 3 号冷间清仓发车 | **19:20 前无声合围** |
+      > 无需额外佐证图像：时间轴与用电流水已构成完整闭环。
+    clock: "21:15"
+    camera: { target: "ai", focus: "bottom", zoom: 1.52, pan_sec: 0.50 }
+    duration: 5.6
+
+  - action: open_window
+    window: qq
+    title: "可宝(39482107)"
+    rect: { x: 0.482, y: 0.048, w: 0.484, h: 0.854 }
+    clock: "19:22"
+    duration: 0.5
+
+  - action: qq_message
+    contact: "可宝(39482107)"
+    signature: "高二(3)班 · 在线"
+    sender: "可宝"
+    time: "19:22:48"
+    typing_before_sec: 1.6
+    text: "哥！冷库卷帘门突然从外面拉开了，墙上写着 COLD-03——"
+    system_notice: "19:23:01 对方连接突然中断！"
+    clock: "19:23"
+    camera: { target: "qq", focus: "center", zoom: 1.52, pan_sec: 0.45 }
+    duration: 4.6
+
+  - action: phone_chat
+    style: mobile_qq_2008
+    carrier: "中国移动 · EDGE"
+    time: "19:25"
+    contact: "Gemini (88402026)"
+    status_line: "江城北郊 · 信号 3 格"
+    reveal_messages: true
+    messages:
+      - sender: "Gemini"
+        time: "19:23:18"
+        alert: true
+        text: "【破门同步】特警突击组已破拆进入北郊旧食品冷库 3 号冷间，现场已全面控制！"
+      - sender: "Gemini"
+        time: "19:24:05"
+        text: "核心清理人已当场控制，可宝与全部被困人员均安全，正在送往市一医院。"
+      - sender: "林屿"
+        time: "19:25:02"
+        is_self: true
+        text: "谢谢你，Gemini。我这就往医院跑。"
+    caption: "19:25 · 寒夜街头，老手机屏幕再次亮起"
+    clock: "19:25"
+    duration: 6.0
+
+  - action: text_card
+    kicker: "2008年11月16日 · 07:15"
+    headline: "这一次，没有遗憾。"
+    subline: "全片 0 张剧情插画 · 纯文字 × 原生界面驱动"
+    theme: paper
+    typewriter: true
+    silence: true
+    duration: 4.0

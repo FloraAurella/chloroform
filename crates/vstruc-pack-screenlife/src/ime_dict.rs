@@ -179,6 +179,12 @@ pub fn candidates_for_partial_pinyin(
         let s0 = typed_syls[0];
         if s0.len() == 1 {
             // Single initial letter (e.g. "b", "z", "c"): realistic high-frequency single chars only
+            // If target is a 1-letter complete syllable (e.g. "a", "e", "o"), keep target #1 so ImeCommit(1) is exact.
+            if matches_target_prefix && target_syls.len() == 1 && s0 == target_syls[0] {
+                if let Some(&c0) = target_chars.first() {
+                    push_uniq(&mut cands, c0.to_string());
+                }
+            }
             if let Some((_, list)) = INITIAL_COMMON_CHARS.iter().find(|&&(k0, _)| k0 == s0) {
                 for &ch in *list {
                     push_uniq(&mut cands, ch.to_string());
@@ -391,27 +397,6 @@ pub fn build_auto_ime_ops(
     // Natural cognitive pause between semantic bursts (slightly longer after committing a fluent phrase)
     let commit_pause = if total_chars > 20 { 0.13f32 } else { 0.16f32 };
 
-    // Optional hesitate-delete emotional beat
-    if let Some(draft) = hesitate_delete.filter(|d| !d.trim().is_empty()) {
-        let n = draft.graphemes(true).count().max(1);
-        ops.push(InputEditOp {
-            at: t,
-            kind: InputEditOpKind::Insert {
-                text: draft.to_owned(),
-                interval: 0.072,
-            },
-        });
-        t += n as f32 * 0.072 + 0.22;
-        ops.push(InputEditOp {
-            at: t,
-            kind: InputEditOpKind::Backspace {
-                count: n,
-                interval: 0.055,
-            },
-        });
-        t += n as f32 * 0.055 + 0.16;
-    }
-
     let cleaned_explicit: Vec<String> = explicit_choices
         .iter()
         .map(|s| strip_choice_num(s))
@@ -427,7 +412,7 @@ pub fn build_auto_ime_ops(
             })
         });
 
-    let push_segments = |slice: &str, ops: &mut Vec<InputEditOp>, t: &mut f32| {
+    let push_segments = |slice: &str, ops: &mut Vec<InputEditOp>, t: &mut f32, allow_typo: bool| {
         for seg in segment_text_for_ime(slice) {
             match seg {
                 ImeSegment::Literal(lit) => {
@@ -448,9 +433,10 @@ pub fn build_auto_ime_ops(
                 } => {
                     let tokens = split_pinyin_keystrokes(&pinyin);
                     let key_cnt = tokens.len().max(1);
-                    let trigger_typo = typo_word
-                        .map(|tw| !tw.is_empty() && phrase.contains(tw))
-                        .unwrap_or(false);
+                    let trigger_typo = allow_typo
+                        && typo_word
+                            .map(|tw| !tw.is_empty() && phrase.contains(tw))
+                            .unwrap_or(false);
                     if trigger_typo && key_cnt >= 2 {
                         let right_last = tokens.last().cloned().unwrap_or_else(|| "a".into());
                         let wrong_char = if right_last == "g" { "f" } else { "e" };
@@ -527,10 +513,25 @@ pub fn build_auto_ime_ops(
         }
     };
 
+    // Optional hesitate-delete emotional beat: routed through real Pinyin IME so Chinese never pops in raw!
+    if let Some(draft) = hesitate_delete.filter(|d| !d.trim().is_empty()) {
+        let n = draft.graphemes(true).count().max(1);
+        push_segments(draft, &mut ops, &mut t, false);
+        t += 0.24;
+        ops.push(InputEditOp {
+            at: t,
+            kind: InputEditOpKind::Backspace {
+                count: n,
+                interval: 0.052,
+            },
+        });
+        t += n as f32 * 0.052 + 0.18;
+    }
+
     if let Some((exp_py, exp_choice, pos, word_len)) = matched_explicit {
         let (prefix, suffix) = (&text[..pos], &text[pos + word_len..]);
         if !prefix.is_empty() {
-            push_segments(prefix, &mut ops, &mut t);
+            push_segments(prefix, &mut ops, &mut t, true);
         }
         let py_n = exp_py.graphemes(true).filter(|g| *g != "'").count().max(1);
         ops.push(InputEditOp {
@@ -548,10 +549,10 @@ pub fn build_auto_ime_ops(
         });
         t += commit_pause;
         if !suffix.is_empty() {
-            push_segments(suffix, &mut ops, &mut t);
+            push_segments(suffix, &mut ops, &mut t, true);
         }
     } else {
-        push_segments(text, &mut ops, &mut t);
+        push_segments(text, &mut ops, &mut t, true);
     }
 
     if send {

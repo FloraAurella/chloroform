@@ -8,6 +8,7 @@ const previewApps = {
     effort: 'high',
     models: [
       { id: '氖', desc: '全能旗舰推理模型' },
+      { id: '氦', desc: '均衡低延迟响应模型' },
       { id: '氢', desc: '轻量高速响应模型' },
       { id: '氪', desc: '深度研究与长程规划' },
       { id: '碳', desc: '代码与工具执行专精' }

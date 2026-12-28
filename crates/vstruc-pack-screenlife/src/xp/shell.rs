@@ -334,9 +334,11 @@ pub(crate) fn bar(s: &DesktopState, tc: &mut TextCompiler, l: &mut Vec<Layer>) {
         } else {
             let icon_k = match id.as_str() {
                 "explorer" => "folder",
-                "notepad" => "text",
+                "notepad" | "notes" => "text",
+                "table" => "word",
                 "viewer" => "photo",
-                "player" => "player",
+                "player" | "music_player" => "player",
+                "chat_app" => "qq",
                 other => other,
             };
             u.art(icon_k, x + 6., H + 9., 18.)

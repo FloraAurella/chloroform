@@ -341,6 +341,376 @@ pub fn render_timeline_to_mp4(
     })
 }
 
+/// Request to render a single frame at `(clip_idx, local_frame)` without encoding a video.
+#[derive(Debug, Clone, Copy)]
+pub struct PreviewSampleRequest {
+    pub clip_idx: usize,
+    pub local_frame: u32,
+    pub global_frame: u32,
+}
+
+/// Rendered RGBA preview frame alongside its exact timeline timing metadata.
+#[derive(Debug, Clone)]
+pub struct PreviewFrame {
+    pub clip_idx: usize,
+    pub clip_id: String,
+    pub global_frame: u32,
+    pub local_frame: u32,
+    pub timestamp_sec: f32,
+    pub clip_start_sec: f32,
+    pub clip_end_sec: f32,
+    pub clip_duration_sec: f32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Fast-preview renderer: compiles ONLY the subset of clips referenced by `requests`,
+/// renders only those frames in parallel with Rayon, and skips FFmpeg encoding completely.
+pub fn render_preview_frames(
+    resolved: &ResolvedTimeline,
+    base_dir: &Path,
+    requests: &[PreviewSampleRequest],
+    draft_fx: bool,
+) -> Result<Vec<PreviewFrame>> {
+    if requests.is_empty() {
+        return Ok(Vec::new());
+    }
+    let width = resolved.timeline.spec.width;
+    let height = resolved.timeline.spec.height;
+    let fps = resolved.timeline.spec.fps.max(1);
+    let seed = resolved.timeline.spec.seed;
+
+    // Compile ONLY the unique clips needed for the requested preview frames!
+    let mut unique_indices: Vec<usize> = requests
+        .iter()
+        .map(|r| r.clip_idx)
+        .filter(|&i| i < resolved.clips.len())
+        .collect();
+    unique_indices.sort_unstable();
+    unique_indices.dedup();
+
+    let mut index_map = std::collections::HashMap::with_capacity(unique_indices.len());
+    let mut subset_clips = Vec::with_capacity(unique_indices.len());
+    for (sub_i, &orig_i) in unique_indices.iter().enumerate() {
+        index_map.insert(orig_i, sub_i);
+        subset_clips.push(resolved.clips[orig_i].clone());
+    }
+
+    let subset_resolved = ResolvedTimeline {
+        timeline: resolved.timeline.clone(),
+        clips: subset_clips,
+        audio_events: Vec::new(),
+        total_frames: resolved.total_frames,
+        total_duration_sec: resolved.total_duration_sec,
+    };
+    let bank = Arc::new(CompiledSceneBank::compile(&subset_resolved, base_dir)?);
+    let crt_lut = resolved.timeline.global_fx.iter().find_map(|fx| match fx {
+        EffectConfig::Crt {
+            scanlines,
+            vignette,
+            curvature,
+            ..
+        } => Some(Arc::new(PrecomputedLuts::build(
+            width,
+            height,
+            *scanlines,
+            *vignette,
+            if draft_fx { 0.0 } else { *curvature },
+        ))),
+        _ => None,
+    });
+    let global_fx = &resolved.timeline.global_fx;
+    let frame_bytes = (width as usize) * (height as usize) * 4;
+
+    let frames: Vec<PreviewFrame> = requests
+        .par_iter()
+        .filter_map(|req| {
+            let &sub_idx = index_map.get(&req.clip_idx)?;
+            let cc = &bank.clips[sub_idx];
+            let local_frame = req.local_frame.min(cc.resolved.frame_count.saturating_sub(1));
+            let global_frame = req.global_frame;
+            let clip_progress = (local_frame as f32) / (cc.resolved.frame_count.max(1) as f32);
+
+            let mut frame_buf = vec![0u8; frame_bytes];
+            let mut scratch = vec![0u8; frame_bytes];
+            bank.render_clip_frame(cc, local_frame, global_frame, fps, seed, &mut frame_buf);
+
+            if !cc.resolved.clip.clip_fx.is_empty() {
+                apply_effects(
+                    &mut frame_buf,
+                    &mut scratch,
+                    width,
+                    height,
+                    &cc.resolved.clip.clip_fx,
+                    crt_lut.as_deref(),
+                    clip_progress,
+                    global_frame,
+                    seed ^ 0x1111_2222,
+                    draft_fx,
+                );
+            }
+            if !global_fx.is_empty() {
+                apply_effects(
+                    &mut frame_buf,
+                    &mut scratch,
+                    width,
+                    height,
+                    global_fx,
+                    crt_lut.as_deref(),
+                    clip_progress,
+                    global_frame,
+                    seed,
+                    draft_fx,
+                );
+            }
+
+            let rc = &cc.resolved;
+            Some(PreviewFrame {
+                clip_idx: req.clip_idx,
+                clip_id: rc.clip.id.clone(),
+                global_frame,
+                local_frame,
+                timestamp_sec: global_frame as f32 / fps as f32,
+                clip_start_sec: rc.start_sec,
+                clip_end_sec: rc.start_sec + rc.duration_sec,
+                clip_duration_sec: rc.duration_sec,
+                width,
+                height,
+                rgba: frame_buf,
+            })
+        })
+        .collect();
+
+    Ok(frames)
+}
+
+/// Saves a single rendered `PreviewFrame` to a PNG file.
+pub fn save_preview_frame_png(frame: &PreviewFrame, path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let img = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())
+        .ok_or_else(|| anyhow::anyhow!("Invalid RGBA frame dimensions for preview PNG"))?;
+    img.save(path)?;
+    Ok(())
+}
+
+fn fmt_mmss(sec: f32) -> String {
+    let s = sec.max(0.0);
+    let mins = (s / 60.0).floor() as u32;
+    let rem = s - mins as f32 * 60.0;
+    format!("{mins:02}:{rem:04.1}")
+}
+
+/// Composites sampled preview frames into a labeled high-contrast contact sheet PNG in pure Rust
+/// (zero FFmpeg required), stamping each tile with index, clip ID, timestamp, and clip duration.
+#[allow(clippy::too_many_arguments)]
+pub fn build_preview_contact_sheet(
+    frames: &[PreviewFrame],
+    title: &str,
+    total_duration_sec: f32,
+    total_clips: usize,
+    cols: u32,
+    tile_width: u32,
+    fonts_dir: Option<&Path>,
+    output_png: &Path,
+) -> Result<(u32, u32)> {
+    if frames.is_empty() {
+        bail!("Cannot build preview contact sheet with 0 frames");
+    }
+    if let Some(parent) = output_png.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let eff_cols = cols.max(1).min(frames.len() as u32);
+    let eff_rows = (frames.len() as u32).div_ceil(eff_cols);
+    let src_w = frames[0].width.max(1);
+    let src_h = frames[0].height.max(1);
+    let tw = tile_width.max(240);
+    let th = ((tw as f64 * src_h as f64 / src_w as f64).round() as u32).max(120);
+
+    let pad: u32 = 12;
+    let margin: u32 = 16;
+    let header_h: u32 = 44;
+    let footer_h: u32 = 28;
+    let cell_h = th + footer_h;
+
+    let sheet_w = margin * 2 + eff_cols * tw + (eff_cols.saturating_sub(1)) * pad;
+    let sheet_h = margin * 2 + header_h + eff_rows * cell_h + (eff_rows.saturating_sub(1)) * pad;
+
+    let mut canvas = vec![0u8; (sheet_w as usize) * (sheet_h as usize) * 4];
+    // Dark matte studio background (#0E1117)
+    for px in canvas.chunks_exact_mut(4) {
+        px[0] = 14;
+        px[1] = 17;
+        px[2] = 23;
+        px[3] = 255;
+    }
+
+    let mut tc = crate::text::TextCompiler::new(fonts_dir);
+
+    // Top studio header bar
+    crate::text::fill_rect_rgba(
+        &mut canvas,
+        sheet_w,
+        sheet_h,
+        0,
+        0,
+        sheet_w as i32,
+        header_h as i32,
+        vstruc_core::Rgba::rgb(20, 25, 34),
+    );
+    crate::text::fill_rect_rgba(
+        &mut canvas,
+        sheet_w,
+        sheet_h,
+        0,
+        header_h as i32 - 1,
+        sheet_w as i32,
+        1,
+        vstruc_core::Rgba::rgb(44, 52, 68),
+    );
+    let header_left = format!("FAST PREVIEW · {title}");
+    let header_right = format!(
+        "Total {} ({total_duration_sec:.1}s)  ·  {total_clips} clips  ·  {} keyframes",
+        fmt_mmss(total_duration_sec),
+        frames.len()
+    );
+    let hl_w = (sheet_w as f32 * 0.56).max(200.0);
+    let hr_w = (sheet_w as f32 * 0.40).max(200.0);
+    let h_left_c = tc.compile_text_box(
+        &header_left,
+        margin as f32,
+        12.0,
+        hl_w,
+        24.0,
+        16.0,
+        1.25,
+        vstruc_core::Rgba::rgb(236, 241, 248),
+        Some("sans"),
+        true,
+        vstruc_core::TextAlign::Left,
+        &[],
+    );
+    crate::text::blit_compiled_text(&mut canvas, sheet_w, sheet_h, &h_left_c, None, None, 0, 0);
+    let h_right_c = tc.compile_text_box(
+        &header_right,
+        (sheet_w as f32 - margin as f32 - hr_w).max(0.0),
+        14.0,
+        hr_w,
+        22.0,
+        13.5,
+        1.25,
+        vstruc_core::Rgba::rgb(152, 174, 212),
+        Some("monospace"),
+        false,
+        vstruc_core::TextAlign::Right,
+        &[],
+    );
+    crate::text::blit_compiled_text(&mut canvas, sheet_w, sheet_h, &h_right_c, None, None, 0, 0);
+
+    // Resize tiles in parallel
+    let resized_tiles: Vec<image::RgbaImage> = frames
+        .par_iter()
+        .map(|f| {
+            let src = image::RgbaImage::from_raw(f.width, f.height, f.rgba.clone())
+                .unwrap_or_else(|| image::RgbaImage::new(1, 1));
+            if f.width == tw && f.height == th {
+                src
+            } else {
+                image::imageops::resize(&src, tw, th, image::imageops::FilterType::Triangle)
+            }
+        })
+        .collect();
+
+    for (idx, (f, tile)) in frames.iter().zip(resized_tiles.iter()).enumerate() {
+        let col = (idx as u32) % eff_cols;
+        let row = (idx as u32) / eff_cols;
+        let tx = margin + col * (tw + pad);
+        let ty = margin + header_h + row * (cell_h + pad);
+
+        // Tile card frame border
+        crate::text::fill_rect_rgba(
+            &mut canvas,
+            sheet_w,
+            sheet_h,
+            tx as i32 - 1,
+            ty as i32 - 1,
+            tw as i32 + 2,
+            cell_h as i32 + 2,
+            vstruc_core::Rgba::rgb(42, 50, 66),
+        );
+
+        // Copy resized frame pixels into sheet canvas
+        let tile_raw = tile.as_raw();
+        for y in 0..th {
+            let dst_off = (((ty + y) * sheet_w + tx) as usize) * 4;
+            let src_off = ((y * tw) as usize) * 4;
+            let row_bytes = (tw as usize) * 4;
+            canvas[dst_off..dst_off + row_bytes]
+                .copy_from_slice(&tile_raw[src_off..src_off + row_bytes]);
+        }
+
+        // Crisp dark label bar beneath each frame
+        let fy = ty + th;
+        crate::text::fill_rect_rgba(
+            &mut canvas,
+            sheet_w,
+            sheet_h,
+            tx as i32,
+            fy as i32,
+            tw as i32,
+            footer_h as i32,
+            vstruc_core::Rgba::rgb(22, 26, 35),
+        );
+
+        let left_lbl = format!("#{:02}  {}", idx + 1, f.clip_id);
+        let right_lbl = format!(
+            "{}  ({:.1}s)",
+            fmt_mmss(f.timestamp_sec),
+            f.clip_duration_sec
+        );
+        let lw = (tw as f32 * 0.62).max(100.0);
+        let rw = (tw as f32 * 0.36).max(80.0);
+        let lc = tc.compile_text_box(
+            &left_lbl,
+            tx as f32 + 8.0,
+            fy as f32 + 6.0,
+            lw,
+            20.0,
+            12.5,
+            1.2,
+            vstruc_core::Rgba::rgb(232, 238, 248),
+            Some("monospace"),
+            true,
+            vstruc_core::TextAlign::Left,
+            &[],
+        );
+        crate::text::blit_compiled_text(&mut canvas, sheet_w, sheet_h, &lc, None, None, 0, 0);
+        let rc_txt = tc.compile_text_box(
+            &right_lbl,
+            (tx + tw) as f32 - rw - 8.0,
+            fy as f32 + 6.0,
+            rw,
+            20.0,
+            12.0,
+            1.2,
+            vstruc_core::Rgba::rgb(138, 184, 252),
+            Some("monospace"),
+            false,
+            vstruc_core::TextAlign::Right,
+            &[],
+        );
+        crate::text::blit_compiled_text(&mut canvas, sheet_w, sheet_h, &rc_txt, None, None, 0, 0);
+    }
+
+    let out_img = image::RgbaImage::from_raw(sheet_w, sheet_h, canvas)
+        .ok_or_else(|| anyhow::anyhow!("Failed creating preview contact sheet buffer"))?;
+    out_img.save(output_png)?;
+    Ok((sheet_w, sheet_h))
+}
+
 #[test]
 fn frame_budget_limits_pool_and_scratch() {
     for (bytes, frames, threads, budget) in [

@@ -99,7 +99,7 @@ pub fn try_render_ai_surface(
     })
 }
 
-const TEMPLATE_VERSION: &str = "ai_ui_2026_v2";
+const TEMPLATE_VERSION: &str = "ai_ui_2026_v3";
 
 #[derive(Debug, Clone, Copy)]
 pub struct WebAnimFrame {
@@ -282,7 +282,7 @@ impl WebUiRenderer {
         };
         let (eff_enabled, required) = match mode {
             AiRenderer::Rust => (false, false),
-            AiRenderer::Web => (true, true),
+            AiRenderer::Web => (enabled, enabled),
             AiRenderer::Auto => (enabled, false),
         };
         Self {
@@ -536,7 +536,29 @@ fn parse_model_and_effort(skin: AiSkin, raw: &str) -> (String, &'static str) {
     (model, effort)
 }
 
-/// Converts a markdown string into structured `preview_2026` blocks (headings, lists, code, paragraphs).
+fn is_md_pipe_sep(line: &str) -> bool {
+    let t = line.trim().trim_matches('|');
+    let parts: Vec<&str> = t.split('|').map(str::trim).collect();
+    parts.len() >= 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c == '-' || c == ':'))
+}
+
+fn split_md_pipe_row(line: &str) -> Option<Vec<String>> {
+    let t = line.trim();
+    if !t.contains('|') {
+        return None;
+    }
+    let cells: Vec<String> = t
+        .trim_matches('|')
+        .split('|')
+        .map(|s| s.trim().to_string())
+        .collect();
+    (cells.len() >= 2).then_some(cells)
+}
+
+/// Converts a markdown string into structured `preview_2026` blocks (headings, lists, tables, quotes, code, paragraphs).
 fn markdown_to_blocks(md: &str) -> Vec<Value> {
     let mut blocks = Vec::new();
     let mut lines = md.lines().peekable();
@@ -560,6 +582,44 @@ fn markdown_to_blocks(md: &str) -> Vec<Value> {
                 "language": lang,
                 "text": code_lines.join("\n"),
             }));
+            continue;
+        }
+        // Markdown pipe table
+        if trimmed.contains('|') && lines.peek().is_some_and(|nxt| is_md_pipe_sep(nxt)) {
+            if let Some(headers) = split_md_pipe_row(trimmed) {
+                lines.next(); // consume separator row
+                let mut rows = Vec::new();
+                while let Some(nxt) = lines.peek() {
+                    let nt = nxt.trim();
+                    if nt.is_empty() {
+                        break;
+                    }
+                    if let Some(cells) = split_md_pipe_row(nt) {
+                        rows.push(cells);
+                        lines.next();
+                    } else {
+                        break;
+                    }
+                }
+                blocks.push(json!({
+                    "type": "table",
+                    "headers": headers,
+                    "rows": rows,
+                }));
+                continue;
+            }
+        }
+        if let Some(q) = trimmed.strip_prefix("> ") {
+            let mut q_lines = vec![q.trim().to_string()];
+            while let Some(nxt) = lines.peek() {
+                if let Some(more) = nxt.trim().strip_prefix("> ") {
+                    q_lines.push(more.trim().to_string());
+                    lines.next();
+                } else {
+                    break;
+                }
+            }
+            blocks.push(json!({ "type": "quote", "text": q_lines.join("\n") }));
             continue;
         }
         if let Some(h) = trimmed
@@ -591,7 +651,9 @@ fn markdown_to_blocks(md: &str) -> Vec<Value> {
                 || nt.starts_with('#')
                 || nt.starts_with("- ")
                 || nt.starts_with("* ")
+                || nt.starts_with("> ")
                 || nt.starts_with("```")
+                || nt.contains('|')
             {
                 break;
             }

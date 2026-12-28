@@ -50,17 +50,36 @@ Available `--retro-fx` presets: `vhs1996`, `warm_cable_tv`, `aged_vcd`, `noir_fi
 2. **Generate Visual Assets** into `assets/`:
    - Raster `.png`/`.jpg`/`.webp` (e.g., vintage 1990s local TV folk backgrounds, mascots, flash photos, uncanny swapped variants)
    - Vector `.svg` (TV station logos, folk ornamental borders, chalk sketches, floorplans)
-3. **Author `tape.yaml`** referencing `channel: <builtin-or-custom-id>` and your `assets/*` paths.
+3. **Author `tape.yaml` / `script.yaml`**:
+   - **CRITICAL Screenlife Text-First Rule** (see full spec in [SCREENLIFE_TEXT_FIRST_GUIDE.md](SCREENLIFE_TEXT_FIRST_GUIDE.md)): For **AI Time-Travel / Screenlife (`pack: screenlife`)** videos, **express the story through text and native OS UI — NOT images!**
+     - **Allowed images**: ONLY a small number of genuine `.png`/`.jpg` evidence photo files (`viewer_open`) and surveillance/camera feeds (`player_open`, `browser_open.traffic_cam`).
+     - **Forbidden image overuse**: NEVER insert full-screen AI movie-illustration `cutaway`s, and NEVER draw tables, ledgers, phone chats, forum snapshots, or tickets as static PNGs. Use the native pure-text primitives instead:
+       - `action: text_card` (pure-typography black-screen intertitles, `time_jump: { from, to }`, silence beats)
+       - `action: table_open` (native 2008 Excel spreadsheet window with `highlight_rows`, `alert_rows`, `reveal_rows`, `footer_note`)
+       - `action: phone_chat` (pure-vector 2008 Mobile QQ / Nokia SMS progressive message screen)
+       - Enhanced `notepad_open` (`typewriter`, `highlight_lines`, `alert_lines`, `cursor_line`), `browser_open` (`alert_banner`, `highlight_headlines`, `replies`, `reveal_replies`), `qq_message` (`typing_before_sec`), and **Markdown tables / blockquotes** inside AI replies!
+     - `chl validate script.yaml` automatically runs text-first lint checks (`SCREENLIFE_IMAGE_CUTAWAY`, `SCREENLIFE_TEXT_AS_PNG`, `SCREENLIFE_IMAGE_GENERATE_OVERUSE`, `SCREENLIFE_HIGH_IMAGE_RATIO`).
    - **CRITICAL Narration Rule** (see full spec in [NARRATION_GUIDE.md](NARRATION_GUIDE.md)): **NEVER write plot-recap / 营销号解说 narration** (forbidden: *"你放下了手机…话音未落…下一秒屏幕变红…"*). Follow the visuals strictly:
      - **Omit `narration` completely** on WeChat/chat UIs, silent CCTV feeds, 3D outdoor reveals, and lock-screen shots — let diegetic foley (`noir_rain`, notification pings, `heartbeat`, `footsteps`, `door_knock`) and silence carry the dread! Keep ≥ 50% of scenes narration-free in found-footage / chat / noir horror.
      - **Only include `narration`** when it is: (1) **in-world TV/radio/ad speech** (`tv_broadcast`, `eas_alert`), (2) **verbatim reading of on-screen rule/warning text** (`rule_slide`, `hijack`), or (3) **a terse ≤ 12-char diegetic voice message/whisper**. Never summarize what the viewer can already see on screen!
-4. **Validate**: `chl validate tape.yaml --json`
+4. **Validate & Fast Preview (Sub-Second Visual + Timing Check)**:
+   ```bash
+   chl validate script.yaml --json
+   # Fast Preview Mode: ZERO MP4 encoding / ZERO audio mixing!
+   # Samples key representative frames + exact per-clip timing in ~1s:
+   # writes out/<project>/preview/<stem>/{preview_sheet.png, preview.html, frames/*.png}
+   chl preview script.yaml --json
+   # Optional targeted inspection or human browser view:
+   chl preview script.yaml --frames 6 --clips text_card,table,qq_msg
+   chl preview script.yaml --at 1.5,8.0,15.2 --web-ui --open
+   ```
+   Open `preview_sheet.png` (or individual `frames/*.png`) to verify visual layout, CJK readability, and per-clip durations BEFORE spending time rendering video; share or `--open` `preview.html` when the user wants to visually confirm pacing and frames!
 5. **Render & Visually Inspect**:
    ```bash
    chl render tape.yaml -o draft.mp4 --draft --benchmark --json
    chl inspect draft.mp4 -o preview.png --cols 4 --rows 3 --json
    ```
-   Open `preview.png`, verify typography/outlines/overlays/corrupt swaps, then render full quality!
+   Open `preview.png`, verify motion/audio/overlays/corrupt swaps, then render full quality!
 
 6. **Check final delivery**: `chl render tape.yaml -o film.mp4 --qa --json` verifies the closed file against the actual render (including overrides). Use `chl qa film.mp4 --json` for an existing file without script expectations. Both require FFprobe and FFmpeg. Omit `--json` for a Chinese summary.
 
@@ -210,7 +229,8 @@ In `tape.yaml`, embed 3D scenes directly with `type: scene3d` (optional `camera_
    - Create a project-local asset library via `chl lib init ./projects/my_film`. Assets dropped into `<project>/assets_lib/{icons,wallpapers,bgm,skins,templates,props}/` have the **exact same lookup & override permissions** as the built-in engine library!
 3. **Deterministic Screenlife Events, Pure-Rust Chinese Tokenizer & Auto-Dictionary IME (Zero Hallucination)**:
    - Prefer `action: typing` (or `action: user_type` with default `ime: auto`) — the built-in 12,067-char / 89,649-word lexicon + pure-Rust DAG+Viterbi tokenizer and DP semantic burst grouper automatically drive realistic multi-character Sogou 2008 (XP) or native macOS Pinyin IME without manual `ime_pinyin`, moving the cursor into the measured composer box and clicking before the first keystroke with crisp keyboard/mouse foley.
-   - Prefer `action: ai_event` with strongly-typed `event: text_reply | tool_call | deep_think` (`tool.kind: image_generate | speech_generate | web_search | code_run | file_analyze`) so AI responses & tool cards render deterministically with full Markdown formatting (`###`, `**bold**`, lists, code blocks) and authentic Gemini/Claude/ChatGPT 2026 motion (`ai_renderer: web | auto | rust`).
+   - Prefer `action: ai_event` with strongly-typed `event: text_reply | tool_call | deep_think` (`tool.kind: web_search | code_run | file_analyze | speech_generate | image_generate`) so AI responses & tool cards render deterministically with full Markdown formatting (`###`, `**bold**`, lists, **Markdown tables**, **blockquotes**, code blocks) and authentic Gemini/Claude/ChatGPT 2026 motion (`ai_renderer: web | auto | rust`).
+   - **Pure-Text Screenlife Primitives**: Use `action: text_card` (time-jump/chapter cards), `action: table_open` (native Excel ledger/audit tables), `action: phone_chat` (2008 Mobile QQ / Nokia SMS), `notepad_open` (`typewriter` + `alert_lines`), `browser_open` (`alert_banner` + `replies`), and `qq_message` (`typing_before_sec`) so AI time-travel stories stay 100% text-driven without image spam.
 4. **Expanded OS, Official Web AI Skins, Software & Selective Opt-in Assets**:
    - OS themes: `xp_bliss`, `xp_classic`, `dark_monitor`, **`macos_aqua`** (Snow Leopard menu bar, traffic lights, 3D glass Dock, Aurora/Aqua Wave wallpapers).
    - Official Web AI skins: `gemini`, `gemini_light`, `chat_gpt`, `chat_gpt_dark`, `claude`, `claude_dark` (plus `ai_chrome: auto | browser_tab | standalone | frameless`).

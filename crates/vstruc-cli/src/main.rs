@@ -2,6 +2,7 @@ mod audio_cmd;
 mod inspect;
 mod output_paths;
 mod preset_cmd;
+mod preview;
 mod qa;
 mod sandbox_cmd;
 
@@ -95,6 +96,53 @@ enum Commands {
     /// Validate a YAML/JSON video script before rendering.
     Validate {
         script: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fast preview mode: render key representative frames + exact per-clip timing in ~1s (no MP4 encoding).
+    Preview {
+        script: PathBuf,
+        /// Optional output contact-sheet PNG path. Omit to auto-save under `out/<project>/preview/<stem>/`.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Optional project folder name when auto-organizing preview output.
+        #[arg(long)]
+        project: Option<String>,
+        /// Number of representative keyframes to sample (default: 9 for a crisp 3x3 grid).
+        #[arg(long, default_value_t = 9)]
+        frames: usize,
+        /// Grid column count for the contact sheet (auto-chosen when omitted).
+        #[arg(long)]
+        cols: Option<u32>,
+        /// Preview render width in pixels (default: 960; ignored when --full-res is set).
+        #[arg(long)]
+        width: Option<u32>,
+        /// Render preview keyframes at native full script resolution instead of fast 960px.
+        #[arg(long)]
+        full_res: bool,
+        /// Relative position inside each sampled clip [0.0..1.0] (default: 0.90 so typewriter/reveals are complete).
+        #[arg(long, default_value_t = 0.90)]
+        pos: f32,
+        /// Preview only specific clip IDs or substrings (comma-separated, e.g. `s01_text_card,table,qq_msg`).
+        #[arg(long, value_delimiter = ',')]
+        clips: Vec<String>,
+        /// Sample exact timestamps in seconds (comma-separated, e.g. `1.5,8.0,15.2`).
+        #[arg(long, value_delimiter = ',')]
+        at: Vec<f32>,
+        /// Enable Headless Chrome Web AI UI rendering during preview (off by default for sub-second speed).
+        #[arg(long)]
+        web_ui: bool,
+        /// Synthesize/probe TTS audio for exact narration durations (default estimates TTS length in 0ms).
+        #[arg(long)]
+        probe_audio: bool,
+        /// Skip generating the interactive `preview.html` storyboard page.
+        #[arg(long)]
+        no_html: bool,
+        /// Open the generated preview storyboard/sheet immediately in the default browser/viewer.
+        #[arg(long)]
+        open: bool,
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -303,6 +351,43 @@ fn main() -> Result<ExitCode> {
         Commands::Init { dir, channel } => cmd_init(&dir, &channel),
         Commands::Schema { target } => cmd_schema(target),
         Commands::Validate { script, json } => cmd_validate(&script, json),
+        Commands::Preview {
+            script,
+            output,
+            project,
+            frames,
+            cols,
+            width,
+            full_res,
+            pos,
+            clips,
+            at,
+            web_ui,
+            probe_audio,
+            no_html,
+            open,
+            cache_dir,
+            json,
+        } => cmd_preview(
+            preview::FastPreviewOptions {
+                script,
+                output,
+                project,
+                frames,
+                cols,
+                width,
+                full_res,
+                pos,
+                clips,
+                at,
+                web_ui,
+                probe_audio,
+                no_html,
+                open,
+                json,
+            },
+            cache_dir.as_deref(),
+        ),
         Commands::Assets {
             script,
             cache_dir,
@@ -979,9 +1064,50 @@ fn cmd_schema(target: SchemaTarget) -> Result<()> {
     Ok(())
 }
 
+fn extract_screenlife_lints(script: &Path) -> Vec<vstruc_core::Diagnostic> {
+    let Ok(raw) = std::fs::read_to_string(script) else {
+        return Vec::new();
+    };
+    let parsed_val: Option<serde_json::Value> = if script
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    {
+        serde_json::from_str(&raw).ok()
+    } else {
+        serde_yaml::from_str::<serde_yaml::Value>(&raw)
+            .ok()
+            .and_then(|yv| serde_json::to_value(yv).ok())
+    };
+    if let Some(val) = parsed_val {
+        let is_sl = val.get("pack").and_then(|v| v.as_str()) == Some("screenlife")
+            || (val.get("steps").is_some() && val.get("scenes").is_none());
+        if is_sl {
+            if let Ok(sl) = serde_json::from_value::<ScreenlifeScript>(val) {
+                return vstruc_pack_screenlife::lint_screenlife_script(&sl);
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn cmd_preview(opts: preview::FastPreviewOptions, cache_dir: Option<&Path>) -> Result<()> {
+    let (timeline, base_dir) = load_timeline(&opts.script, cache_dir, opts.web_ui, true, None)?;
+    let cache = resolve_cache_dir(cache_dir, &base_dir);
+    let lint_warnings = extract_screenlife_lints(&opts.script);
+    let report = preview::run_fast_preview(timeline, &base_dir, &cache, lint_warnings, &opts)?;
+    if opts.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        preview::print_human_report(&report);
+    }
+    Ok(())
+}
+
 fn cmd_validate(script: &Path, json: bool) -> Result<()> {
     let (timeline, base_dir) = load_timeline(script, None, false, false, None)?;
-    let report = validate_timeline(&timeline, Some(&base_dir));
+    let mut report = validate_timeline(&timeline, Some(&base_dir));
+    report.warnings.extend(extract_screenlife_lints(script));
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -994,9 +1120,15 @@ fn cmd_validate(script: &Path, json: bool) -> Result<()> {
         );
         for d in &report.errors {
             eprintln!("  [ERROR] {} ({:?}): {}", d.code, d.clip_id, d.message);
+            if let Some(h) = &d.hint {
+                eprintln!("          hint: {h}");
+            }
         }
         for d in &report.warnings {
             eprintln!("  [WARN]  {} ({:?}): {}", d.code, d.clip_id, d.message);
+            if let Some(h) = &d.hint {
+                eprintln!("          hint: {h}");
+            }
         }
     }
     if !report.ok {

@@ -88,7 +88,12 @@ fn desktop_layers(
 
     // 4. Open Windows in back-to-front Z order
     for win_id in &state.z_order {
-        if qc && win_id != "ai" {
+        if qc
+            && !matches!(
+                win_id.as_str(),
+                "ai" | "table" | "mail" | "music_player" | "notes" | "chat_app"
+            )
+        {
             crate::xp::window(state, tc, &mut layers, win_id, overlay.ime.as_ref(), track);
             continue;
         }
@@ -96,12 +101,17 @@ fn desktop_layers(
             "ai" if state.ai.open => {
                 emit_ai_window(state, tc, overlay.ime.as_ref(), track, &mut layers);
             }
-            "qq" if state.qq.open => emit_qq_window(state, tc, overlay.ime.as_ref(), &mut layers),
+            "qq" if state.qq.open => {
+                emit_qq_window(state, tc, overlay.ime.as_ref(), track, &mut layers)
+            }
             "explorer" if state.explorer.open => emit_explorer_window(state, &mut layers),
             "browser" if state.browser.open => emit_browser_window(state, tc, &mut layers),
             "terminal" if state.terminal.open => emit_terminal_window(state, tc, &mut layers),
             "notepad" | "viewer" | "player" => {
                 crate::xp::window(state, tc, &mut layers, win_id, overlay.ime.as_ref(), track);
+            }
+            "table" if state.table.open => {
+                crate::extra_apps::emit_table_window(state, tc, &mut layers);
             }
             "mail" if state.mail.open => crate::extra_apps::emit_mail_window(state, &mut layers),
             "music_player" if state.music_player.open => {
@@ -881,10 +891,11 @@ fn emit_ai_window(
 ) {
     let draft = state.ai_draft_overlay();
     let legacy_ime = ime.filter(|i| i.target == "ai");
+    let ai_track = track.filter(|t| t.frames.iter().any(|f| f.ime.target == "ai"));
     let editor = GeminiInput {
         ime: legacy_ime.or(draft.as_ref()),
-        track,
-        continuous: track.is_some() || (legacy_ime.is_none() && draft.is_some()),
+        track: ai_track,
+        continuous: ai_track.is_some() || (legacy_ime.is_none() && draft.is_some()),
     };
     if state.config.ai_skin == AiSkin::GeminiLegacy
         || (state.config.ai_skin == AiSkin::Gemini
@@ -924,6 +935,9 @@ impl GeminiInput<'_> {
     ) {
         if let Some(track) = self.track {
             for frame in &track.frames {
+                if frame.ime.target != "ai" {
+                    continue;
+                }
                 let start = layers.len();
                 draw(Some(&frame.ime), layers);
                 for layer in &mut layers[start..] {
@@ -1625,18 +1639,17 @@ fn measure_gemini_entry_height(entry: &AiEntry, content_w: f32, tc: &mut TextCom
             ..
         } => {
             let bubble_w = content_w * 0.88;
+            let md_style = gemini_markdown_style();
             let mut total = if proactive_badge.is_some() { 0.030 } else { 0.0 };
             if let Some(c) = card {
                 total += measure_evidence_card_height(c, bubble_w, tc) + 0.012;
             }
             for (i, seg) in segments.iter().enumerate() {
-                let (_, th) = measure_norm_bounds(
-                    tc,
+                let th = crate::markdown::measure_markdown_height(
                     seg,
                     bubble_w - 0.028,
-                    GEMINI_BODY_SIZE,
-                    GEMINI_BODY_LINE,
-                    false,
+                    &md_style,
+                    tc,
                 );
                 total += (th + 0.026).max(0.048);
                 if i + 1 < segments.len() {
@@ -1645,6 +1658,24 @@ fn measure_gemini_entry_height(entry: &AiEntry, content_w: f32, tc: &mut TextCom
             }
             total + 0.006
         }
+    }
+}
+
+fn gemini_markdown_style() -> crate::markdown::MarkdownStyle {
+    crate::markdown::MarkdownStyle {
+        ink: GEMINI_INK,
+        muted: GEMINI_MUTED,
+        accent: Rgba::rgb(138, 180, 248),
+        bullet_color: Rgba::rgb(138, 180, 248),
+        hollow_bullets: false,
+        code_bg: Rgba::rgb(22, 24, 30),
+        code_header_bg: Rgba::rgb(36, 40, 50),
+        code_border: Rgba::rgb(58, 64, 78),
+        code_ink: Rgba::rgb(226, 232, 240),
+        font_family: SCREENLIFE_SANS.into(),
+        heading_font_family: SCREENLIFE_SANS.into(),
+        body_size: GEMINI_BODY_SIZE,
+        line_height: GEMINI_BODY_LINE,
     }
 }
 
@@ -2106,6 +2137,7 @@ fn emit_gemini_entry(
             }
 
             let seg_count = segments.len().max(1);
+            let md_style = gemini_markdown_style();
             let total_chars = segments
                 .iter()
                 .map(|s| s.chars().count().max(4))
@@ -2113,13 +2145,11 @@ fn emit_gemini_entry(
                 .max(1) as f32;
             let mut acc_chars = 0.0f32;
             for (si, seg) in segments.iter().enumerate() {
-                let (_, th) = measure_norm_bounds(
-                    tc,
+                let th = crate::markdown::measure_markdown_height(
                     seg,
                     bubble_w - 0.028,
-                    GEMINI_BODY_SIZE,
-                    GEMINI_BODY_LINE,
-                    false,
+                    &md_style,
+                    tc,
                 );
                 let bh = (th + 0.026).max(0.048);
                 let seg_chars = seg.chars().count().max(4) as f32;
@@ -2151,38 +2181,19 @@ fn emit_gemini_entry(
                     visible_end: 1.0,
                 });
                 let is_last = si + 1 == seg_count;
-                layers.push(Layer::TextBox {
-                    reading_role: Some(vstruc_core::ReadingRole::Bubble),
-                    text: seg.clone(),
-                    rect: NormRect::new(x + 0.014, cy + 0.013, bubble_w - 0.028, bh - 0.016),
-                    font_size: GEMINI_BODY_SIZE,
-                    line_height: GEMINI_BODY_LINE,
-                    color: ink,
-                    font_family: Some(SCREENLIFE_SANS.into()),
-                    bold: false,
-                    align: TextAlign::Left,
-                    typewriter: if *animate_stream {
-                        Some(TypewriterSpec {
-                            start: vis_s,
-                            end: tw_end,
-                            show_cursor: is_last,
-                        })
-                    } else {
-                        None
-                    },
-                    redact_words: vec![],
-                    corrupt: None,
-                    glow_color: None,
-                    glow_radius: 0,
-                    shadow_color: None,
-                    strikethrough: None,
-                    visible_start: vis_s,
-                    visible_end: 1.0,
-                    clip_rect: clip,
-                    scroll_y_start: 0.0,
-                    scroll_y_end: 0.0,
-                    highlight_bg: None,
-                });
+                let _ = crate::markdown::emit_markdown_blocks(
+                    seg,
+                    x + 0.014,
+                    cy + 0.013,
+                    bubble_w - 0.028,
+                    &md_style,
+                    *animate_stream,
+                    vis_s,
+                    tw_end,
+                    clip,
+                    tc,
+                    layers,
+                );
 
                 // Subtle `↩  ···` quick-action glyphs to the right of the primary card (Screenshot 2!)
                 if !compact
@@ -4857,15 +4868,20 @@ fn emit_qq_window(
     state: &DesktopState,
     tc: &mut TextCompiler,
     ime: Option<&ImeOverlayState>,
+    track: Option<&InputTrack>,
     layers: &mut Vec<Layer>,
 ) {
     let r = state.qq.rect;
     let tb_h = 0.044;
+    let qq_win_title = match state.qq.typing_indicator.as_deref() {
+        Some(ind) if !ind.is_empty() => format!("与 {} 聊天中 — {ind}", state.qq.contact),
+        _ => format!("与 {} 聊天中", state.qq.contact),
+    };
     emit_xp_chrome(
         state,
         "qq",
         r,
-        &format!("与 {} 聊天中", state.qq.contact),
+        &qq_win_title,
         SVG_ICON_QQ,
         Rgba::rgb(179, 215, 248),
         layers,
@@ -5271,7 +5287,9 @@ fn emit_qq_window(
         visible_start: 0.0,
         visible_end: 1.0,
     });
-    qq_input(ime, None, in_rect, false, tc, layers);
+    let held_draft = state.qq_draft_overlay();
+    let active_ime = ime.or(held_draft.as_ref());
+    qq_input(active_ime, track, in_rect, false, tc, layers);
     // Bottom classic XP buttons: left 聊天记录(H)/消息模式(T) + right 关闭(C)/发送(S)▾
     let btn_y = r.y + r.h - 0.038;
     for (bx, bw, label) in [
@@ -6603,6 +6621,38 @@ pub(crate) fn browser_page(
         return;
     }
 
+    if let Some(banner) = &state.browser.alert_banner {
+        let bh = measure_norm_h(tc, banner, inner_w - 0.068, 12.6, 1.38, true) + 0.016;
+        layers.push(Layer::RoundedRect {
+            rect: NormRect::new(page.x + 0.020, cy, inner_w - 0.040, bh),
+            radius_px: 3.0,
+            color: Rgba::rgb(254, 236, 236),
+            gradient_end_color: None,
+            border_color: Some(Rgba::rgb(214, 54, 58)),
+            border_width: 1.2,
+            shadow_color: None,
+            shadow_blur_px: 0.0,
+            shadow_offset_y: 0.0,
+            clip_rect: clip,
+            scroll_y_start: 0.0,
+            scroll_y_end: 0.0,
+            visible_start: 0.0,
+            visible_end: 1.0,
+        });
+        layers.push(scrolled_text(
+            banner,
+            NormRect::new(page.x + 0.030, cy + 0.008, inner_w - 0.060, bh - 0.008),
+            12.6,
+            Rgba::rgb(176, 22, 26),
+            TextAlign::Left,
+            true,
+            clip,
+            0.0,
+            0.0,
+        ));
+        cy += bh + 0.014;
+    }
+
     if let Some(sec) = &state.browser.section_title {
         layers.push(scrolled_text(
             sec,
@@ -6626,29 +6676,53 @@ pub(crate) fn browser_page(
     }
 
     for (idx, hl) in state.browser.headlines.iter().enumerate() {
-        let color = if idx == 0 {
+        let is_hi = state.browser.highlight_headlines.contains(&idx);
+        let hl_h = measure_norm_h(tc, &format!("•  {hl}"), inner_w - 0.056, 15.0, 1.38, is_hi || idx == 0)
+            .max(0.032);
+        if is_hi {
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(page.x + 0.018, cy - 0.004, inner_w - 0.036, hl_h + 0.008),
+                radius_px: 3.0,
+                color: Rgba::rgb(255, 243, 196),
+                gradient_end_color: None,
+                border_color: Some(Rgba::rgb(218, 128, 34)),
+                border_width: 1.0,
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: 0.0,
+                visible_end: 1.0,
+            });
+        }
+        let color = if is_hi {
+            Rgba::rgb(174, 24, 28)
+        } else if idx == 0 {
             Rgba::rgb(18, 46, 128)
         } else {
             Rgba::rgb(34, 34, 34)
         };
         layers.push(scrolled_text(
             &format!("•  {}", hl),
-            NormRect::new(page.x + 0.024, cy, inner_w - 0.048, 0.034),
+            NormRect::new(page.x + 0.024, cy, inner_w - 0.048, hl_h + 0.004),
             15.0,
             color,
             TextAlign::Left,
-            idx == 0,
+            is_hi || idx == 0,
             clip,
             0.0,
             0.0,
         ));
-        cy += 0.045;
+        cy += hl_h + 0.014;
     }
 
     if let Some(pt) = &state.browser.post_title {
+        let pt_h = measure_norm_h(tc, pt, inner_w - 0.044, 17.0, 1.35, true).max(0.036);
         layers.push(scrolled_text(
             pt,
-            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, 0.038),
+            NormRect::new(page.x + 0.022, cy, inner_w - 0.044, pt_h + 0.004),
             17.0,
             Rgba::rgb(18, 56, 134),
             TextAlign::Left,
@@ -6657,7 +6731,7 @@ pub(crate) fn browser_page(
             0.0,
             0.0,
         ));
-        cy += 0.040;
+        cy += pt_h + 0.008;
     }
     if let Some(pm) = &state.browser.post_meta {
         layers.push(scrolled_text(
@@ -6687,6 +6761,111 @@ pub(crate) fn browser_page(
             0.0,
         ));
         cy += bh + 0.018;
+    }
+    // Structured Tieba / BBS floor replies (progressive reveal supported!)
+    if !state.browser.replies.is_empty() {
+        let total_r = state.browser.replies.len().max(1);
+        for (ri, rep) in state.browser.replies.iter().enumerate() {
+            let vis_s = if state.browser.reveal_replies {
+                (0.18 + (ri as f32 / total_r as f32) * 0.56).clamp(0.0, 0.85)
+            } else {
+                0.0
+            };
+            let body_h = measure_norm_h(tc, &rep.body, inner_w - 0.068, 13.5, 1.44, rep.alert);
+            let card_h = body_h + 0.044;
+            if cy + 0.032 > page.y + page.h - 0.010 {
+                break;
+            }
+            layers.push(Layer::RoundedRect {
+                rect: NormRect::new(page.x + 0.020, cy, inner_w - 0.040, card_h),
+                radius_px: 3.0,
+                color: if rep.alert {
+                    Rgba::rgb(254, 238, 238)
+                } else {
+                    Rgba::rgb(248, 249, 252)
+                },
+                gradient_end_color: None,
+                border_color: Some(if rep.alert {
+                    Rgba::rgb(214, 58, 62)
+                } else {
+                    Rgba::rgb(216, 222, 232)
+                }),
+                border_width: if rep.alert { 1.3 } else { 0.9 },
+                shadow_color: None,
+                shadow_blur_px: 0.0,
+                shadow_offset_y: 0.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                visible_start: vis_s,
+                visible_end: 1.0,
+            });
+            let floor_lbl = rep
+                .floor
+                .clone()
+                .unwrap_or_else(|| format!("{}楼", ri + 2));
+            let hdr_line = match rep.meta.as_deref() {
+                Some(m) if !m.is_empty() => format!("{floor_lbl} · {}   |   {m}", rep.author),
+                _ => format!("{floor_lbl} · {}", rep.author),
+            };
+            layers.push(Layer::TextBox {
+                reading_role: None,
+                text: hdr_line,
+                rect: NormRect::new(page.x + 0.030, cy + 0.008, inner_w - 0.060, 0.022),
+                font_size: 11.6,
+                line_height: 1.25,
+                color: if rep.alert {
+                    Rgba::rgb(178, 26, 30)
+                } else {
+                    Rgba::rgb(82, 94, 114)
+                },
+                font_family: None,
+                bold: true,
+                align: TextAlign::Left,
+                typewriter: None,
+                redact_words: vec![],
+                corrupt: None,
+                glow_color: None,
+                glow_radius: 0,
+                shadow_color: None,
+                strikethrough: None,
+                visible_start: vis_s,
+                visible_end: 1.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                highlight_bg: None,
+            });
+            layers.push(Layer::TextBox {
+                reading_role: Some(vstruc_core::ReadingRole::Bubble),
+                text: rep.body.clone(),
+                rect: NormRect::new(page.x + 0.030, cy + 0.031, inner_w - 0.064, body_h + 0.008),
+                font_size: 13.5,
+                line_height: 1.44,
+                color: if rep.alert {
+                    Rgba::rgb(142, 18, 22)
+                } else {
+                    Rgba::rgb(30, 34, 42)
+                },
+                font_family: None,
+                bold: rep.alert,
+                align: TextAlign::Left,
+                typewriter: None,
+                redact_words: vec![],
+                corrupt: None,
+                glow_color: None,
+                glow_radius: 0,
+                shadow_color: None,
+                strikethrough: None,
+                visible_start: vis_s,
+                visible_end: 1.0,
+                clip_rect: clip,
+                scroll_y_start: 0.0,
+                scroll_y_end: 0.0,
+                highlight_bg: None,
+            });
+            cy += card_h + 0.012;
+        }
     }
     if let Some(img) = &state.browser.post_image {
         let rem_h = (page.y + page.h - cy - 0.016).clamp(0.10, 0.26);

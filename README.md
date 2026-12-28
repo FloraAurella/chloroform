@@ -181,8 +181,15 @@ flowchart LR
 
 ## CLI Cheat Sheet（常用命令）
 
-### 1. Screenlife / Analog 渲染、抽帧与自动验片
+### 1. 快速预览、Screenlife / Analog 渲染与自动验片
 ```bash
+# 快速预览模式（免 MP4 编码与混音，约 1 秒直出带时间戳的联系表 PNG + 交互式 preview.html 分镜页 + 完整分镜时长）
+chl preview examples/text_first_timetravel_showcase.yaml
+chl preview examples/text_first_timetravel_showcase.yaml --json                 # AI Agent 闭环调参
+chl preview examples/text_first_timetravel_showcase.yaml --frames 6 --open      # 用户一键打开浏览器确认效果与时长
+chl preview examples/text_first_timetravel_showcase.yaml --clips table,phone_chat
+chl preview examples/text_first_timetravel_showcase.yaml --at 1.5,12.0,28.5 --web-ui
+
 # 渲染原创 2008 + Gemini 展示剧本（省略 -o 自动归档至 out/<project>/renders/）
 chl render examples/chloroform_original_showcase.yaml --qa --json
 
@@ -240,7 +247,7 @@ chl audio inspect out/composed_horror.wav --json
 
 ## Using with AI Agents（接入 AI Agent）
 
-本仓库内置面向 AI Coding Agent 的完整技能规范 **[docs/SKILL.md](docs/SKILL.md)** 与视听导演规范 **[docs/NARRATION_GUIDE.md](docs/NARRATION_GUIDE.md)**（约束 Agent 遵循画面驱动、严禁旁白概括情节、善用留白与画内拟音）。将 `chl` 加入 `PATH` 并挂载这两份文档后，Agent 即可按以下闭环全自动出片：
+本仓库内置面向 AI Coding Agent 的完整技能规范 **[docs/SKILL.md](docs/SKILL.md)**、视听导演规范 **[docs/NARRATION_GUIDE.md](docs/NARRATION_GUIDE.md)**（约束 Agent 遵循画面驱动、严禁旁白概括情节）以及 **[docs/SCREENLIFE_TEXT_FIRST_GUIDE.md](docs/SCREENLIFE_TEXT_FIRST_GUIDE.md)**（约束 AI 穿越类 Screenlife 视频坚持文字与原生 UI 表达，除证物照片与监控画面外严禁滥用图片，并由 `chl validate` 自动体检）。将 `chl` 加入 `PATH` 并挂载这些文档后，Agent 即可按以下闭环全自动出片：
 
 1. `chl channels --json` / `chl preset list` 选定频道与预设，或 `chl lib init ./projects/<name>` 建立同权素材库；
 2. 编写 `script.yaml` / `tape.yaml`（Screenlife 推荐使用 `macos_aqua` / `xp_bliss`、`gemini` / `claude_dark` / `chat_gpt_dark`、自动分词打字事件 `typing`、强类型 `ai_event` 与 `bgm:` 曲库）；

@@ -1008,24 +1008,41 @@
   width: 100%;
   max-width: 658px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   background: var(--pill);
   border: 1px solid var(--pill-border);
-  border-radius: 999px;
-  padding: 0 12px 0 18px;
-  height: 56px;
+  border-radius: 28px;
+  padding: 11px 12px 11px 18px;
+  min-height: 56px;
+  height: auto;
   gap: 10px;
   pointer-events: auto;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.36);
 }
-.gm-pill > svg { color: #c8cad0 }
-.gm-pill input {
+.gm-pill > svg {
+  color: #c8cad0;
+  margin-bottom: 6px;
+}
+.gm-pill input,
+.gm-pill textarea {
   flex: 1;
   outline: none;
   font-size: 15px;
+  line-height: 22px;
   color: #f0f1f4;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-width: none;
+  min-height: 32px;
+  max-height: 118px;
+  padding: 5px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  align-self: center;
 }
-.gm-pill input::placeholder { color: #9c9ea5 }
+.gm-pill input::placeholder,
+.gm-pill textarea::placeholder { color: #9c9ea5 }
 .gm-send-btn {
   width: 34px;
   height: 34px;
@@ -1099,8 +1116,9 @@
 }
 .gm-narrow .gm-welcome-sugs { margin-top: 8px }
 .gm-narrow .gm-pill {
-  height: 56px;
-  padding: 0 12px 0 18px;
+  min-height: 56px;
+  height: auto;
+  padding: 11px 12px 11px 18px;
   box-shadow: 0 0 28px 8px rgba(0, 0, 0, 0.72);
 }
 .gm-narrow .gm-pill-agent .gm-model { font-size: 13.5px; padding: 0 7px }

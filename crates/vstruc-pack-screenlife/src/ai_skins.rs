@@ -591,7 +591,7 @@ fn try_emit_web_ai_surface(
             let mut frames_spec: Vec<(f32, f32, crate::web_ui::WebAnimFrame)> = Vec::new();
             match phase {
                 crate::state::AiAnimPhase::Thinking { duration_sec } => {
-                    let steps = (duration_sec * 12.0).round().clamp(10.0, 48.0) as usize;
+                    let steps = (duration_sec * 18.0).round().clamp(16.0, 76.0) as usize;
                     for i in 0..steps {
                         let s = i as f32 / steps as f32;
                         let e = (i + 1) as f32 / steps as f32;
@@ -607,8 +607,11 @@ fn try_emit_web_ai_surface(
                     }
                 }
                 crate::state::AiAnimPhase::StreamingReply { duration_sec } => {
-                    let stream_end = 0.78f32;
-                    let stream_steps = (duration_sec * stream_end * 12.0).round().clamp(14.0, 36.0) as usize;
+                    // Decouple brisk ~22 Hz token streaming (1.6-3.4s) from total reading hold
+                    // so long reading clips never stretch streaming into choppy ~4 FPS steps.
+                    let stream_sec = (duration_sec * 0.42).clamp(1.6, 3.4).min(duration_sec * 0.72);
+                    let stream_end = (stream_sec / duration_sec.max(0.1)).clamp(0.25, 0.78);
+                    let stream_steps = (stream_sec * 22.0).round().clamp(24.0, 76.0) as usize;
                     for i in 0..stream_steps {
                         let s = (i as f32 / stream_steps as f32) * stream_end;
                         let e = ((i + 1) as f32 / stream_steps as f32) * stream_end;
@@ -619,7 +622,7 @@ fn try_emit_web_ai_surface(
                             crate::web_ui::WebAnimFrame {
                                 anim_t: s * duration_sec,
                                 anim_dur: duration_sec,
-                                stream_progress: Some(p.min(0.98)),
+                                stream_progress: Some(p.min(0.99)),
                             },
                         ));
                     }
@@ -690,7 +693,7 @@ fn try_emit_web_ai_surface(
     // Probe initial state first so if Web UI is disabled or falls back, we emit zero partial layers.
     let first_ime = editor
         .track
-        .and_then(|t| t.frames.first().map(|f| &f.ime))
+        .and_then(|t| t.frames.iter().find(|f| f.ime.target == "ai").map(|f| &f.ime))
         .or(editor.ime);
     let Some(first_render) = crate::web_ui::try_render_ai_surface(
         state,

@@ -705,26 +705,86 @@ impl Ui<'_> {
         self.field(x + 5., body_y, w - 10., body_h);
         self.scroll(x + w - 22., body_y + 1., body_h - 2., 0.12);
         let clip = Some(rect(x + 8., body_y + 2., w - 34., body_h - 4.));
+        let total_lines = np.lines.len().max(1) as f32;
         for (i, line) in np.lines.iter().enumerate() {
             let ly = body_y + 10. + i as f32 * 23.;
             if ly + 20. > body_y + body_h - 4. {
                 break;
             }
-            if np.highlight_line == Some(i) {
-                self.fill(x + 9., ly - 2., w - 36., 21., 0xfff3b0);
+            let is_alert = np.alert_lines.contains(&i);
+            let is_hi = np.highlight_line == Some(i) || np.highlight_lines.contains(&i);
+            let vis_s = if np.typewriter {
+                (0.05 + (i as f32 / total_lines) * 0.72).clamp(0.0, 0.85)
+            } else {
+                0.0
+            };
+            let tw_end = (vis_s + 0.72 / total_lines).clamp(vis_s + 0.04, 0.94);
+            if is_alert {
+                self.l.push(Layer::RoundedRect {
+                    rect: rect(x + 9., ly - 2., w - 36., 21.),
+                    radius_px: 2.0,
+                    color: rgb(0xfee2e2),
+                    gradient_end_color: None,
+                    border_color: Some(rgb(0xdc2626)),
+                    border_width: 0.9,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: vis_s,
+                    visible_end: 1.0,
+                });
+            } else if is_hi {
+                self.l.push(Layer::RoundedRect {
+                    rect: rect(x + 9., ly - 2., w - 36., 21.),
+                    radius_px: 0.0,
+                    color: rgb(0xfff3b0),
+                    gradient_end_color: None,
+                    border_color: None,
+                    border_width: 0.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: vis_s,
+                    visible_end: 1.0,
+                });
             }
+            let display_line = if np.cursor_line == Some(i) && !np.typewriter {
+                format!("{line}|")
+            } else {
+                line.clone()
+            };
             let mut row = simple_text(
-                line,
+                &display_line,
                 rect(x + 14., ly, w - 44., 22.),
                 13.5,
-                rgb(INK),
+                if is_alert { rgb(0xb91c1c) } else { rgb(INK) },
                 TextAlign::Left,
-                np.highlight_line == Some(i),
+                is_hi || is_alert,
                 None,
                 Some(XP_FONT),
             );
-            if let Layer::TextBox { clip_rect, .. } = &mut row {
+            if let Layer::TextBox {
+                clip_rect,
+                visible_start,
+                typewriter,
+                ..
+            } = &mut row
+            {
                 *clip_rect = clip;
+                *visible_start = vis_s;
+                if np.typewriter && !display_line.is_empty() {
+                    *typewriter = Some(vstruc_core::TypewriterSpec {
+                        start: vis_s,
+                        end: tw_end,
+                        show_cursor: i + 1 == np.lines.len() || np.cursor_line == Some(i),
+                    });
+                }
             }
             self.l.push(row);
         }
@@ -732,7 +792,12 @@ impl Ui<'_> {
         let sb_y = y + h - 25.;
         self.fill(x + 5., sb_y, w - 10., 1., 0xc2bfb4);
         self.fill(x + 5., sb_y + 1., w - 10., 1., WHITE);
-        let ln = np.highlight_line.map_or(np.lines.len().max(1), |i| i + 1);
+        let ln = np
+            .cursor_line
+            .or_else(|| np.alert_lines.first().copied())
+            .or(np.highlight_line)
+            .or_else(|| np.highlight_lines.first().copied())
+            .map_or(np.lines.len().max(1), |i| i + 1);
         self.fill(x + w - 146., sb_y + 3., 1., 16., 0xa4a196);
         self.text(
             &format!("第 {ln} 行，第 1 列"),
@@ -906,14 +971,23 @@ impl Ui<'_> {
             16.,
             r##"<circle cx="10" cy="8" r="5" fill="#f7b32b" stroke="#c77910" stroke-width="1"/><path d="M26 3.5A4.8 4.8 0 1 0 26 12.5A3.4 3.4 0 1 1 26 3.5Z" fill="#f5b82e" stroke="#b9720e" stroke-width=".9"/><path d="M40 3L41.6 6.4L45.3 6.8L42.5 9.3L43.2 13L40 11.1L36.8 13L37.5 9.3L34.7 6.8L38.4 6.4Z" fill="#f7c844" stroke="#b9720e" stroke-width=".8"/>"##,
         );
+        let typing_active = qq
+            .typing_indicator
+            .as_deref()
+            .is_some_and(|s| !s.is_empty());
+        let sig_text = if typing_active {
+            qq.typing_indicator.as_deref().unwrap_or(&qq.signature)
+        } else {
+            &qq.signature
+        };
         self.label(
-            &qq.signature,
+            sig_text,
             x + 75.,
             y + 66.,
             w - 95.,
             12.,
-            0x45627e,
-            false,
+            if typing_active { 0x0b57d0 } else { 0x45627e },
+            typing_active,
             false,
         );
         for (i, (key, t)) in [

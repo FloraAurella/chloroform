@@ -28,8 +28,35 @@ pub enum MdBlock {
     Heading { level: u8, text: String },
     Bullet { marker: String, text: String, bold_lead: Option<String> },
     Blockquote(String),
+    Table { headers: Vec<String>, rows: Vec<Vec<String>> },
     CodeBlock { lang: String, code: String },
     Paragraph { text: String, bold: bool },
+}
+
+fn parse_md_table_row(line: &str) -> Option<Vec<String>> {
+    let t = line.trim();
+    if !t.contains('|') {
+        return None;
+    }
+    let stripped = t.trim_matches('|');
+    let cells: Vec<String> = stripped
+        .split('|')
+        .map(|c| clean_inline_md(c.trim()))
+        .collect();
+    if cells.len() >= 2 {
+        Some(cells)
+    } else {
+        None
+    }
+}
+
+fn is_md_table_sep(line: &str) -> bool {
+    let t = line.trim().trim_matches('|');
+    let parts: Vec<&str> = t.split('|').map(str::trim).collect();
+    parts.len() >= 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c == '-' || c == ':'))
 }
 
 pub fn parse_markdown_blocks(input: &str) -> Vec<MdBlock> {
@@ -91,6 +118,28 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MdBlock> {
             continue;
         }
 
+        // Markdown pipe table (header row + |---|---| separator + body rows)
+        if i + 1 < lines.len() && is_md_table_sep(lines[i + 1]) {
+            if let Some(headers) = parse_md_table_row(trimmed) {
+                i += 2;
+                let mut rows = Vec::new();
+                while i < lines.len() {
+                    let rt = lines[i].trim();
+                    if rt.is_empty() {
+                        break;
+                    }
+                    if let Some(cells) = parse_md_table_row(rt) {
+                        rows.push(cells);
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                blocks.push(MdBlock::Table { headers, rows });
+                continue;
+            }
+        }
+
         // Blockquote > ...
         if let Some(q) = trimmed.strip_prefix("> ") {
             blocks.push(MdBlock::Blockquote(clean_inline_md(q)));
@@ -135,6 +184,7 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MdBlock> {
                 || nxt.starts_with("### ")
                 || nxt.starts_with("> ")
                 || parse_list_line(nxt).is_some()
+                || (i + 1 < lines.len() && is_md_table_sep(lines[i + 1]) && nxt.contains('|'))
             {
                 break;
             }
@@ -219,6 +269,10 @@ pub fn measure_markdown_height(
             MdBlock::Blockquote(q) => {
                 measure_norm_h(tc, q, (w - 0.024).max(0.04), style.body_size - 0.4, style.line_height, false)
                     + 0.014
+            }
+            MdBlock::Table { rows, .. } => {
+                let row_count = rows.len().clamp(1, 8) as f32;
+                0.030 + row_count * 0.028 + 0.012
             }
             MdBlock::CodeBlock { code, .. } => {
                 let n = code.lines().count().clamp(1, 8) as f32;
@@ -421,6 +475,114 @@ pub fn emit_markdown_blocks(
                     highlight_bg: None,
                 });
                 cy += qh;
+            }
+            MdBlock::Table { headers, rows } => {
+                let ncols = headers.len().max(1);
+                let col_w = w / ncols as f32;
+                let vis_s = if animate_stream { b_start } else { 0.0 };
+                let row_h = 0.028;
+                let hdr_h = 0.030;
+                let shown_rows = rows.len().min(8);
+                let total_th = hdr_h + shown_rows as f32 * row_h + 0.008;
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(x, cy, w, total_th),
+                    radius_px: 8.0,
+                    color: style.code_bg,
+                    gradient_end_color: None,
+                    border_color: Some(style.code_border),
+                    border_width: 1.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: vis_s,
+                    visible_end: 1.0,
+                });
+                layers.push(Layer::RoundedRect {
+                    rect: NormRect::new(x, cy, w, hdr_h),
+                    radius_px: 6.0,
+                    color: style.code_header_bg,
+                    gradient_end_color: None,
+                    border_color: None,
+                    border_width: 0.0,
+                    shadow_color: None,
+                    shadow_blur_px: 0.0,
+                    shadow_offset_y: 0.0,
+                    clip_rect: clip,
+                    scroll_y_start: 0.0,
+                    scroll_y_end: 0.0,
+                    visible_start: vis_s,
+                    visible_end: 1.0,
+                });
+                for (c, h_txt) in headers.iter().enumerate() {
+                    layers.push(Layer::TextBox {
+                        reading_role: Some(vstruc_core::ReadingRole::Bubble),
+                        text: h_txt.clone(),
+                        rect: NormRect::new(
+                            x + c as f32 * col_w + 0.006,
+                            cy + 0.005,
+                            (col_w - 0.010).max(0.02),
+                            hdr_h - 0.006,
+                        ),
+                        font_size: style.body_size - 1.2,
+                        line_height: 1.25,
+                        color: style.ink,
+                        font_family: Some(style.font_family.clone()),
+                        bold: true,
+                        align: TextAlign::Left,
+                        typewriter: None,
+                        redact_words: vec![],
+                        corrupt: None,
+                        glow_color: None,
+                        glow_radius: 0,
+                        shadow_color: None,
+                        strikethrough: None,
+                        visible_start: vis_s,
+                        visible_end: 1.0,
+                        clip_rect: clip,
+                        scroll_y_start: 0.0,
+                        scroll_y_end: 0.0,
+                        highlight_bg: None,
+                    });
+                }
+                let mut ry = cy + hdr_h + 0.002;
+                for row in rows.iter().take(8) {
+                    for (c, cell) in row.iter().take(ncols).enumerate() {
+                        layers.push(Layer::TextBox {
+                            reading_role: Some(vstruc_core::ReadingRole::Bubble),
+                            text: cell.clone(),
+                            rect: NormRect::new(
+                                x + c as f32 * col_w + 0.006,
+                                ry + 0.004,
+                                (col_w - 0.010).max(0.02),
+                                row_h - 0.004,
+                            ),
+                            font_size: style.body_size - 1.5,
+                            line_height: 1.25,
+                            color: style.ink,
+                            font_family: Some(style.font_family.clone()),
+                            bold: false,
+                            align: TextAlign::Left,
+                            typewriter: None,
+                            redact_words: vec![],
+                            corrupt: None,
+                            glow_color: None,
+                            glow_radius: 0,
+                            shadow_color: None,
+                            strikethrough: None,
+                            visible_start: vis_s,
+                            visible_end: 1.0,
+                            clip_rect: clip,
+                            scroll_y_start: 0.0,
+                            scroll_y_end: 0.0,
+                            highlight_bg: None,
+                        });
+                    }
+                    ry += row_h;
+                }
+                cy += total_th + 0.004;
             }
             MdBlock::CodeBlock { lang, code } => {
                 let n = code.lines().count().clamp(1, 8) as f32;
