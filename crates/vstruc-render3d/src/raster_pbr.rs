@@ -362,8 +362,11 @@ impl RenderTargetSet {
                 .collect::<Vec<_>>();
             (t, array_view, layer_views)
         };
-        let (dir_csm_tex, dir_csm_array_view, dir_csm_layer_views) =
-            make_shadow_array("m12-dir-csm-array", budget.csm_size, MAX_CSM_CASCADES as u32);
+        let (dir_csm_tex, dir_csm_array_view, dir_csm_layer_views) = make_shadow_array(
+            "m12-dir-csm-array",
+            budget.csm_size,
+            MAX_CSM_CASCADES as u32,
+        );
         let (local_shadow_tex, local_shadow_array_view, local_shadow_layer_views) =
             make_shadow_array(
                 "m12-local-shadow-array",
@@ -1373,11 +1376,19 @@ impl PbrRasterBackend {
             csm_splits: [10.0, 28.0, 64.0, targets.budget.csm_cascades as f32],
             csm_texel_world: [0.02, 0.04, 0.08, 0.0046],
             local_vps: [Mat4::IDENTITY.to_cols_array_2d(); MAX_LOCAL_SHADOWS],
-            local_params: [[1.0 / targets.budget.local_shadow_size.max(64) as f32, 2.0, 0.0, 24.0];
-                MAX_LOCAL_SHADOWS],
+            local_params: [[
+                1.0 / targets.budget.local_shadow_size.max(64) as f32,
+                2.0,
+                0.0,
+                24.0,
+            ]; MAX_LOCAL_SHADOWS],
             point_pos_near: [[0.0, 0.0, 0.0, 0.08]; MAX_POINT_SHADOWS],
-            point_far_rad: [[12.0, 0.05, 1.0 / targets.budget.point_shadow_size.max(64) as f32, 0.0];
-                MAX_POINT_SHADOWS],
+            point_far_rad: [[
+                12.0,
+                0.05,
+                1.0 / targets.budget.point_shadow_size.max(64) as f32,
+                0.0,
+            ]; MAX_POINT_SHADOWS],
             counts: [
                 0.0,
                 alloc.local_light_indices.len() as f32,
@@ -1530,10 +1541,22 @@ impl PbrRasterBackend {
             };
             let (area_u, area_v) = match rl.kind {
                 ResolvedLightKind::AreaRect => (
-                    [rl.u_axis_half.x, rl.u_axis_half.y, rl.u_axis_half.z, rl.width],
-                    [rl.v_axis_half.x, rl.v_axis_half.y, rl.v_axis_half.z, rl.height],
+                    [
+                        rl.u_axis_half.x,
+                        rl.u_axis_half.y,
+                        rl.u_axis_half.z,
+                        rl.width,
+                    ],
+                    [
+                        rl.v_axis_half.x,
+                        rl.v_axis_half.y,
+                        rl.v_axis_half.z,
+                        rl.height,
+                    ],
                 ),
-                ResolvedLightKind::Directional => ([rl.angular_radius_rad, 0.0, 0.0, 0.0], [0.0; 4]),
+                ResolvedLightKind::Directional => {
+                    ([rl.angular_radius_rad, 0.0, 0.0, 0.0], [0.0; 4])
+                }
                 ResolvedLightKind::Point | ResolvedLightKind::Spot => (
                     [
                         rl.radius_m,
@@ -1661,26 +1684,30 @@ impl PbrRasterBackend {
 
         let sway_to_vec4 = |opts: &vstruc_core::ObjectWorld3dSpec| -> [f32; 4] {
             if let Some(w) = &opts.wind_sway {
-                [w.amplitude_m, w.frequency_hz, w.stiffness, w.height_exponent]
+                [
+                    w.amplitude_m,
+                    w.frequency_hz,
+                    w.stiffness,
+                    w.height_exponent,
+                ]
             } else {
                 [0.0; 4]
             }
         };
 
-        let check_lod_dist =
-            |dist: f32, opts: &vstruc_core::ObjectWorld3dSpec| -> bool {
-                if let Some(mn) = opts.min_distance_m {
-                    if dist < mn {
-                        return false;
-                    }
+        let check_lod_dist = |dist: f32, opts: &vstruc_core::ObjectWorld3dSpec| -> bool {
+            if let Some(mn) = opts.min_distance_m {
+                if dist < mn {
+                    return false;
                 }
-                if let Some(mx) = opts.max_distance_m {
-                    if dist > mx {
-                        return false;
-                    }
+            }
+            if let Some(mx) = opts.max_distance_m {
+                if dist > mx {
+                    return false;
                 }
-                true
-            };
+            }
+            true
+        };
 
         let check_screen_size =
             |dist: f32, radius: f32, opts: &vstruc_core::ObjectWorld3dSpec| -> bool {
@@ -2225,20 +2252,21 @@ impl PbrRasterBackend {
             ],
         });
 
-        let shadow_slab_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("m12-shadow-slab-bg"),
-            layout: &self.shadow_light_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &self.shadow_vp_slab_buf,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(
-                        std::mem::size_of::<ShadowLightUniformGpu>() as u64,
-                    ),
-                }),
-            }],
-        });
+        let shadow_slab_bg =
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("m12-shadow-slab-bg"),
+                layout: &self.shadow_light_bgl,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.shadow_vp_slab_buf,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(
+                            std::mem::size_of::<ShadowLightUniformGpu>() as u64
+                        ),
+                    }),
+                }],
+            });
 
         let make_obj_bg = |d: &DrawCommand<'_>| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2251,7 +2279,7 @@ impl PbrRasterBackend {
                             buffer: &self.obj_slab_buf,
                             offset: 0,
                             size: wgpu::BufferSize::new(
-                                std::mem::size_of::<ObjectUniformGpu>() as u64,
+                                std::mem::size_of::<ObjectUniformGpu>() as u64
                             ),
                         }),
                     },

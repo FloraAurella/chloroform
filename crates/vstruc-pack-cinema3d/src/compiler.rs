@@ -17,10 +17,10 @@ pub fn compile_cinema3d_script(script: &Cinema3dScript) -> Result<Timeline> {
                 match script.worlds.get(wid) {
                     Some(w) => Some((wid.as_str(), w)),
                     None => bail!(
-                        "Shot '{}' references unknown world '{}'. Define it under top-level `worlds:`.",
-                        shot.id,
-                        wid
-                    ),
+                    "Shot '{}' references unknown world '{}'. Define it under top-level `worlds:`.",
+                    shot.id,
+                    wid
+                ),
                 }
             } else {
                 None

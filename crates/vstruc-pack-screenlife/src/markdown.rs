@@ -25,12 +25,28 @@ pub struct MarkdownStyle {
 
 #[derive(Debug, Clone)]
 pub enum MdBlock {
-    Heading { level: u8, text: String },
-    Bullet { marker: String, text: String, bold_lead: Option<String> },
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Bullet {
+        marker: String,
+        text: String,
+        bold_lead: Option<String>,
+    },
     Blockquote(String),
-    Table { headers: Vec<String>, rows: Vec<Vec<String>> },
-    CodeBlock { lang: String, code: String },
-    Paragraph { text: String, bold: bool },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    CodeBlock {
+        lang: String,
+        code: String,
+    },
+    Paragraph {
+        text: String,
+        bold: bool,
+    },
 }
 
 fn parse_md_table_row(line: &str) -> Option<Vec<String>> {
@@ -263,12 +279,24 @@ pub fn measure_markdown_height(
                     Some(lead) => format!("{lead} {text}"),
                     None => text.clone(),
                 };
-                measure_norm_h(tc, &full, (w - 0.020).max(0.04), style.body_size, style.line_height, false)
-                    + 0.004
+                measure_norm_h(
+                    tc,
+                    &full,
+                    (w - 0.020).max(0.04),
+                    style.body_size,
+                    style.line_height,
+                    false,
+                ) + 0.004
             }
             MdBlock::Blockquote(q) => {
-                measure_norm_h(tc, q, (w - 0.024).max(0.04), style.body_size - 0.4, style.line_height, false)
-                    + 0.014
+                measure_norm_h(
+                    tc,
+                    q,
+                    (w - 0.024).max(0.04),
+                    style.body_size - 0.4,
+                    style.line_height,
+                    false,
+                ) + 0.014
             }
             MdBlock::Table { rows, .. } => {
                 let row_count = rows.len().clamp(1, 8) as f32;
@@ -656,8 +684,8 @@ pub fn emit_markdown_blocks(
                 cy += ch;
             }
             MdBlock::Paragraph { text, bold } => {
-                let bh = measure_norm_h(tc, text, w, style.body_size, style.line_height, *bold)
-                    + 0.004;
+                let bh =
+                    measure_norm_h(tc, text, w, style.body_size, style.line_height, *bold) + 0.004;
                 layers.push(Layer::TextBox {
                     reading_role: Some(vstruc_core::ReadingRole::Bubble),
                     text: text.clone(),

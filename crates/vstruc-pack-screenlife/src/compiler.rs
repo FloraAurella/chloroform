@@ -755,8 +755,8 @@ pub fn compile_screenlife_script_with_context(
                 //   expands via built-in Pinyin dictionary so EVERY Chinese phrase pops up IME.
                 // - Legacy UserType mode preserves exact legacy clip structure while auto-filling
                 //   dictionary Pinyin/candidates whenever `ime_pinyin` was omitted!
-                let auto_dict_ime = *ime != ImeMode::Off
-                    && (*ime == ImeMode::Always || contains_hanzi(text));
+                let auto_dict_ime =
+                    *ime != ImeMode::Off && (*ime == ImeMode::Always || contains_hanzi(text));
                 let use_causal_ime =
                     *ime == ImeMode::Always || qc || target == "qq" || state.config.ai_header_model;
                 emit_camera_transition(&mut state, &mut tc, camera.as_ref(), &step_tag, &mut clips);
@@ -885,27 +885,26 @@ pub fn compile_screenlife_script_with_context(
                 }
 
                 // Main typing clip (auto-populates Pinyin IME from built-in dictionary if omitted!)
-                let (resolved_py, resolved_choices) =
-                    if ime_pinyin.is_none() && auto_dict_ime {
-                        crate::ime_dict::segment_text_for_ime(text)
-                            .into_iter()
-                            .find_map(|seg| match seg {
-                                crate::ime_dict::ImeSegment::Chinese {
-                                    pinyin, candidates, ..
-                                } => Some((
-                                    Some(pinyin),
-                                    candidates
-                                        .into_iter()
-                                        .enumerate()
-                                        .map(|(i, c)| format!("{}.{}", i + 1, c))
-                                        .collect(),
-                                )),
-                                _ => None,
-                            })
-                            .unwrap_or_else(|| (ime_pinyin.clone(), ime_choices.clone()))
-                    } else {
-                        (ime_pinyin.clone(), ime_choices.clone())
-                    };
+                let (resolved_py, resolved_choices) = if ime_pinyin.is_none() && auto_dict_ime {
+                    crate::ime_dict::segment_text_for_ime(text)
+                        .into_iter()
+                        .find_map(|seg| match seg {
+                            crate::ime_dict::ImeSegment::Chinese {
+                                pinyin, candidates, ..
+                            } => Some((
+                                Some(pinyin),
+                                candidates
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, c)| format!("{}.{}", i + 1, c))
+                                    .collect(),
+                            )),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| (ime_pinyin.clone(), ime_choices.clone()))
+                } else {
+                    (ime_pinyin.clone(), ime_choices.clone())
+                };
                 let main_dur = duration
                     .unwrap_or_else(|| (text.chars().count() as f32 * 0.11 + 0.85).clamp(1.6, 3.6));
                 let layers_type = build_desktop_layers(
@@ -1139,9 +1138,8 @@ pub fn compile_screenlife_script_with_context(
                             tools: vec![],
                             active: true,
                         });
-                        state.ai.anim_phase = Some(crate::state::AiAnimPhase::Thinking {
-                            duration_sec: sec,
-                        });
+                        state.ai.anim_phase =
+                            Some(crate::state::AiAnimPhase::Thinking { duration_sec: sec });
                         let active_cam = (state.cam_cx, state.cam_cy, state.cam_zoom);
                         let layers = build_desktop_layers(
                             &state,
@@ -1233,7 +1231,8 @@ pub fn compile_screenlife_script_with_context(
                             },
                         );
                         state.ai.anim_phase = None;
-                        let mut audio = vec![sfx_event(0.08, 0.24, SynthPreset::AiThinkPulse, 0.26)];
+                        let mut audio =
+                            vec![sfx_event(0.08, 0.24, SynthPreset::AiThinkPulse, 0.26)];
                         let dur = attach_voiceover_or_file(
                             voiceover.as_deref(),
                             audio_file.as_deref(),
@@ -1260,7 +1259,8 @@ pub fn compile_screenlife_script_with_context(
                         let tool_card = tool.to_running_tool_call();
                         let is_alert = tool_card.status == ToolStatus::Alert;
                         let run_sec = think_sec.unwrap_or(2.0).clamp(0.9, 6.0);
-                        let summary_text = summary.clone().unwrap_or_else(|| tool.default_summary());
+                        let summary_text =
+                            summary.clone().unwrap_or_else(|| tool.default_summary());
                         let evidence = tool.to_evidence_card();
                         let reply = reply_text
                             .clone()
@@ -1503,9 +1503,8 @@ pub fn compile_screenlife_script_with_context(
                 let tool_count = tools.len().max(1);
                 for ti in 0..tool_count.min(4) {
                     let frac = ((ti as f32 + 0.65) / tool_count as f32).clamp(0.25, 0.90);
-                    let is_tool_alert = tools
-                        .get(ti)
-                        .is_some_and(|t| t.status == ToolStatus::Alert);
+                    let is_tool_alert =
+                        tools.get(ti).is_some_and(|t| t.status == ToolStatus::Alert);
                     audio.push(sfx_event(
                         (dur * frac).max(0.35),
                         if is_tool_alert { 0.42 } else { 0.30 },
@@ -1604,10 +1603,10 @@ pub fn compile_screenlife_script_with_context(
                 // decoupled from reading hold duration so text NEVER crawls slowly!
                 let has_spoken = voiceover.as_deref().is_some_and(|v| !v.trim().is_empty())
                     || audio_file.is_some();
-                let stream_dur =
-                    ((char_count as f32 / 60.0) + (seg_count.saturating_sub(1) as f32 * 0.16))
-                        .clamp(0.55, 2.40)
-                        .min((default_dur - 0.8).max(0.55));
+                let stream_dur = ((char_count as f32 / 60.0)
+                    + (seg_count.saturating_sub(1) as f32 * 0.16))
+                    .clamp(0.55, 2.40)
+                    .min((default_dur - 0.8).max(0.55));
                 let hold_dur = (default_dur - stream_dur).max(0.8);
 
                 state.ai.entries.push(AiEntry::AssistantReply {
@@ -2891,7 +2890,8 @@ pub fn compile_screenlife_script_with_context(
                 if *reveal_messages && !messages.is_empty() {
                     let n = messages.len().max(1);
                     for (mi, msg) in messages.iter().enumerate() {
-                        let t = ((0.06 + (mi as f32 / n as f32) * 0.70) * dur).clamp(0.05, dur - 0.15);
+                        let t =
+                            ((0.06 + (mi as f32 / n as f32) * 0.70) * dur).clamp(0.05, dur - 0.15);
                         let preset = if msg.is_self {
                             SynthPreset::KeyboardKeyTap
                         } else {
@@ -3274,14 +3274,12 @@ fn build_causal_user_type_ops(
         .filter(|c| !c.is_empty())
         .take(9)
         .collect();
-    let matched_ime = ime_pinyin
-        .filter(|p| !p.trim().is_empty())
-        .and_then(|py| {
-            cleaned
-                .iter()
-                .enumerate()
-                .find_map(|(idx, word)| text.find(word.as_str()).map(|pos| (py, idx + 1, pos, word.len())))
-        });
+    let matched_ime = ime_pinyin.filter(|p| !p.trim().is_empty()).and_then(|py| {
+        cleaned.iter().enumerate().find_map(|(idx, word)| {
+            text.find(word.as_str())
+                .map(|pos| (py, idx + 1, pos, word.len()))
+        })
+    });
     if let Some((py, choice_idx, pos, word_len)) = matched_ime {
         let (prefix, suffix) = (&text[..pos], &text[pos + word_len..]);
         if !prefix.is_empty() {
@@ -3782,7 +3780,12 @@ fn emit_composer_click(
         format!("{step_tag}_composer_click"),
         DurationSpec::Fixed { seconds: dur },
         layers,
-        vec![sfx_event(dur * click_at, 0.64, SynthPreset::MouseClick, 0.12)],
+        vec![sfx_event(
+            dur * click_at,
+            0.64,
+            SynthPreset::MouseClick,
+            0.12,
+        )],
         Some(Camera2d::hold(active_cam.0, active_cam.1, active_cam.2)),
     ));
     state.cursor_x = tx;
@@ -5059,10 +5062,13 @@ steps:
             .find(|c| c.id == "s01_input_0")
             .expect("causal pre-send input_0 clip");
         // Must NOT use legacy linear typewriter
-        assert!(!input0
-            .layers
-            .iter()
-            .any(|l| matches!(l, Layer::TextBox { typewriter: Some(_), .. })));
+        assert!(!input0.layers.iter().any(|l| matches!(
+            l,
+            Layer::TextBox {
+                typewriter: Some(_),
+                ..
+            }
+        )));
         // Must show Sogou pinyin preedit keystroke progression
         assert!(input0
             .layers
@@ -5093,14 +5099,20 @@ steps:
             .iter()
             .find(|c| c.id == "s02_ai_reply")
             .expect("two-phase ai_reply hold clip");
-        assert!(stream_clip
-            .layers
-            .iter()
-            .any(|l| matches!(l, Layer::TextBox { typewriter: Some(_), .. })));
-        assert!(!hold_clip
-            .layers
-            .iter()
-            .any(|l| matches!(l, Layer::TextBox { typewriter: Some(_), .. })));
+        assert!(stream_clip.layers.iter().any(|l| matches!(
+            l,
+            Layer::TextBox {
+                typewriter: Some(_),
+                ..
+            }
+        )));
+        assert!(!hold_clip.layers.iter().any(|l| matches!(
+            l,
+            Layer::TextBox {
+                typewriter: Some(_),
+                ..
+            }
+        )));
     }
 
     #[test]
@@ -5130,7 +5142,10 @@ steps:
         let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
         let tl = compile_screenlife_script_with_context(&script, &Default::default()).unwrap();
         let ids: Vec<&str> = tl.clips.iter().map(|c| c.id.as_str()).collect();
-        let pan_idx = ids.iter().position(|&id| id == "s02_pan").expect("pan clip");
+        let pan_idx = ids
+            .iter()
+            .position(|&id| id == "s02_pan")
+            .expect("pan clip");
         let click_idx = ids
             .iter()
             .position(|&id| id == "s02_composer_click")
@@ -5139,7 +5154,10 @@ steps:
             .iter()
             .position(|&id| id == "s02_input_0")
             .expect("typing input clip");
-        assert!(pan_idx < click_idx && click_idx < input_idx, "clip order: {ids:?}");
+        assert!(
+            pan_idx < click_idx && click_idx < input_idx,
+            "clip order: {ids:?}"
+        );
 
         let click_clip = &tl.clips[click_idx];
         assert!(
@@ -5167,14 +5185,20 @@ steps:
             {
                 if *style == CursorStyle::Arrow {
                     saw_arrow = true;
-                    assert!((*start_x - *end_x).abs() > 0.05, "cursor should glide from desktop");
+                    assert!(
+                        (*start_x - *end_x).abs() > 0.05,
+                        "cursor should glide from desktop"
+                    );
                 }
                 if *style == CursorStyle::IBeam && click_at.is_some() {
                     click_target = Some((*end_x, *end_y));
                 }
             }
         }
-        assert!(saw_arrow, "expected Arrow glide phase before entering composer");
+        assert!(
+            saw_arrow,
+            "expected Arrow glide phase before entering composer"
+        );
         let (tx, ty) = click_target.expect("expected IBeam click inside composer");
         // Input clip must keep resting IBeam at the exact clicked composer coordinates
         let input_cursor = tl.clips[input_idx]

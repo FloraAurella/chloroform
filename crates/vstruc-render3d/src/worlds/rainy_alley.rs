@@ -11,7 +11,9 @@ use crate::material::{
     generate_lit_window_material, generate_procedural_pbr, generate_retro_sign_material,
     CpuMaterial,
 };
-use crate::mesh::{make_beveled_box, make_box, make_cable, make_cylinder, make_plane, make_unit_uv_box};
+use crate::mesh::{
+    make_beveled_box, make_box, make_cable, make_cylinder, make_plane, make_unit_uv_box,
+};
 use crate::worlds::{ProceduralWorld, ProceduralWorldItem};
 use glam::{Mat4, Quat, Vec3};
 use vstruc_core::{Light3dSpec, ProceduralMaterialKind};
@@ -19,7 +21,10 @@ use vstruc_core::{Light3dSpec, ProceduralMaterialKind};
 struct Rng(u64);
 impl Rng {
     fn next_u32(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695041);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695041);
         (self.0 >> 32) as u32
     }
     fn next_f32(&mut self) -> f32 {

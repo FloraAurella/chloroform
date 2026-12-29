@@ -188,11 +188,11 @@ impl AiTokens {
             AiSkin::Gemini | AiSkin::GeminiLegacy => Self {
                 brand: SkinBrand::Gemini,
                 dark: true,
-                bg: Rgba::rgb(15, 15, 15),          // #0F0F0F matte obsidian
-                sidebar_bg: Rgba::rgb(27, 27, 27),  // #1B1B1B soft charcoal sidebar
-                sidebar_divider: None,              // Seamless borderless edge!
+                bg: Rgba::rgb(15, 15, 15),         // #0F0F0F matte obsidian
+                sidebar_bg: Rgba::rgb(27, 27, 27), // #1B1B1B soft charcoal sidebar
+                sidebar_divider: None,             // Seamless borderless edge!
                 active_pill: Rgba::rgb(15, 15, 15), // Active chat pill matches main canvas
-                surface: Rgba::rgb(26, 26, 26),     // #1A1A1A suggestion / tool cards
+                surface: Rgba::rgb(26, 26, 26),    // #1A1A1A suggestion / tool cards
                 composer_bg: Rgba::rgb(36, 36, 36), // #242424 borderless floating pill!
                 composer_border: None,
                 composer_radius: 26.0,
@@ -267,12 +267,12 @@ impl AiTokens {
             AiSkin::Claude | AiSkin::ClaudeDark => Self {
                 brand: SkinBrand::Claude,
                 dark: true,
-                bg: Rgba::rgb(25, 25, 24),             // #191918 warm obsidian
-                sidebar_bg: Rgba::rgb(29, 29, 28),     // #1D1D1C warm charcoal sidebar
+                bg: Rgba::rgb(25, 25, 24),         // #191918 warm obsidian
+                sidebar_bg: Rgba::rgb(29, 29, 28), // #1D1D1C warm charcoal sidebar
                 sidebar_divider: Some(Rgba::rgb(44, 44, 42)), // Crisp subtle 1px hairline
-                active_pill: Rgba::rgb(54, 54, 52),    // #363634 `+ New` highlight bar
-                surface: Rgba::rgb(38, 38, 36),        // #262624 cards
-                composer_bg: Rgba::rgb(43, 43, 41),    // #2B2B29 rounded composer box
+                active_pill: Rgba::rgb(54, 54, 52), // #363634 `+ New` highlight bar
+                surface: Rgba::rgb(38, 38, 36),    // #262624 cards
+                composer_bg: Rgba::rgb(43, 43, 41), // #2B2B29 rounded composer box
                 composer_border: Some(Rgba::rgb(68, 68, 65)), // #444441 subtle warm border
                 composer_radius: 15.0,
                 user_bubble_bg: Rgba::rgb(46, 46, 43), // #2E2E2B warm subtle user block
@@ -280,8 +280,8 @@ impl AiTokens {
                 ink: Rgba::rgb(238, 236, 230),
                 muted: Rgba::rgb(154, 152, 146),
                 subtle: Rgba::rgb(112, 110, 104),
-                accent: Rgba::rgb(217, 119, 87),       // #D97757 iconic terracotta
-                avatar_bg: Rgba::rgb(78, 128, 206),    // Clean blue avatar circle like user's `Q`
+                accent: Rgba::rgb(217, 119, 87), // #D97757 iconic terracotta
+                avatar_bg: Rgba::rgb(78, 128, 206), // Clean blue avatar circle like user's `Q`
                 send_bg: Rgba::rgb(217, 119, 87),
                 send_fg: Rgba::rgb(255, 255, 255),
                 action_stroke: "#9A9892",
@@ -307,8 +307,8 @@ impl AiTokens {
             AiSkin::ChatGptDark => Self {
                 brand: SkinBrand::ChatGpt,
                 dark: true,
-                bg: Rgba::rgb(13, 13, 13),          // #0D0D0D live chatgpt.com 2026 dark
-                sidebar_bg: Rgba::rgb(23, 23, 23),  // #171717
+                bg: Rgba::rgb(13, 13, 13), // #0D0D0D live chatgpt.com 2026 dark
+                sidebar_bg: Rgba::rgb(23, 23, 23), // #171717
                 sidebar_divider: Some(Rgba::rgb(38, 38, 38)),
                 active_pill: Rgba::rgb(34, 34, 34),
                 surface: Rgba::rgb(32, 32, 32),
@@ -529,7 +529,16 @@ pub(crate) fn emit_official_ai_window(
     }
 
     // 4. Bottom Composer + External Footer (Claude `Opus High ⌄` / Gemini & ChatGPT disclaimer)
-    emit_brand_composer(state, &tok, &main, comp_rect, show_sidebar, tc, editor, layers);
+    emit_brand_composer(
+        state,
+        &tok,
+        &main,
+        comp_rect,
+        show_sidebar,
+        tc,
+        editor,
+        layers,
+    );
 }
 
 fn web_ime_anchor(inner_rect: NormRect, metrics: Option<&crate::web_ui::WebUiMetrics>) -> NormRect {
@@ -543,7 +552,9 @@ fn web_ime_anchor(inner_rect: NormRect, metrics: Option<&crate::web_ui::WebUiMet
         let comp_w = comp.map(|c| c.w).unwrap_or((m.width - 32.0).max(180.0));
         let cx_css = m
             .caret
-            .map(|c| c.x.clamp(comp_x + 8.0, (comp_x + comp_w - 140.0).max(comp_x + 8.0)))
+            .map(|c| {
+                c.x.clamp(comp_x + 8.0, (comp_x + comp_w - 140.0).max(comp_x + 8.0))
+            })
             .unwrap_or(comp_x + 12.0);
         let popup_h_px = 54.0;
         let below_y = comp_y + comp_h + 6.0;
@@ -582,8 +593,8 @@ fn try_emit_web_ai_surface(
     );
     let inner_w_px = img_rect.w * REF_W;
     let inner_h_px = img_rect.h * REF_H;
-    let hide_traffic_lights =
-        state.config.ai_chrome == AiChromeMode::BrowserTab || state.config.os != DesktopOs::MacOsAqua;
+    let hide_traffic_lights = state.config.ai_chrome == AiChromeMode::BrowserTab
+        || state.config.os != DesktopOs::MacOsAqua;
 
     // Animated thinking / token-streaming sequence path (when not inside a frame-by-frame typing track)
     if editor.track.is_none() && editor.ime.is_none() {
@@ -609,7 +620,9 @@ fn try_emit_web_ai_surface(
                 crate::state::AiAnimPhase::StreamingReply { duration_sec } => {
                     // Decouple brisk ~22 Hz token streaming (1.6-3.4s) from total reading hold
                     // so long reading clips never stretch streaming into choppy ~4 FPS steps.
-                    let stream_sec = (duration_sec * 0.42).clamp(1.6, 3.4).min(duration_sec * 0.72);
+                    let stream_sec = (duration_sec * 0.42)
+                        .clamp(1.6, 3.4)
+                        .min(duration_sec * 0.72);
                     let stream_end = (stream_sec / duration_sec.max(0.1)).clamp(0.25, 0.78);
                     let stream_steps = (stream_sec * 22.0).round().clamp(24.0, 76.0) as usize;
                     for i in 0..stream_steps {
@@ -693,7 +706,12 @@ fn try_emit_web_ai_surface(
     // Probe initial state first so if Web UI is disabled or falls back, we emit zero partial layers.
     let first_ime = editor
         .track
-        .and_then(|t| t.frames.iter().find(|f| f.ime.target == "ai").map(|f| &f.ime))
+        .and_then(|t| {
+            t.frames
+                .iter()
+                .find(|f| f.ime.target == "ai")
+                .map(|f| &f.ime)
+        })
         .or(editor.ime);
     let Some(first_render) = crate::web_ui::try_render_ai_surface(
         state,
@@ -794,8 +812,8 @@ pub(crate) fn ai_composer_click_point(state: &DesktopState) -> (f32, f32) {
     );
     let inner_w_px = img_rect.w * REF_W;
     let inner_h_px = img_rect.h * REF_H;
-    let hide_traffic_lights =
-        state.config.ai_chrome == AiChromeMode::BrowserTab || state.config.os != DesktopOs::MacOsAqua;
+    let hide_traffic_lights = state.config.ai_chrome == AiChromeMode::BrowserTab
+        || state.config.os != DesktopOs::MacOsAqua;
 
     let uses_official = !(state.config.ai_skin == AiSkin::GeminiLegacy
         || (state.config.ai_skin == AiSkin::Gemini
@@ -998,12 +1016,7 @@ fn emit_traffic_lights(pane: &Pane, start_x: f32, cy: f32, layers: &mut Vec<Laye
     ));
 }
 
-fn emit_brand_sidebar(
-    state: &DesktopState,
-    tok: &AiTokens,
-    rail: &Pane,
-    layers: &mut Vec<Layer>,
-) {
+fn emit_brand_sidebar(state: &DesktopState, tok: &AiTokens, rail: &Pane, layers: &mut Vec<Layer>) {
     // Rounded-left sidebar fill matching outer window corners
     layers.push(Layer::RoundedRect {
         rect: rail.rect,
@@ -1478,7 +1491,10 @@ fn emit_brand_sidebar(
                 None,
             ));
             cy += 22.0;
-            for (i, title) in ["校验日志脚本", "北站时间线核对", "音频波形分析"].iter().enumerate() {
+            for (i, title) in ["校验日志脚本", "北站时间线核对", "音频波形分析"]
+                .iter()
+                .enumerate()
+            {
                 if cy + 24.0 > rail.h - 48.0 {
                     break;
                 }
@@ -1711,7 +1727,16 @@ fn emit_brand_welcome(
                 SVG_CLAUDE_PIXEL_MASCOT,
                 main.at(comp_x + col_w - 56.0, cy - 29.0, 34.0, 22.0),
             ));
-            emit_brand_composer(state, tok, main, comp_rect, true, tc, GeminiInput::default(), layers);
+            emit_brand_composer(
+                state,
+                tok,
+                main,
+                comp_rect,
+                true,
+                tc,
+                GeminiInput::default(),
+                layers,
+            );
         }
         SkinBrand::Gemini => {
             // Exact 2026 Gemini welcome: left-aligned `✦ 你好，陈默` right above the sleek `#242424` pill composer!
@@ -1727,7 +1752,16 @@ fn emit_brand_welcome(
                 Some(SANS),
             ));
             let comp_rect = main.at(comp_x, cy - 4.0, col_w, 52.0);
-            emit_brand_composer(state, tok, main, comp_rect, true, tc, GeminiInput::default(), layers);
+            emit_brand_composer(
+                state,
+                tok,
+                main,
+                comp_rect,
+                true,
+                tc,
+                GeminiInput::default(),
+                layers,
+            );
         }
         SkinBrand::ChatGpt => {
             // Exact 2026 ChatGPT welcome: NO giant logo! Clean centered `你想做点什么？` + full-pill composer + 1 pill
@@ -1742,7 +1776,16 @@ fn emit_brand_welcome(
                 Some(SANS),
             ));
             let comp_rect = main.at(comp_x, cy - 4.0, col_w, 50.0);
-            emit_brand_composer(state, tok, main, comp_rect, true, tc, GeminiInput::default(), layers);
+            emit_brand_composer(
+                state,
+                tok,
+                main,
+                comp_rect,
+                true,
+                tc,
+                GeminiInput::default(),
+                layers,
+            );
             // Single clean suggestion pill under composer (like live chatgpt.com)
             let pill_w = 132.0;
             layers.push(Layer::RoundedRect {
@@ -1783,7 +1826,8 @@ fn measure_entry(entry: &AiEntry, content_w: f32, tok: &AiTokens, tc: &mut TextC
             attachments,
         } => {
             let max_bw = (content_w * 0.78).max(0.08);
-            let (_, th) = measure_norm_bounds(tc, text, (max_bw - 0.028).max(0.04), 13.6, 1.44, false);
+            let (_, th) =
+                measure_norm_bounds(tc, text, (max_bw - 0.028).max(0.04), 13.6, 1.44, false);
             let ts_h = if timestamp.is_some() { 0.024 } else { 0.0 };
             let att_h = if attachments.is_empty() { 0.0 } else { 0.050 };
             ts_h + att_h + (th + 0.022).max(0.042)
@@ -1798,8 +1842,14 @@ fn measure_entry(entry: &AiEntry, content_w: f32, tok: &AiTokens, tc: &mut TextC
             if *active {
                 if !thoughts.is_empty() {
                     for line in thoughts {
-                        h += measure_norm_h(tc, line, (content_w - 0.024).max(0.06), 11.6, 1.38, false)
-                            + 0.006;
+                        h += measure_norm_h(
+                            tc,
+                            line,
+                            (content_w - 0.024).max(0.06),
+                            11.6,
+                            1.38,
+                            false,
+                        ) + 0.006;
                     }
                     h += 0.006;
                 }
@@ -1815,7 +1865,11 @@ fn measure_entry(entry: &AiEntry, content_w: f32, tok: &AiTokens, tc: &mut TextC
             proactive_badge,
             ..
         } => {
-            let mut total = if proactive_badge.is_some() { 0.024 } else { 0.0 };
+            let mut total = if proactive_badge.is_some() {
+                0.024
+            } else {
+                0.0
+            };
             if let Some(c) = card {
                 total += measure_evidence_card_height(c, content_w, tc) + 0.014;
             }
@@ -2018,7 +2072,12 @@ fn emit_entry(
                         ty += lh + 0.006;
                     }
                     layers.push(Layer::RoundedRect {
-                        rect: NormRect::new(x + 0.003, start_y + 0.002, 0.0018, (ty - start_y).max(0.012)),
+                        rect: NormRect::new(
+                            x + 0.003,
+                            start_y + 0.002,
+                            0.0018,
+                            (ty - start_y).max(0.012),
+                        ),
                         radius_px: 1.0,
                         color: tok.subtle,
                         gradient_end_color: None,
@@ -2121,12 +2180,8 @@ fn emit_entry(
                             highlight_bg: None,
                         });
                     }
-                    let icon_rect = NormRect::new(
-                        x + w - 0.024,
-                        ty + (th - 0.020) * 0.5,
-                        0.013,
-                        0.020,
-                    );
+                    let icon_rect =
+                        NormRect::new(x + w - 0.024, ty + (th - 0.020) * 0.5, 0.013, 0.020);
                     if done_at > vis_s {
                         layers.push(Layer::SvgInline {
                             svg: SVG_TOOL_RUNNING.to_string(),
@@ -2250,7 +2305,11 @@ fn emit_brand_composer(
         color: tok.composer_bg,
         gradient_end_color: None,
         border_color: tok.composer_border,
-        border_width: if tok.composer_border.is_some() { 1.0 } else { 0.0 },
+        border_width: if tok.composer_border.is_some() {
+            1.0
+        } else {
+            0.0
+        },
         shadow_color: if tok.dark {
             None
         } else {
@@ -2270,7 +2329,11 @@ fn emit_brand_composer(
     let mic_svg = SVG_GEMINI_MIC.replace("#ededed", stroke);
 
     let single_row = bar.h <= 56.0 && !typing && tok.brand != SkinBrand::Claude;
-    let controls_cy = if single_row { bar.h * 0.5 } else { bar.h - 21.0 };
+    let controls_cy = if single_row {
+        bar.h * 0.5
+    } else {
+        bar.h - 21.0
+    };
 
     // Left `+` attach icon
     layers.push(bar.icon(&plus_svg, 22.0, controls_cy, 15.0));
@@ -2380,7 +2443,12 @@ fn emit_brand_composer(
 
         if let Some(ime) = ime {
             let display = draft_display(ime, editor.continuous);
-            let view = bar.at(18.0, 11.0, (bar.w - 36.0).max(20.0), (bar.h - 42.0).max(22.0));
+            let view = bar.at(
+                18.0,
+                11.0,
+                (bar.w - 36.0).max(20.0),
+                (bar.h - 42.0).max(22.0),
+            );
             let (_, text_h) = measure_norm_bounds(tc, &display, view.w, 13.6, 1.42, false);
             let offset = if editor.continuous {
                 (text_h + 0.002 - view.h).max(0.0)
@@ -2411,11 +2479,13 @@ fn emit_brand_composer(
             {
                 *line_height = 1.42;
                 *clip_rect = Some(view);
-                *typewriter = ime.animate_typewriter.then_some(vstruc_core::TypewriterSpec {
-                    start: 0.06,
-                    end: 0.82,
-                    show_cursor: true,
-                });
+                *typewriter = ime
+                    .animate_typewriter
+                    .then_some(vstruc_core::TypewriterSpec {
+                        start: 0.06,
+                        end: 0.82,
+                        show_cursor: true,
+                    });
             }
             layers.push(txt);
 
@@ -2498,7 +2568,9 @@ impl SessionTitleExt for DesktopState {
 
 #[cfg(test)]
 mod tests {
-    use crate::{compile_screenlife_script_with_context, ScreenlifeCompileContext, ScreenlifeScript};
+    use crate::{
+        compile_screenlife_script_with_context, ScreenlifeCompileContext, ScreenlifeScript,
+    };
     use vstruc_core::Layer;
 
     #[test]

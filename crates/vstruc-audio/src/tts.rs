@@ -44,7 +44,9 @@ pub fn prepare_timeline_audio(
     let mut tracks = Vec::new();
     for (idx, mut tr) in timeline.audio_tracks.clone().into_iter().enumerate() {
         if let AudioSource::Bgm { name, .. } = &tr.source {
-            if let Some(ext_path) = crate::bgm_library::resolve_external_bgm_file(name, Some(base_dir)) {
+            if let Some(ext_path) =
+                crate::bgm_library::resolve_external_bgm_file(name, Some(base_dir))
+            {
                 if let Some((wav, cached)) =
                     ensure_wav_48k(&ext_path, &file_cache, sr, 0.0, None, false)?
                 {

@@ -46,14 +46,12 @@ pub fn segment_text_for_ime(text: &str) -> Vec<ImeSegment> {
     segment_text_for_ime_with_config(text, TypingCoherenceConfig::default())
 }
 
-pub fn segment_text_for_ime_with_config(
-    text: &str,
-    cfg: TypingCoherenceConfig,
-) -> Vec<ImeSegment> {
+pub fn segment_text_for_ime_with_config(text: &str, cfg: TypingCoherenceConfig) -> Vec<ImeSegment> {
     let mut out = Vec::new();
     let mut run_words = Vec::new();
 
-    let flush_run = |run_words: &mut Vec<crate::tokenizer::WordToken>, out: &mut Vec<ImeSegment>| {
+    let flush_run = |run_words: &mut Vec<crate::tokenizer::WordToken>,
+                     out: &mut Vec<ImeSegment>| {
         if run_words.is_empty() {
             return;
         }
@@ -151,12 +149,15 @@ pub fn candidates_for_partial_pinyin(
         }
     };
 
-    let typed_syls: Vec<&str> = partial_py
-        .split('\'')
-        .filter(|s| !s.is_empty())
-        .collect();
+    let typed_syls: Vec<&str> = partial_py.split('\'').filter(|s| !s.is_empty()).collect();
     if typed_syls.is_empty() {
-        return vec!["的".into(), "是".into(), "在".into(), "了".into(), "一".into()];
+        return vec![
+            "的".into(),
+            "是".into(),
+            "在".into(),
+            "了".into(),
+            "一".into(),
+        ];
     }
     let target_syls: Vec<&str> = target_pinyin
         .split('\'')
@@ -594,7 +595,10 @@ mod tests {
         assert_eq!(lookup_phrase_pinyin("银行").as_deref(), Some("yin'hang"));
         assert_eq!(lookup_phrase_pinyin("音乐").as_deref(), Some("yin'yue"));
         assert_eq!(lookup_phrase_pinyin("重新").as_deref(), Some("chong'xin"));
-        assert_eq!(lookup_phrase_pinyin("复原图").as_deref(), Some("fu'yuan'tu"));
+        assert_eq!(
+            lookup_phrase_pinyin("复原图").as_deref(),
+            Some("fu'yuan'tu")
+        );
     }
 
     #[test]
@@ -609,15 +613,8 @@ mod tests {
             .iter()
             .any(|s| matches!(s, ImeSegment::Literal(l) if l == "2008")));
 
-        let (ops, dur) = build_auto_ime_ops(
-            "帮我生成一张夜景图片",
-            None,
-            &[],
-            None,
-            None,
-            true,
-            None,
-        );
+        let (ops, dur) =
+            build_auto_ime_ops("帮我生成一张夜景图片", None, &[], None, None, true, None);
         assert!(dur > 1.0);
         let ime_types = ops
             .iter()
@@ -643,15 +640,24 @@ mod tests {
         // Typing "b" / "be" / "bei" for "北站" must ONLY show 1-char candidates until "'z" is typed
         let c_b = candidates_for_partial_pinyin("b", "北站", "bei'zhan");
         assert_eq!(c_b.len(), 5);
-        assert!(!c_b.iter().any(|c| c == "北站"), "b must not leak 北站: {c_b:?}");
+        assert!(
+            !c_b.iter().any(|c| c == "北站"),
+            "b must not leak 北站: {c_b:?}"
+        );
         assert_eq!(c_b[0], "不");
 
         let c_be = candidates_for_partial_pinyin("be", "北站", "bei'zhan");
-        assert!(!c_be.iter().any(|c| c == "北站"), "be must not leak 北站: {c_be:?}");
+        assert!(
+            !c_be.iter().any(|c| c == "北站"),
+            "be must not leak 北站: {c_be:?}"
+        );
 
         let c_bei = candidates_for_partial_pinyin("bei", "北站", "bei'zhan");
         assert_eq!(c_bei[0], "北");
-        assert!(!c_bei.iter().any(|c| c == "北站"), "bei must not leak 北站: {c_bei:?}");
+        assert!(
+            !c_bei.iter().any(|c| c == "北站"),
+            "bei must not leak 北站: {c_bei:?}"
+        );
 
         let c_beiz = candidates_for_partial_pinyin("bei'z", "北站", "bei'zhan");
         assert_eq!(c_beiz[0], "北站");
@@ -665,11 +671,8 @@ mod tests {
         assert_eq!(c_ban[1], "半");
 
         // Multi-word burst prefix matching: typing "zhan'tai'fu" shows "站台复" #1 and real word "站台" #2
-        let c_ztf = candidates_for_partial_pinyin(
-            "zhan'tai'fu",
-            "站台复原图",
-            "zhan'tai'fu'yuan'tu",
-        );
+        let c_ztf =
+            candidates_for_partial_pinyin("zhan'tai'fu", "站台复原图", "zhan'tai'fu'yuan'tu");
         assert_eq!(c_ztf[0], "站台复");
         assert_eq!(c_ztf[1], "站台");
         assert!(!c_ztf.iter().any(|c| c.contains('原') || c.contains('图')));
@@ -682,7 +685,10 @@ mod tests {
             "expected high-frequency dictionary neighbor 健康 for jian'k: {c_jk:?}"
         );
         let c_typo = candidates_for_partial_pinyin("jian'konf", "监控", "jian'kong");
-        assert_ne!(c_typo[0], "监控", "typo must not keep 监控 at #1: {c_typo:?}");
+        assert_ne!(
+            c_typo[0], "监控",
+            "typo must not keep 监控 at #1: {c_typo:?}"
+        );
         let c_fixed = candidates_for_partial_pinyin("jian'kong", "监控", "jian'kong");
         assert_eq!(c_fixed[0], "监控");
     }

@@ -180,8 +180,7 @@ pub fn mix_timeline_audio(resolved: &ResolvedTimeline, out_wav: &Path) -> Result
             AudioSource::File { path, .. } => {
                 let pcm = read_wav_stereo_f32(path)?;
                 if tr.loop_to_timeline {
-                    let remain = ((resolved.total_duration_sec - tr.start_sec).max(0.5)
-                        * sr as f32)
+                    let remain = ((resolved.total_duration_sec - tr.start_sec).max(0.5) * sr as f32)
                         .ceil() as usize;
                     loop_pcm_with_crossfade(pcm, remain, sr)
                 } else {

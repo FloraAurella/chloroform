@@ -6,11 +6,11 @@
 
 <p align="center">
   <strong>High-Performance Declarative Video Rendering &amp; Procedural Audio Engine for AI Agents</strong><br/>
-  Standalone CLI: <code>chl</code> &nbsp;·&nbsp; Version <code>v0.2.0</code>
+  Standalone CLI: <code>chl</code> &nbsp;·&nbsp; Version <code>v0.2.5</code>
 </p>
 
 <p align="center">
-  <a href="https://github.com/FloraAurella/chloroform/releases"><img src="https://img.shields.io/badge/Release-v0.2.0-3bd8cb.svg" alt="Release v0.2.0"></a>
+  <a href="https://github.com/FloraAurella/chloroform/releases"><img src="https://img.shields.io/badge/Release-v0.2.5-3bd8cb.svg" alt="Release v0.2.5"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-2021%20Edition-orange?logo=rust" alt="Rust"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.1-red.svg" alt="License: MITNC-1.1"></a>
   <a href="#performance-benchmarks"><img src="https://img.shields.io/badge/Throughput-120--275%20fps-brightgreen" alt="Throughput"></a>
@@ -60,17 +60,17 @@
 
 | 平台 | 压缩包 | 架构 |
 | :--- | :--- | :--- |
-| **macOS Apple Silicon** | `chl-v0.2.0-aarch64-apple-darwin.tar.gz` | M1 / M2 / M3 / M4 (`arm64`) |
-| **macOS Intel** | `chl-v0.2.0-x86_64-apple-darwin.tar.gz` | Intel (`x86_64`) |
-| **Linux** | `chl-v0.2.0-x86_64-unknown-linux-gnu.tar.gz` | `x86_64` |
-| **Windows** | `chl-v0.2.0-x86_64-pc-windows-msvc.zip` | `x86_64` (`chl.exe`) |
+| **macOS Apple Silicon** | `chl-v0.2.5-aarch64-apple-darwin.tar.gz` | M1 / M2 / M3 / M4 (`arm64`) |
+| **macOS Intel** | `chl-v0.2.5-x86_64-apple-darwin.tar.gz` | Intel (`x86_64`) |
+| **Linux** | `chl-v0.2.5-x86_64-unknown-linux-gnu.tar.gz` | `x86_64` |
+| **Windows** | `chl-v0.2.5-x86_64-pc-windows-msvc.zip` | `x86_64` (`chl.exe`) |
 
 **macOS / Linux 一键解压运行示例**：
 ```bash
 # 1. 下载并解压（以 macOS Apple Silicon 为例）
-curl -fLO https://github.com/FloraAurella/chloroform/releases/download/v0.2.0/chl-v0.2.0-aarch64-apple-darwin.tar.gz
-tar -xzf chl-v0.2.0-aarch64-apple-darwin.tar.gz
-cd chl-v0.2.0-aarch64-apple-darwin
+curl -fLO https://github.com/FloraAurella/chloroform/releases/download/v0.2.5/chl-v0.2.5-aarch64-apple-darwin.tar.gz
+tar -xzf chl-v0.2.5-aarch64-apple-darwin.tar.gz
+cd chl-v0.2.5-aarch64-apple-darwin
 
 # 2. 若 macOS 提示“无法验证开发者”，解除下载隔离属性即可：
 xattr -dr com.apple.quarantine ./chl
@@ -99,7 +99,7 @@ mkdir -p ~/.local/bin && cp ./chl ~/.local/bin/chl
 git clone https://github.com/FloraAurella/chloroform.git
 cd chloroform
 
-# 运行全部 7 个 crate 单元测试（81 tests）
+# 运行全部 workspace 单元测试
 cargo test --workspace --locked
 
 # 编译发布版二进制（位于 ./target/release/chl）
@@ -114,7 +114,13 @@ cargo install --path crates/vstruc-cli
 
 ---
 
-## Core Highlights（v0.2.0 核心特性）
+## Core Highlights（v0.2.5 核心特性）
+
+- **原生 wgpu 写实 3D 渲染与 GPU 路径追踪引擎（`vstruc-render3d` + `chl-three` SDK，M1–M15 全量落地）**
+  - **双后端统一管线**：支持实时硬件光栅 PBR（`raster_pbr`：4 级 CSM 太阳阴影、Spot/AreaRect/6 面 Point Cubemap 阴影、GTAO、SSR、SSGI、屏幕空间接触阴影、体积雾、物理玻璃折射/湿玻璃雨滴、景深与 AgX/电影 LUT 调色）与 **WGSL Compute GPU 路径追踪**（`pathtrace`：BVH + 分级 4K 纹理图集 + 时域重投影累积 + 方差引导 A-Trous 降噪 + 诊断 AOV 对比 `chl render3d diagnose`）。
+  - **20+ 程序化 PBR 材质与多层表面风化**：支持三平面世界空间风化、湿沥青水洼、无缝胡桃木家具（`walnut_furniture`）、编织亚麻、清漆/绒毛/薄膜干涉与地形三平面岩石/草坡/水岸混合。
+  - **大场景硬件实例化与 Three.js 无头建模 SDK（`packages/chl-three`）**：支持直接通过 `chl validate / preview / render` 运行 `.scene.mjs` 剧本，内置 `ctx.addInstancedMesh` 子 GLB 实例化导出、距离/屏幕像素 LOD、视锥剔除、风摆动效及程序化针叶树/灌木/芦苇/岩石/建筑几何库。
+  - **三大写实验收场景**：内置日光室内（`daylight_interior`）、雨夜城市（`rainy_night_city`）与自然山谷（`natural_outdoors`）完整 `.scene.mjs` + YAML 示例。
 
 - **Screenlife 2008 复古桌面 × 2026 现代 AI 界面管线**
   - **多操作系统外壳**：`xp_bliss`（Luna 经典蓝）、`xp_classic`（经典灰立体）、`dark_monitor`、**`macos_aqua`**（Snow Leopard 菜单栏 + 红黄绿交通灯 + 3D 玻璃 Dock + Aurora 壁纸）。
@@ -160,6 +166,8 @@ flowchart LR
 | [`crates/vstruc-render`](crates/vstruc-render) | `cosmic-text` 排版、`resvg` SVG 光栅化、外部视频预解码、静态底座缓存 + 动态合成、居中热点鼠标渲染、VHS/CRT 后期特效与 FFmpeg 管道编码 |
 | [`crates/vstruc-pack-screenlife`](crates/vstruc-pack-screenlife) | 2008 XP / macOS Aqua 桌面生态、2026 AI Web UI CDP 管线、自研纯 Rust Viterbi 中文分词与搜狗 IME、鼠标先点后打因果编排 |
 | [`crates/vstruc-pack-analog`](crates/vstruc-pack-analog) | 13 套内置模拟恐怖/复古频道模板、自定义模板持久化加载器与 17 种高层场景原语 |
+| [`crates/vstruc-render3d`](crates/vstruc-render3d) | 原生 `wgpu` PBR 3D 渲染引擎与 WGSL GPU 路径追踪器（M1–M15：物理光照/多阴影、多层材质与风化、体积雾、SSGI/SSR/GTAO、时域降噪、GPU 实例化/LOD 与 AOV 诊断） |
+| [`crates/vstruc-pack-cinema3d`](crates/vstruc-pack-cinema3d) | 3D 电影级分镜编排与声明式 `cinema3d` 场景打包适配层 |
 | [`crates/vstruc-sandbox`](crates/vstruc-sandbox) | Blender EEVEE 与纯 Rust Software3D 场景预览、视频渲染与 SHA-256 缓存 |
 | [`crates/vstruc-cli`](crates/vstruc-cli) | Chloroform 统一命令行入口 `chl`（`render` / `inspect` / `qa` / `out` / `audio` / `preset` / `lib` / `channels` / `template` / `sandbox` / `init` / `schema` / `validate` / `assets`） |
 

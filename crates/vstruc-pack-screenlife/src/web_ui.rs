@@ -109,17 +109,38 @@ pub struct WebAnimFrame {
 }
 
 const EMBEDDED_TEXT_FILES: &[(&str, &str)] = &[
-    ("index.html", include_str!("../assets/ai_ui_2026/index.html")),
-    ("styles.css", include_str!("../assets/ai_ui_2026/styles.css")),
-    ("gemini.css", include_str!("../assets/ai_ui_2026/gemini.css")),
-    ("claude.css", include_str!("../assets/ai_ui_2026/claude.css")),
-    ("chatgpt.css", include_str!("../assets/ai_ui_2026/chatgpt.css")),
+    (
+        "index.html",
+        include_str!("../assets/ai_ui_2026/index.html"),
+    ),
+    (
+        "styles.css",
+        include_str!("../assets/ai_ui_2026/styles.css"),
+    ),
+    (
+        "gemini.css",
+        include_str!("../assets/ai_ui_2026/gemini.css"),
+    ),
+    (
+        "claude.css",
+        include_str!("../assets/ai_ui_2026/claude.css"),
+    ),
+    (
+        "chatgpt.css",
+        include_str!("../assets/ai_ui_2026/chatgpt.css"),
+    ),
     ("icons.js", include_str!("../assets/ai_ui_2026/icons.js")),
     ("scenes.js", include_str!("../assets/ai_ui_2026/scenes.js")),
     ("gemini.js", include_str!("../assets/ai_ui_2026/gemini.js")),
     ("claude.js", include_str!("../assets/ai_ui_2026/claude.js")),
-    ("chatgpt.js", include_str!("../assets/ai_ui_2026/chatgpt.js")),
-    ("preview.js", include_str!("../assets/ai_ui_2026/preview.js")),
+    (
+        "chatgpt.js",
+        include_str!("../assets/ai_ui_2026/chatgpt.js"),
+    ),
+    (
+        "preview.js",
+        include_str!("../assets/ai_ui_2026/preview.js"),
+    ),
     (
         "render_batch.mjs",
         include_str!("../assets/ai_ui_2026/render_batch.mjs"),
@@ -395,17 +416,21 @@ impl WebUiRenderer {
                     if self.required {
                         return Err(err);
                     }
-                    eprintln!("[vstruc] web AI UI unavailable ({err}); falling back to Rust renderer");
+                    eprintln!(
+                        "[vstruc] web AI UI unavailable ({err}); falling back to Rust renderer"
+                    );
                     return Ok(None);
                 }
             }
         }
 
-        let render_res = self
-            .worker
-            .as_mut()
-            .expect("worker initialized")
-            .render(&out_png, w, h, dpr, &state_json);
+        let render_res = self.worker.as_mut().expect("worker initialized").render(
+            &out_png,
+            w,
+            h,
+            dpr,
+            &state_json,
+        );
 
         match render_res {
             Ok(metrics) => {
@@ -464,7 +489,11 @@ fn compute_cache_key(
     hex[..24].to_string()
 }
 
-fn resolve_local_image_url(path: &Path, base_dir: &Path, tracked: &mut Vec<PathBuf>) -> Option<String> {
+fn resolve_local_image_url(
+    path: &Path,
+    base_dir: &Path,
+    tracked: &mut Vec<PathBuf>,
+) -> Option<String> {
     let abs = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -888,10 +917,16 @@ pub fn build_preview_state(
                         let lbl = tool.label.as_str();
                         let icon_kind = if lbl.contains("检索") || lbl.contains("搜索") {
                             "search"
-                        } else if lbl.contains("代码") || lbl.contains("沙盒") || lbl.contains("Python") {
+                        } else if lbl.contains("代码")
+                            || lbl.contains("沙盒")
+                            || lbl.contains("Python")
+                        {
                             is_rolling_tool = true;
                             "terminal"
-                        } else if lbl.contains("图像") || lbl.contains("Banana") || lbl.contains("Imagen") {
+                        } else if lbl.contains("图像")
+                            || lbl.contains("Banana")
+                            || lbl.contains("Imagen")
+                        {
                             is_rolling_tool = true;
                             "banana"
                         } else {
@@ -944,13 +979,16 @@ pub fn build_preview_state(
                     "blocks": [block],
                 }));
             }
-            AiEntry::AssistantReply {
-                segments, card, ..
-            } => {
+            AiEntry::AssistantReply { segments, card, .. } => {
                 let mut blocks = Vec::new();
                 if let Some(c) = card {
                     has_tool_card = true;
-                    blocks.push(evidence_card_to_block(c, skin, base_dir, &mut tracked_files));
+                    blocks.push(evidence_card_to_block(
+                        c,
+                        skin,
+                        base_dir,
+                        &mut tracked_files,
+                    ));
                 }
                 let joined = segments.join("\n\n");
                 blocks.extend(markdown_to_blocks(&joined));
@@ -960,7 +998,10 @@ pub fn build_preview_state(
                 // Merge into immediately preceding completed thinking turn when appropriate for cohesive bubbles
                 let merge_prev = messages.last().is_some_and(|m| {
                     m.get("role").and_then(|v| v.as_str()) == Some("assistant")
-                        && !m.get("streaming").and_then(|v| v.as_bool()).unwrap_or(false)
+                        && !m
+                            .get("streaming")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false)
                 });
                 if merge_prev {
                     if let Some(last) = messages.last_mut() {

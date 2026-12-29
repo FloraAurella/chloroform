@@ -351,10 +351,12 @@ pub fn summarize_timings(
         .iter()
         .map(|f| f.peak_rss_mb)
         .fold(current_peak_rss_mb(), f64::max);
-    let avg_draw_calls =
-        frames.iter().map(|f| f.draw_calls as f64).sum::<f64>() / n as f64;
-    let avg_instances_visible =
-        frames.iter().map(|f| f.instances_visible as f64).sum::<f64>() / n as f64;
+    let avg_draw_calls = frames.iter().map(|f| f.draw_calls as f64).sum::<f64>() / n as f64;
+    let avg_instances_visible = frames
+        .iter()
+        .map(|f| f.instances_visible as f64)
+        .sum::<f64>()
+        / n as f64;
     let avg_culled_total = frames
         .iter()
         .map(|f| (f.culled_frustum + f.culled_distance_lod + f.culled_screen_size) as f64)
@@ -495,8 +497,16 @@ pub fn compute_rgba_parity_metric(
         raster_mean_luma,
         pathtrace_mean_luma,
         luma_ratio: raster_mean_luma / pathtrace_mean_luma.max(1e-5),
-        dark_region_mae: if dark_n > 0 { dark_abs / dark_n as f64 } else { 0.0 },
-        bright_region_mae: if bright_n > 0 { bright_abs / bright_n as f64 } else { 0.0 },
+        dark_region_mae: if dark_n > 0 {
+            dark_abs / dark_n as f64
+        } else {
+            0.0
+        },
+        bright_region_mae: if bright_n > 0 {
+            bright_abs / bright_n as f64
+        } else {
+            0.0
+        },
     }
 }
 
@@ -532,7 +542,11 @@ pub struct SceneResourceReport {
 
 #[inline]
 pub fn linear_to_srgb_u8(v: f32) -> u8 {
-    let x = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    let x = if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let s = if x <= 0.0031308 {
         x * 12.92
     } else {
@@ -543,7 +557,11 @@ pub fn linear_to_srgb_u8(v: f32) -> u8 {
 
 #[inline]
 pub fn unorm_u8(v: f32) -> u8 {
-    let x = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    let x = if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     (x * 255.0).round() as u8
 }
 

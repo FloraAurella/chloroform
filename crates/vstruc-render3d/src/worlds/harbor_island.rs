@@ -27,7 +27,7 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use vstruc_core::{Light3dSpec, ProceduralMaterialKind, ShadingModel3d};
 
 const TERRAIN_EXTENT: f32 = 132.0; // -66..+66 in X and Z
-const TERRAIN_GRID: usize = 160;   // 51,200 triangles
+const TERRAIN_GRID: usize = 160; // 51,200 triangles
 const OCEAN_EXTENT: f32 = 1400.0;
 
 #[inline]
@@ -108,7 +108,12 @@ fn island_height(x: f32, z: f32) -> f32 {
     let r_stack2 = ((x - 32.0).hypot(z - 19.5)) / 5.2;
     let stack2 = (1.0 - smoothstep(0.18, 1.0, r_stack2)) * 5.2;
 
-    let mut h = base_island.max(headland).max(east_cape).max(stack1).max(stack2) - 2.6;
+    let mut h = base_island
+        .max(headland)
+        .max(east_cape)
+        .max(stack1)
+        .max(stack2)
+        - 2.6;
     h += (n_macro - 0.5) * 3.4 + n_ridge * 2.0 * smoothstep(-1.0, 4.0, h) + (n_detail - 0.5) * 0.65;
 
     // 5. Cleanly carve the open harbor basin from Z = -1.2 all the way out to sea (no ridge blocking the quay!)
@@ -239,7 +244,8 @@ fn bake_island_terrain_material(size: u32) -> CpuMaterial {
             let wet_w = 1.0 - smoothstep(0.15, 1.45, h);
             let cliff_w = smoothstep(0.16, 0.36, slope);
             let grass_w = smoothstep(1.3, 3.0, h) * (1.0 - cliff_w);
-            let in_cove = smoothstep(-2.0, 2.0, z) * (1.0 - smoothstep(0.2, 2.1, h)) * (1.0 - cliff_w);
+            let in_cove =
+                smoothstep(-2.0, 2.0, z) * (1.0 - smoothstep(0.2, 2.1, h)) * (1.0 - cliff_w);
 
             let mut col = cliff_rock;
             col = col.lerp(grass, grass_w);
@@ -258,7 +264,8 @@ fn bake_island_terrain_material(size: u32) -> CpuMaterial {
 
             let rough = (0.86 - cliff_w * 0.08 + fine * 0.08) * (1.0 - wet_w) + 0.14 * wet_w;
             let ao = (0.68 + grain * 0.22 + (1.0 - cliff_w) * 0.10).clamp(0.4, 1.0);
-            micro_h[py * s + px] = (grain * 0.55 + fine * 0.25 + strata * 0.20) * (0.5 + cliff_w * 0.8);
+            micro_h[py * s + px] =
+                (grain * 0.55 + fine * 0.25 + strata * 0.20) * (0.5 + cliff_w * 0.8);
 
             albedo[idx] = to_srgb_u8(col.x);
             albedo[idx + 1] = to_srgb_u8(col.y);
@@ -461,27 +468,27 @@ pub fn build_harbor_island(_seed: u64) -> ProceduralWorld {
     };
 
     let materials = vec![
-        bake_island_terrain_material(1024),                                   // 0
-        bake_ocean_water_material(512),                                       // 1
-        generate_harbor_stone_material(512),                                  // 2
-        generate_terracotta_tiles_material(512),                              // 3
+        bake_island_terrain_material(1024),      // 0
+        bake_ocean_water_material(512),          // 1
+        generate_harbor_stone_material(512),     // 2
+        generate_terracotta_tiles_material(512), // 3
         generate_coastal_plaster_material("plaster_cream", [0.84, 0.78, 0.67], 512, 1), // 4
         generate_coastal_plaster_material("plaster_ochre", [0.76, 0.56, 0.34], 512, 2), // 5
         generate_coastal_plaster_material("plaster_salmon", [0.72, 0.44, 0.36], 512, 3), // 6
-        generate_lighthouse_tower_material(512),                              // 7
-        copper_patina,                                                        // 8
-        generate_procedural_pbr(ProceduralMaterialKind::WetWood, 512),        // 9
-        generate_procedural_pbr(ProceduralMaterialKind::RustedIron, 512),     // 10
-        shutter_blue,                                                         // 11
+        generate_lighthouse_tower_material(512), // 7
+        copper_patina,                           // 8
+        generate_procedural_pbr(ProceduralMaterialKind::WetWood, 512), // 9
+        generate_procedural_pbr(ProceduralMaterialKind::RustedIron, 512), // 10
+        shutter_blue,                            // 11
         generate_lit_window_material("harbor_warm_win", [1.0, 0.72, 0.35], 3.2, 11), // 12
-        dark_glass,                                                           // 13
-        beacon_glow,                                                          // 14
-        generate_boat_hull_material("boat_white", [0.86, 0.84, 0.79], 512),   // 15
-        generate_boat_hull_material("boat_navy", [0.14, 0.22, 0.36], 512),    // 16
-        generate_boat_hull_material("boat_teal", [0.16, 0.40, 0.42], 512),    // 17
-        generate_pine_foliage_material(512),                                  // 18
-        rock_boulder,                                                         // 19
-        sail_canvas,                                                          // 20
+        dark_glass,                              // 13
+        beacon_glow,                             // 14
+        generate_boat_hull_material("boat_white", [0.86, 0.84, 0.79], 512), // 15
+        generate_boat_hull_material("boat_navy", [0.14, 0.22, 0.36], 512), // 16
+        generate_boat_hull_material("boat_teal", [0.16, 0.40, 0.42], 512), // 17
+        generate_pine_foliage_material(512),     // 18
+        rock_boulder,                            // 19
+        sail_canvas,                             // 20
     ];
 
     let mut items: Vec<ProceduralWorldItem> = Vec::with_capacity(550);
@@ -873,14 +880,63 @@ pub fn build_harbor_island(_seed: u64) -> ProceduralWorld {
     let upper_y1 = island_height(5.6, -15.4) - 0.8;
     let upper_y2 = island_height(12.8, -14.0) - 0.8;
     let houses: [(Vec3, Vec3, f32, usize, u32, u32); 7] = [
-        (Vec3::new(-4.8, 1.2, -7.2), Vec3::new(5.8, 5.6, 5.2), 0.08, mat_plaster_cream, 2, 0b101_010),
-        (Vec3::new(1.6, 1.2, -7.6), Vec3::new(6.2, 6.8, 5.6), -0.04, mat_plaster_ochre, 2, 0b011_101),
-        (Vec3::new(8.2, 1.2, -7.4), Vec3::new(5.6, 5.2, 5.0), 0.06, mat_plaster_salmon, 2, 0b100_011),
-        (Vec3::new(14.0, 1.2, -6.5), Vec3::new(5.2, 4.6, 4.8), -0.22, mat_stone, 2, 0b010_100),
+        (
+            Vec3::new(-4.8, 1.2, -7.2),
+            Vec3::new(5.8, 5.6, 5.2),
+            0.08,
+            mat_plaster_cream,
+            2,
+            0b101_010,
+        ),
+        (
+            Vec3::new(1.6, 1.2, -7.6),
+            Vec3::new(6.2, 6.8, 5.6),
+            -0.04,
+            mat_plaster_ochre,
+            2,
+            0b011_101,
+        ),
+        (
+            Vec3::new(8.2, 1.2, -7.4),
+            Vec3::new(5.6, 5.2, 5.0),
+            0.06,
+            mat_plaster_salmon,
+            2,
+            0b100_011,
+        ),
+        (
+            Vec3::new(14.0, 1.2, -6.5),
+            Vec3::new(5.2, 4.6, 4.8),
+            -0.22,
+            mat_stone,
+            2,
+            0b010_100,
+        ),
         // Upper hillside terraced villas anchored cleanly on terrain height
-        (Vec3::new(-2.0, upper_y0, -14.8), Vec3::new(6.6, 5.8, 5.4), 0.12, mat_plaster_salmon, 2, 0b110_010),
-        (Vec3::new(5.6, upper_y1, -15.4), Vec3::new(6.2, 6.2, 5.2), -0.08, mat_plaster_cream, 2, 0b010_110),
-        (Vec3::new(12.8, upper_y2, -14.0), Vec3::new(5.4, 5.0, 4.8), -0.18, mat_plaster_ochre, 2, 0b101_001),
+        (
+            Vec3::new(-2.0, upper_y0, -14.8),
+            Vec3::new(6.6, 5.8, 5.4),
+            0.12,
+            mat_plaster_salmon,
+            2,
+            0b110_010,
+        ),
+        (
+            Vec3::new(5.6, upper_y1, -15.4),
+            Vec3::new(6.2, 6.2, 5.2),
+            -0.08,
+            mat_plaster_cream,
+            2,
+            0b010_110,
+        ),
+        (
+            Vec3::new(12.8, upper_y2, -14.0),
+            Vec3::new(5.4, 5.0, 4.8),
+            -0.18,
+            mat_plaster_ochre,
+            2,
+            0b101_001,
+        ),
     ];
     for (pos, size, rot_y, wmat, floors, lit_mask) in houses {
         add_harbor_house(
@@ -902,10 +958,28 @@ pub fn build_harbor_island(_seed: u64) -> ProceduralWorld {
 
     // 5. Detailed Curved Wooden Fishing Boats & Sailboat Moored in the Harbor Basin
     let boats: [(Vec3, f32, f32, usize, bool); 4] = [
-        (Vec3::new(-1.8, 0.08, 4.8), 0.42, 1.05, mat_boat_white, false),
+        (
+            Vec3::new(-1.8, 0.08, 4.8),
+            0.42,
+            1.05,
+            mat_boat_white,
+            false,
+        ),
         (Vec3::new(5.8, 0.08, 6.8), -0.35, 1.18, mat_boat_navy, true),
-        (Vec3::new(10.6, 0.08, 3.2), -0.78, 0.92, mat_boat_teal, false),
-        (Vec3::new(-5.2, 0.08, 9.6), 0.85, 0.96, mat_boat_white, false),
+        (
+            Vec3::new(10.6, 0.08, 3.2),
+            -0.78,
+            0.92,
+            mat_boat_teal,
+            false,
+        ),
+        (
+            Vec3::new(-5.2, 0.08, 9.6),
+            0.85,
+            0.96,
+            mat_boat_white,
+            false,
+        ),
     ];
     for (bpos, brot, bscale, bmat, with_sail) in boats {
         let rot = Quat::from_rotation_y(brot);
@@ -1057,16 +1131,47 @@ pub fn build_harbor_island(_seed: u64) -> ProceduralWorld {
         // Iconic wide flat Mediterranean umbrella-pine canopy (6 layered organic clusters)
         let crown_base = Vec3::new(tx - lean * trunk_h * 0.5, ty + trunk_h * 0.88, tz);
         let lobes: [(Vec3, Vec3, u32); 6] = [
-            (Vec3::new(0.0, 0.35, 0.0), Vec3::new(2.15, 0.58, 2.05), tseed),
-            (Vec3::new(1.15, 0.12, 0.65), Vec3::new(1.45, 0.48, 1.35), tseed + 1),
-            (Vec3::new(-1.10, 0.18, -0.50), Vec3::new(1.50, 0.50, 1.40), tseed + 2),
-            (Vec3::new(0.35, 0.68, -0.45), Vec3::new(1.30, 0.44, 1.25), tseed + 3),
-            (Vec3::new(-0.75, 0.45, 0.85), Vec3::new(1.25, 0.42, 1.20), tseed + 4),
-            (Vec3::new(0.85, 0.42, -0.85), Vec3::new(1.18, 0.40, 1.15), tseed + 5),
+            (
+                Vec3::new(0.0, 0.35, 0.0),
+                Vec3::new(2.15, 0.58, 2.05),
+                tseed,
+            ),
+            (
+                Vec3::new(1.15, 0.12, 0.65),
+                Vec3::new(1.45, 0.48, 1.35),
+                tseed + 1,
+            ),
+            (
+                Vec3::new(-1.10, 0.18, -0.50),
+                Vec3::new(1.50, 0.50, 1.40),
+                tseed + 2,
+            ),
+            (
+                Vec3::new(0.35, 0.68, -0.45),
+                Vec3::new(1.30, 0.44, 1.25),
+                tseed + 3,
+            ),
+            (
+                Vec3::new(-0.75, 0.45, 0.85),
+                Vec3::new(1.25, 0.42, 1.20),
+                tseed + 4,
+            ),
+            (
+                Vec3::new(0.85, 0.42, -0.85),
+                Vec3::new(1.18, 0.40, 1.15),
+                tseed + 5,
+            ),
         ];
         for (off, rad, lseed) in lobes {
             items.push(ProceduralWorldItem {
-                mesh: make_displaced_rock(1.0, rad.x * scale, rad.y * scale, rad.z * scale, 0.32, lseed),
+                mesh: make_displaced_rock(
+                    1.0,
+                    rad.x * scale,
+                    rad.y * scale,
+                    rad.z * scale,
+                    0.32,
+                    lseed,
+                ),
                 material_index: mat_pine_foliage,
                 transform: Mat4::from_translation(crown_base + off * scale),
                 cast_shadow: true,

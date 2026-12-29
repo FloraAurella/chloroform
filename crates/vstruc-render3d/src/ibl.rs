@@ -293,44 +293,52 @@ impl IblBaker {
         let eff_quality = env.hdri_quality.unwrap_or(quality);
         let cfg = IblQualityConfig::from_preset(eff_quality);
 
-        let (hdri_tex_opt, hdri_cdf_opt, use_hdri, src_path, src_w, src_h, src_fmt, fallback_reason) =
-            if let Some(path) = &env.hdri_path {
-                let resolved = if path.is_absolute() {
-                    path.clone()
-                } else {
-                    base_dir.join(path)
-                };
-                let (tex, cdf, w, h, fmt) = load_hdr_equirect_texture(device, queue, &resolved)?;
-                let note = if w > cfg.env_size * 4 {
-                    Some(format!(
-                        "equirectangular {}x{} sampled into {}px cubemap (quality={:?})",
-                        w, h, cfg.env_size, eff_quality
-                    ))
-                } else {
-                    None
-                };
-                (
-                    Some(tex),
-                    Some(cdf),
-                    1.0f32,
-                    Some(resolved.display().to_string()),
-                    w,
-                    h,
-                    fmt,
-                    note,
-                )
+        let (
+            hdri_tex_opt,
+            hdri_cdf_opt,
+            use_hdri,
+            src_path,
+            src_w,
+            src_h,
+            src_fmt,
+            fallback_reason,
+        ) = if let Some(path) = &env.hdri_path {
+            let resolved = if path.is_absolute() {
+                path.clone()
             } else {
-                (
-                    None,
-                    None,
-                    0.0f32,
-                    None,
-                    0,
-                    0,
-                    format!("procedural_sky:{:?}", env.sky),
-                    Some("no hdri_path configured; using procedural physical sky".into()),
-                )
+                base_dir.join(path)
             };
+            let (tex, cdf, w, h, fmt) = load_hdr_equirect_texture(device, queue, &resolved)?;
+            let note = if w > cfg.env_size * 4 {
+                Some(format!(
+                    "equirectangular {}x{} sampled into {}px cubemap (quality={:?})",
+                    w, h, cfg.env_size, eff_quality
+                ))
+            } else {
+                None
+            };
+            (
+                Some(tex),
+                Some(cdf),
+                1.0f32,
+                Some(resolved.display().to_string()),
+                w,
+                h,
+                fmt,
+                note,
+            )
+        } else {
+            (
+                None,
+                None,
+                0.0f32,
+                None,
+                0,
+                0,
+                format!("procedural_sky:{:?}", env.sky),
+                Some("no hdri_path configured; using procedural physical sky".into()),
+            )
+        };
         let eq_view = hdri_tex_opt
             .as_ref()
             .map(|t| t.create_view(&Default::default()));
@@ -338,12 +346,8 @@ impl IblBaker {
 
         let elev = env.sun_elevation_deg.to_radians();
         let azim = env.sun_azimuth_deg.to_radians();
-        let sun_dir = Vec3::new(
-            elev.cos() * azim.sin(),
-            elev.sin(),
-            elev.cos() * azim.cos(),
-        )
-        .normalize();
+        let sun_dir =
+            Vec3::new(elev.cos() * azim.sin(), elev.sin(), elev.cos() * azim.cos()).normalize();
         let preset_id = match env.sky {
             SkyPreset3d::NightOvercast => 0.0,
             SkyPreset3d::ClearDay => 1.0,
@@ -522,8 +526,7 @@ impl IblBaker {
             fallback_reason,
         };
 
-        let env_cdf = hdri_cdf_opt
-            .unwrap_or_else(|| build_procedural_sky_cdf(env.sky, sun_dir));
+        let env_cdf = hdri_cdf_opt.unwrap_or_else(|| build_procedural_sky_cdf(env.sky, sun_dir));
         let env_cdf_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("m13-ibl-env-cdf"),
             contents: bytemuck::bytes_of(&env_cdf),
@@ -697,13 +700,21 @@ pub fn build_env_cdf_from_weights(raw_luma: &[f32; ENV_CDF_W * ENV_CDF_H]) -> En
     let cell_area_inv = (ENV_CDF_W * ENV_CDF_H) as f32;
     for y in 0..ENV_CDF_H {
         m_acc += row_sums[y] * inv_total;
-        marginal_cdf[y] = if y + 1 == ENV_CDF_H { 1.0 } else { m_acc.min(1.0) };
+        marginal_cdf[y] = if y + 1 == ENV_CDF_H {
+            1.0
+        } else {
+            m_acc.min(1.0)
+        };
         let inv_row = 1.0 / row_sums[y].max(1e-8);
         let mut c_acc = 0.0f32;
         for x in 0..ENV_CDF_W {
             let idx = y * ENV_CDF_W + x;
             c_acc += weights[idx] * inv_row;
-            cond_cdf[idx] = if x + 1 == ENV_CDF_W { 1.0 } else { c_acc.min(1.0) };
+            cond_cdf[idx] = if x + 1 == ENV_CDF_W {
+                1.0
+            } else {
+                c_acc.min(1.0)
+            };
             cell_pdf_uv[idx] = weights[idx] * inv_total * cell_area_inv;
         }
     }
@@ -765,7 +776,9 @@ pub fn build_procedural_sky_cdf(preset: SkyPreset3d, sun_dir: Vec3) -> EnvCdfGpu
             let luma = match preset {
                 SkyPreset3d::ClearDay => {
                     if d.y >= 0.0 {
-                        0.42 + 0.35 * (1.0 - up) + 0.4 * cos_sun.powf(8.0) + 6.5 * cos_sun.powf(128.0)
+                        0.42 + 0.35 * (1.0 - up)
+                            + 0.4 * cos_sun.powf(8.0)
+                            + 6.5 * cos_sun.powf(128.0)
                     } else {
                         0.08
                     }
@@ -829,7 +842,10 @@ mod tests {
         // Integral of pdf_uv over [0,1]^2 must equal 1.0
         let cell_area = 1.0 / (ENV_CDF_W * ENV_CDF_H) as f32;
         let integral: f32 = cdf.cell_pdf_uv.iter().sum::<f32>() * cell_area;
-        assert!((integral - 1.0).abs() < 1e-4, "CDF UV integral = {integral}");
+        assert!(
+            (integral - 1.0).abs() < 1e-4,
+            "CDF UV integral = {integral}"
+        );
         assert!(
             cdf.cell_pdf_uv[hot_idx] > cdf.cell_pdf_uv[dark_idx] * 50.0,
             "hotspot PDF must dominate dark region: hot={}, dark={}",

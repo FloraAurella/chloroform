@@ -605,7 +605,11 @@ pub fn make_cable(start: Vec3, end: Vec3, sag: f32, radius: f32, steps: u32) -> 
 /// Builds a chamfered/beveled architectural box whose 12 edges and 8 corners catch realistic
 /// specular rim highlights instead of razor-sharp synthetic CG edges.
 pub fn make_beveled_box(sx: f32, sy: f32, sz: f32, bevel: f32, uv_per_meter: f32) -> CpuMesh {
-    let b = bevel.min(sx * 0.25).min(sy * 0.25).min(sz * 0.25).max(0.002);
+    let b = bevel
+        .min(sx * 0.25)
+        .min(sy * 0.25)
+        .min(sz * 0.25)
+        .max(0.002);
     let hx = sx * 0.5;
     let hy = sy * 0.5;
     let hz = sz * 0.5;
@@ -1049,7 +1053,8 @@ pub fn make_displaced_rock(
         let p = Vec3::from_array(v.position);
         let dir = p.normalize_or(Vec3::Y);
         // Multi-frequency angular rocky strata displacement
-        let n1 = (dir.x * 3.1 + ph).sin() * (dir.y * 2.7 - ph * 0.6).cos() * (dir.z * 3.3 + 0.5).sin();
+        let n1 =
+            (dir.x * 3.1 + ph).sin() * (dir.y * 2.7 - ph * 0.6).cos() * (dir.z * 3.3 + 0.5).sin();
         let n2 = ((dir.x * 6.4 - dir.z * 5.2 + ph).sin()).abs();
         let n3 = (dir.y * 8.5 + dir.x * 4.2 + ph * 1.3).cos() * 0.5;
         let disp = 1.0 + roughness_amp * (n1 * 0.55 - n2 * 0.35 + n3 * 0.22);
@@ -1074,7 +1079,9 @@ pub fn make_pitched_roof(width: f32, depth: f32, ridge_h: f32, uv_per_meter: f32
 
     let mut add_quad = |pts: [Vec3; 4], uw: f32, uh: f32| {
         let base = vertices.len() as u32;
-        let n = (pts[1] - pts[0]).cross(pts[2] - pts[0]).normalize_or(Vec3::Y);
+        let n = (pts[1] - pts[0])
+            .cross(pts[2] - pts[0])
+            .normalize_or(Vec3::Y);
         let t = (pts[1] - pts[0]).normalize_or(Vec3::X);
         let t4 = Vec4::new(t.x, t.y, t.z, 1.0);
         let u = (uw * uv_per_meter).max(0.5);
@@ -1264,7 +1271,10 @@ pub fn apply_weighted_normals(mesh: &mut CpuMesh, crease_angle_deg: f32) {
             face_w[t] = area * area;
         }
         for vi in [i0, i1, i2] {
-            buckets.entry(qkey(mesh.vertices[vi].position)).or_default().push(t);
+            buckets
+                .entry(qkey(mesh.vertices[vi].position))
+                .or_default()
+                .push(t);
         }
     }
 
@@ -1403,7 +1413,13 @@ pub fn build_parametric_mesh(shape: &vstruc_core::ParametricShape3d) -> CpuMesh 
             tubular_segments,
             radial_segments,
             closed,
-        } => make_tube(points, *radius, *tubular_segments, *radial_segments, *closed),
+        } => make_tube(
+            points,
+            *radius,
+            *tubular_segments,
+            *radial_segments,
+            *closed,
+        ),
         vstruc_core::ParametricShape3d::SubdivPlane {
             width,
             depth,
@@ -1506,7 +1522,7 @@ pub fn make_lathe(
         let prev = pts[r.saturating_sub(1)];
         let next = pts[(r + 1).min(rows - 1)];
         let dp = next - prev; // (dr, dy)
-        // Outward radial normal in (r, y) plane: perpendicular to (dr, dy)
+                              // Outward radial normal in (r, y) plane: perpendicular to (dr, dy)
         let n_2d = Vec2::new(dp.y * y_sign, -dp.x * y_sign).normalize_or(Vec2::X);
         let rad = pts[r].x;
         let y = pts[r].y;
@@ -1519,7 +1535,12 @@ pub fn make_lathe(
             let pos = Vec3::new(rad * ct, y, rad * st);
             let nrm = Vec3::new(n_2d.x * ct, n_2d.y, n_2d.x * st).normalize_or(Vec3::Y);
             let tan = Vec4::new(-st, 0.0, ct, 1.0);
-            vertices.push(Vertex3d::simple(pos, nrm, tan, Vec2::new(u * 2.0, v_uv * 2.0)));
+            vertices.push(Vertex3d::simple(
+                pos,
+                nrm,
+                tan,
+                Vec2::new(u * 2.0, v_uv * 2.0),
+            ));
         }
     }
 
@@ -1546,7 +1567,12 @@ pub fn make_lathe(
             let n = Vec3::new(0.0, normal_y, 0.0);
             let t = Vec4::new(1.0, 0.0, 0.0, 1.0);
             let center_idx = vertices.len() as u32;
-            vertices.push(Vertex3d::simple(Vec3::new(0.0, p.y, 0.0), n, t, Vec2::splat(0.5)));
+            vertices.push(Vertex3d::simple(
+                Vec3::new(0.0, p.y, 0.0),
+                n,
+                t,
+                Vec2::splat(0.5),
+            ));
             let ring_start = vertices.len() as u32;
             for c in 0..cols {
                 let u = c as f32 / segs as f32;
@@ -1651,12 +1677,7 @@ fn ear_clip_ccw(poly: &[Vec2]) -> Vec<[usize; 3]> {
 
 /// Extrudes an arbitrary simple 2D polygon along `Z` (`[-depth/2 .. +depth/2]`) with optional smooth
 /// front/back chamfered bevels (ideal for architectural arches, recessed frames, moldings, and walls).
-pub fn make_extrude(
-    raw_poly: &[[f32; 2]],
-    depth: f32,
-    bevel: f32,
-    bevel_segments: u32,
-) -> CpuMesh {
+pub fn make_extrude(raw_poly: &[[f32; 2]], depth: f32, bevel: f32, bevel_segments: u32) -> CpuMesh {
     let mut poly: Vec<Vec2> = raw_poly.iter().map(|p| Vec2::new(p[0], p[1])).collect();
     // Deduplicate closing vertex if user repeated first point at end
     if poly.len() > 2 && (poly[0] - *poly.last().unwrap()).length() < 1e-5 {
@@ -1939,7 +1960,11 @@ pub fn make_tube(
     if !closed {
         let mut add_end = |center: Vec3, normal: Vec3, flip: bool| {
             let ci = vertices.len() as u32;
-            let ref_t = if normal.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+            let ref_t = if normal.y.abs() < 0.9 {
+                Vec3::Y
+            } else {
+                Vec3::X
+            };
             let u_ax = normal.cross(ref_t).normalize();
             let v_ax = normal.cross(u_ax).normalize();
             let tan4 = Vec4::new(u_ax.x, u_ax.y, u_ax.z, 1.0);

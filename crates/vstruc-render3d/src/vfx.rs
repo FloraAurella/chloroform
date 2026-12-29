@@ -258,7 +258,15 @@ impl SceneVfxPipeline {
         let light_count = active_lights.len().min(MAX_LIGHTS);
         let mut ies_packer = IesTablePacker::new();
         for (li, l) in active_lights.iter().take(MAX_LIGHTS).enumerate() {
-            let rl = resolve_light(l, li, progress, time_sec, 0.0, Path::new("."), &mut ies_packer);
+            let rl = resolve_light(
+                l,
+                li,
+                progress,
+                time_sec,
+                0.0,
+                Path::new("."),
+                &mut ies_packer,
+            );
             match rl.kind {
                 ResolvedLightKind::Directional => {
                     gpu_lights[li] = VfxLightGpu {
@@ -357,7 +365,12 @@ impl SceneVfxPipeline {
                     (
                         VfxEmitterUniformGpu {
                             pos_kind: [0.0, 0.0, 0.0, 0.0],
-                            wind_param0: [wind[0], wind[1], wind[2], volume_radius.clamp(6.0, 48.0)],
+                            wind_param0: [
+                                wind[0],
+                                wind[1],
+                                wind[2],
+                                volume_radius.clamp(6.0, 48.0),
+                            ],
                             color_opacity: [color[0], color[1], color[2], 0.90],
                             shape_params: [size.clamp(0.012, 0.22), turbulence.max(0.0), 1.0, 0.0],
                             meta_params: [c as f32, em_seed, 0.25, ibl_intensity],
@@ -377,7 +390,12 @@ impl SceneVfxPipeline {
                     (
                         VfxEmitterUniformGpu {
                             pos_kind: [0.0, 0.0, 0.0, 1.0],
-                            wind_param0: [wind[0], wind[1], wind[2], volume_radius.clamp(6.0, 42.0)],
+                            wind_param0: [
+                                wind[0],
+                                wind[1],
+                                wind[2],
+                                volume_radius.clamp(6.0, 42.0),
+                            ],
                             color_opacity: [color[0], color[1], color[2], 0.72],
                             shape_params: [0.011, 0.0, 1.0, streak_length.clamp(0.15, 1.8)],
                             meta_params: [c as f32, em_seed, 0.20, ibl_intensity],
@@ -405,7 +423,12 @@ impl SceneVfxPipeline {
                             pos_kind: [pos[0], pos[1], pos[2], 2.0],
                             wind_param0: [wind[0], wind[1], wind[2], rise_height.max(0.5)],
                             color_opacity: [color[0], color[1], color[2], opacity.clamp(0.01, 1.0)],
-                            shape_params: [ps, spread.max(0.05), rise_speed.max(0.05), emit_radius.max(0.02)],
+                            shape_params: [
+                                ps,
+                                spread.max(0.05),
+                                rise_speed.max(0.05),
+                                emit_radius.max(0.02),
+                            ],
                             meta_params: [c as f32, em_seed, ps * 1.15, ibl_intensity],
                         },
                         c,
@@ -476,8 +499,18 @@ impl SceneVfxPipeline {
                         VfxEmitterUniformGpu {
                             pos_kind: [center[0], *height, center[2], 5.0],
                             wind_param0: [0.0, 0.0, 0.0, radius.clamp(1.5, 60.0)],
-                            color_opacity: [color[0], color[1], color[2], opacity.clamp(0.01, 0.85)],
-                            shape_params: [sz, 1.0, drift_speed.max(0.02), thickness.clamp(0.15, 4.0)],
+                            color_opacity: [
+                                color[0],
+                                color[1],
+                                color[2],
+                                opacity.clamp(0.01, 0.85),
+                            ],
+                            shape_params: [
+                                sz,
+                                1.0,
+                                drift_speed.max(0.02),
+                                thickness.clamp(0.15, 4.0),
+                            ],
                             meta_params: [c as f32, em_seed, 1.45, ibl_intensity],
                         },
                         c,

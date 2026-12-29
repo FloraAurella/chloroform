@@ -1,9 +1,7 @@
 //! Backend-agnostic `RenderBackend` trait decoupling scene graph evaluation from rendering algorithm.
 //! Supports both `PbrRasterBackend` and `PathTraceBackend`, plus M8 optional diagnostic & AOV capture.
 
-use crate::diagnostics::{
-    FrameDiagnosticOutput, FrameDiagnosticRequest, FrameTimingReport,
-};
+use crate::diagnostics::{FrameDiagnosticOutput, FrameDiagnosticRequest, FrameTimingReport};
 use crate::scene::PreparedScene;
 use anyhow::{bail, Result};
 use std::collections::BTreeMap;
@@ -22,11 +20,7 @@ pub struct FrameRenderRequest {
 pub trait RenderBackend {
     fn name(&self) -> &'static str;
 
-    fn render_frame(
-        &mut self,
-        scene: &PreparedScene,
-        req: FrameRenderRequest,
-    ) -> Result<Vec<u8>>;
+    fn render_frame(&mut self, scene: &PreparedScene, req: FrameRenderRequest) -> Result<Vec<u8>>;
 
     /// M8: Renders a frame with optional neutral/post Beauty separation, AOV outputs, and stage timings.
     fn render_frame_diagnosed(

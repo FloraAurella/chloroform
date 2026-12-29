@@ -70,7 +70,9 @@ impl AssetKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetScope {
     Project,
@@ -219,7 +221,8 @@ impl AssetLibraryResolver {
                 }
                 // Case/hyphen-insensitive fallback scan inside the subdir.
                 if let Ok(entries) = std::fs::read_dir(&sub) {
-                    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+                    let mut paths: Vec<PathBuf> =
+                        entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
                     paths.sort();
                     for path in paths {
                         if !path.is_file() {
@@ -228,7 +231,10 @@ impl AssetLibraryResolver {
                         let ext_ok = path
                             .extension()
                             .and_then(|e| e.to_str())
-                            .map(|e| kind.allowed_extensions().contains(&e.to_ascii_lowercase().as_str()))
+                            .map(|e| {
+                                kind.allowed_extensions()
+                                    .contains(&e.to_ascii_lowercase().as_str())
+                            })
                             .unwrap_or(false);
                         if !ext_ok {
                             continue;
@@ -274,14 +280,16 @@ impl AssetLibraryResolver {
                     let id = normalize_asset_id(&entry.id);
                     let path = root.dir.join(&entry.file);
                     if path.is_file() {
-                        by_key.entry((entry.kind, id.clone())).or_insert(ResolvedAsset {
-                            id,
-                            kind: entry.kind,
-                            scope: root.scope,
-                            path: Some(path),
-                            description: entry.description,
-                            tags: entry.tags,
-                        });
+                        by_key
+                            .entry((entry.kind, id.clone()))
+                            .or_insert(ResolvedAsset {
+                                id,
+                                kind: entry.kind,
+                                scope: root.scope,
+                                path: Some(path),
+                                description: entry.description,
+                                tags: entry.tags,
+                            });
                     }
                 }
             }
@@ -291,7 +299,8 @@ impl AssetLibraryResolver {
                     continue;
                 }
                 if let Ok(entries) = std::fs::read_dir(&sub) {
-                    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+                    let mut paths: Vec<PathBuf> =
+                        entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
                     paths.sort();
                     for path in paths {
                         if !path.is_file() {
@@ -300,7 +309,10 @@ impl AssetLibraryResolver {
                         let ext_ok = path
                             .extension()
                             .and_then(|e| e.to_str())
-                            .map(|e| kind.allowed_extensions().contains(&e.to_ascii_lowercase().as_str()))
+                            .map(|e| {
+                                kind.allowed_extensions()
+                                    .contains(&e.to_ascii_lowercase().as_str())
+                            })
                             .unwrap_or(false);
                         if !ext_ok {
                             continue;
@@ -420,12 +432,16 @@ mod tests {
         assert_eq!(resolved_icon.scope, AssetScope::Project);
         assert_eq!(resolved_icon.path.as_deref(), Some(icon_path.as_path()));
 
-        let resolved_bgm = resolver.resolve(AssetKind::Bgm, "night-rain-piano").unwrap();
+        let resolved_bgm = resolver
+            .resolve(AssetKind::Bgm, "night-rain-piano")
+            .unwrap();
         assert_eq!(resolved_bgm.scope, AssetScope::Project);
         assert_eq!(resolved_bgm.path.as_deref(), Some(bgm_path.as_path()));
 
         let listed = resolver.list(Some(AssetKind::Icon));
-        assert!(listed.iter().any(|a| a.id == "campus_card" && a.scope == AssetScope::Project));
+        assert!(listed
+            .iter()
+            .any(|a| a.id == "campus_card" && a.scope == AssetScope::Project));
 
         let _ = std::fs::remove_dir_all(&base);
     }

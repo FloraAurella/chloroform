@@ -122,7 +122,18 @@ pub fn append_mesh_triangles(
     mat_id: u32,
     object_id: u32,
 ) {
-    append_mesh_triangles_with_wind(out, mesh, model, mat_id, object_id, None, [1.0, 0.0, 0.0], 0.0, 0.0, 0.0);
+    append_mesh_triangles_with_wind(
+        out,
+        mesh,
+        model,
+        mat_id,
+        object_id,
+        None,
+        [1.0, 0.0, 0.0],
+        0.0,
+        0.0,
+        0.0,
+    );
 }
 
 /// M14: Appends a transformed `CpuMesh` with optional coherent wind-sway vertex deformation matching `pbr.wgsl`.
@@ -158,9 +169,15 @@ pub fn append_mesh_triangles_with_wind(
         let mut p1 = model.transform_point3(lb);
         let mut p2 = model.transform_point3(lc);
         if let Some(sway) = active_wind {
-            p0 += crate::math::evaluate_wind_offset_cpu(la, p0, wind_dir, wind_speed, wind_gust, sway, time_sec);
-            p1 += crate::math::evaluate_wind_offset_cpu(lb, p1, wind_dir, wind_speed, wind_gust, sway, time_sec);
-            p2 += crate::math::evaluate_wind_offset_cpu(lc, p2, wind_dir, wind_speed, wind_gust, sway, time_sec);
+            p0 += crate::math::evaluate_wind_offset_cpu(
+                la, p0, wind_dir, wind_speed, wind_gust, sway, time_sec,
+            );
+            p1 += crate::math::evaluate_wind_offset_cpu(
+                lb, p1, wind_dir, wind_speed, wind_gust, sway, time_sec,
+            );
+            p2 += crate::math::evaluate_wind_offset_cpu(
+                lc, p2, wind_dir, wind_speed, wind_gust, sway, time_sec,
+            );
         }
         let e1 = p1 - p0;
         let e2 = p2 - p0;
@@ -295,10 +312,10 @@ pub fn refit_bvh_bottom_up(nodes: &mut [GpuBvhNode], triangles: &[GpuPtTri]) -> 
             let l = nodes[idx].left_or_first as usize;
             let r = l + 1;
             if r < nodes.len() {
-                let mn = Vec3::from_array(nodes[l].aabb_min)
-                    .min(Vec3::from_array(nodes[r].aabb_min));
-                let mx = Vec3::from_array(nodes[l].aabb_max)
-                    .max(Vec3::from_array(nodes[r].aabb_max));
+                let mn =
+                    Vec3::from_array(nodes[l].aabb_min).min(Vec3::from_array(nodes[r].aabb_min));
+                let mx =
+                    Vec3::from_array(nodes[l].aabb_max).max(Vec3::from_array(nodes[r].aabb_max));
                 nodes[idx].aabb_min = mn.to_array();
                 nodes[idx].aabb_max = mx.to_array();
             }
@@ -410,7 +427,11 @@ fn subdivide_sah(
                 l_mn = l_mn.min(bin_mn[i]);
                 l_mx = l_mx.max(bin_mx[i]);
             }
-            left_area[i] = if l_sum > 0 { aabb_area(l_mn, l_mx) } else { 0.0 };
+            left_area[i] = if l_sum > 0 {
+                aabb_area(l_mn, l_mx)
+            } else {
+                0.0
+            };
 
             let ri = BINS - 1 - i;
             r_sum += bin_cnt[ri];
@@ -419,7 +440,11 @@ fn subdivide_sah(
                 r_mn = r_mn.min(bin_mn[ri]);
                 r_mx = r_mx.max(bin_mx[ri]);
             }
-            right_area[BINS - 2 - i] = if r_sum > 0 { aabb_area(r_mn, r_mx) } else { 0.0 };
+            right_area[BINS - 2 - i] = if r_sum > 0 {
+                aabb_area(r_mn, r_mx)
+            } else {
+                0.0
+            };
         }
 
         let step = extent / BINS as f32;
@@ -575,8 +600,20 @@ mod tests {
     fn dynamic_bvh_refit_matches_bruteforce_and_rebuilds_on_bloat() {
         let m = make_box(1.0, 1.0, 1.0, 1.0);
         let mut raw0 = Vec::new();
-        append_mesh_triangles(&mut raw0, &m, Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0)), 0, 1);
-        append_mesh_triangles(&mut raw0, &m, Mat4::from_translation(Vec3::new(2.0, 0.5, 0.0)), 0, 2);
+        append_mesh_triangles(
+            &mut raw0,
+            &m,
+            Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0)),
+            0,
+            1,
+        );
+        append_mesh_triangles(
+            &mut raw0,
+            &m,
+            Mat4::from_translation(Vec3::new(2.0, 0.5, 0.0)),
+            0,
+            2,
+        );
 
         let mut dyn_state = DynamicBvhState::default();
         assert_eq!(dyn_state.update(raw0), DynamicBvhUpdateKind::Rebuild);
@@ -586,8 +623,7 @@ mod tests {
         append_mesh_triangles(
             &mut raw1,
             &m,
-            Mat4::from_translation(Vec3::new(0.4, 0.8, -0.3))
-                * Mat4::from_rotation_y(0.45),
+            Mat4::from_translation(Vec3::new(0.4, 0.8, -0.3)) * Mat4::from_rotation_y(0.45),
             0,
             1,
         );
@@ -613,12 +649,29 @@ mod tests {
                 brute_t = t;
             }
         }
-        assert!((bvh_hit.0 - brute_t).abs() < 1e-4, "refit t={} vs brute t={}", bvh_hit.0, brute_t);
+        assert!(
+            (bvh_hit.0 - brute_t).abs() < 1e-4,
+            "refit t={} vs brute t={}",
+            bvh_hit.0,
+            brute_t
+        );
 
         // Huge separation causes root surface area > 2.2x -> must automatically trigger Rebuild!
         let mut raw2 = Vec::new();
-        append_mesh_triangles(&mut raw2, &m, Mat4::from_translation(Vec3::new(-15.0, 0.5, 0.0)), 0, 1);
-        append_mesh_triangles(&mut raw2, &m, Mat4::from_translation(Vec3::new(15.0, 0.5, 0.0)), 0, 2);
+        append_mesh_triangles(
+            &mut raw2,
+            &m,
+            Mat4::from_translation(Vec3::new(-15.0, 0.5, 0.0)),
+            0,
+            1,
+        );
+        append_mesh_triangles(
+            &mut raw2,
+            &m,
+            Mat4::from_translation(Vec3::new(15.0, 0.5, 0.0)),
+            0,
+            2,
+        );
         assert_eq!(dyn_state.update(raw2), DynamicBvhUpdateKind::Rebuild);
     }
 }

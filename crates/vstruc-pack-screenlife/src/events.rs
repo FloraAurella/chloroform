@@ -170,9 +170,7 @@ impl AiToolEventKind {
             } => Some(AiEvidenceCard::GeneratedImage {
                 prompt: prompt.clone(),
                 image: result_image.clone(),
-                model_label: model_label
-                    .clone()
-                    .unwrap_or_else(|| "Nano Banana".into()),
+                model_label: model_label.clone().unwrap_or_else(|| "Nano Banana".into()),
                 aspect_label: aspect_label.clone().unwrap_or_else(|| "16:9".into()),
             }),
             AiToolEventKind::SpeechGenerate {
@@ -182,14 +180,18 @@ impl AiToolEventKind {
                 ..
             } => Some(AiEvidenceCard::GeneratedAudio {
                 title: "已生成语音".into(),
-                voice_label: voice_label.clone().unwrap_or_else(|| "Fola · 中文女声".into()),
+                voice_label: voice_label
+                    .clone()
+                    .unwrap_or_else(|| "Fola · 中文女声".into()),
                 duration_label: duration_label.clone().unwrap_or_else(|| "0:06".into()),
                 script_preview: truncate_detail(script_text, 44),
             }),
-            AiToolEventKind::WebSearch { query, sources } => Some(AiEvidenceCard::WebSearchResults {
-                query: query.clone(),
-                sources: sources.clone(),
-            }),
+            AiToolEventKind::WebSearch { query, sources } => {
+                Some(AiEvidenceCard::WebSearchResults {
+                    query: query.clone(),
+                    sources: sources.clone(),
+                })
+            }
             AiToolEventKind::CodeRun {
                 language,
                 code,
@@ -256,7 +258,9 @@ fn truncate_detail(s: &str, max_chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::{compile_screenlife_script_with_context, ScreenlifeCompileContext, ScreenlifeScript};
+    use crate::{
+        compile_screenlife_script_with_context, ScreenlifeCompileContext, ScreenlifeScript,
+    };
     use vstruc_core::Layer;
 
     #[test]
@@ -296,8 +300,9 @@ steps:
     text: "全部线索已核验完成。"
 "#;
         let script: ScreenlifeScript = serde_yaml::from_str(yaml).unwrap();
-        let tl = compile_screenlife_script_with_context(&script, &ScreenlifeCompileContext::default())
-            .unwrap();
+        let tl =
+            compile_screenlife_script_with_context(&script, &ScreenlifeCompileContext::default())
+                .unwrap();
 
         // Typing event MUST automatically produce floating IME candidate text (`1.帮我`) without LLM pinyin!
         let has_auto_ime_candidate = tl.clips.iter().any(|c| {
@@ -323,4 +328,3 @@ steps:
         assert!(has_speech_card);
     }
 }
-

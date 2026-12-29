@@ -673,14 +673,15 @@ pub fn synth_preset(
                     0.76 + rng.next_unit() * 0.22
                 };
                 let mut hp_snap = Biquad::highpass(sr, if is_space { 3000.0 } else { 3600.0 }, 0.8);
-                let mut bp_clack = Biquad::bandpass(
-                    sr,
-                    if is_space { 1950.0 } else { 2450.0 * pitch },
-                    2.1,
-                );
+                let mut bp_clack =
+                    Biquad::bandpass(sr, if is_space { 1950.0 } else { 2450.0 * pitch }, 2.1);
                 let mut bp_tick = Biquad::bandpass(
                     sr,
-                    if is_space { 4600.0 } else { 5200.0 * pitch.sqrt() },
+                    if is_space {
+                        4600.0
+                    } else {
+                        5200.0 * pitch.sqrt()
+                    },
                     1.8,
                 );
                 let body_hz = if is_space { 235.0 } else { 335.0 * pitch };
@@ -706,9 +707,7 @@ pub fn synth_preset(
                     } else {
                         0.0
                     };
-                    let s = ((snap + clack + tick + ping + body + up) * atk * amp)
-                        .tanh()
-                        * 0.94;
+                    let s = ((snap + clack + tick + ping + body + up) * atk * amp).tanh() * 0.94;
                     out[idx * 2] = (out[idx * 2] + s * gl).clamp(-0.98, 0.98);
                     out[idx * 2 + 1] = (out[idx * 2 + 1] + s * gr).clamp(-0.98, 0.98);
                 }

@@ -143,7 +143,8 @@ pub fn load_ies_profile_lut(profile: &str, base_dir: &Path) -> ([f32; IES_LUT_BI
             for (i, v) in lut.iter_mut().enumerate() {
                 let deg = (i as f32 / (IES_LUT_BINS - 1) as f32) * 180.0;
                 // Metal pendant shade: strong downward cone + subtle top-vent uplight halo
-                let down = (1.0 - smoothstep_f32(46.0, 64.0, deg)) * (0.75 + 0.25 * deg.to_radians().cos().max(0.0));
+                let down = (1.0 - smoothstep_f32(46.0, 64.0, deg))
+                    * (0.75 + 0.25 * deg.to_radians().cos().max(0.0));
                 let vent = smoothstep_f32(138.0, 165.0, deg) * 0.24;
                 *v = (down + vent).clamp(0.0, 1.0);
             }
@@ -304,12 +305,7 @@ impl IesTablePacker {
         let mut buf = IesLutBufferGpu::default();
         for (pi, (_, lut)) in self.entries.iter().enumerate().take(MAX_IES_PROFILES) {
             for g in 0..(IES_LUT_BINS / 4) {
-                buf.profiles[pi][g] = [
-                    lut[g * 4],
-                    lut[g * 4 + 1],
-                    lut[g * 4 + 2],
-                    lut[g * 4 + 3],
-                ];
+                buf.profiles[pi][g] = [lut[g * 4], lut[g * 4 + 1], lut[g * 4 + 2], lut[g * 4 + 3]];
             }
         }
         buf
@@ -413,7 +409,9 @@ pub fn resolve_light(
                     lx_c,
                     lx_c,
                     si,
-                    format!("{lx_c:.2} lux / {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} = {si:.3} scene_units"),
+                    format!(
+                        "{lx_c:.2} lux / {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} = {si:.3} scene_units"
+                    ),
                 )
             } else {
                 let i_c = intensity.max(0.0);
@@ -422,7 +420,10 @@ pub fn resolve_light(
                     i_c,
                     i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT,
                     i_c,
-                    format!("legacy intensity {i_c:.3} (~{:.1} lux eq.)", i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT),
+                    format!(
+                        "legacy intensity {i_c:.3} (~{:.1} lux eq.)",
+                        i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT
+                    ),
                 )
             };
 
@@ -506,23 +507,26 @@ pub fn resolve_light(
             ];
             let fl = eval_flicker(*flicker, time_sec, index as f32 * 3.17);
 
-            let (input_unit, input_val, cd, base_scene_int, has_phys, note) =
-                if let Some(c) = candela {
-                    let cd_c = c.max(0.0);
-                    let si = cd_c * SCENE_UNITS_PER_LUX;
-                    (
-                        "candela".to_string(),
-                        cd_c,
-                        cd_c,
-                        si,
-                        true,
-                        format!("{cd_c:.2} cd / {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} = {si:.3} scene_units"),
-                    )
-                } else if let Some(lm) = lumens {
-                    let lm_c = lm.max(0.0);
-                    let cd_c = lm_c / (4.0 * PI);
-                    let si = cd_c * SCENE_UNITS_PER_LUX;
-                    (
+            let (input_unit, input_val, cd, base_scene_int, has_phys, note) = if let Some(c) =
+                candela
+            {
+                let cd_c = c.max(0.0);
+                let si = cd_c * SCENE_UNITS_PER_LUX;
+                (
+                    "candela".to_string(),
+                    cd_c,
+                    cd_c,
+                    si,
+                    true,
+                    format!(
+                        "{cd_c:.2} cd / {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} = {si:.3} scene_units"
+                    ),
+                )
+            } else if let Some(lm) = lumens {
+                let lm_c = lm.max(0.0);
+                let cd_c = lm_c / (4.0 * PI);
+                let si = cd_c * SCENE_UNITS_PER_LUX;
+                (
                         "lumens".to_string(),
                         lm_c,
                         cd_c,
@@ -532,23 +536,24 @@ pub fn resolve_light(
                             "{lm_c:.1} lm / 4π = {cd_c:.2} cd -> {si:.3} scene_units (1 unit = {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} lux)"
                         ),
                     )
-                } else {
-                    let i_c = intensity.max(0.0);
-                    let cd_eq = i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT;
-                    (
-                        "legacy_intensity".to_string(),
-                        i_c,
-                        cd_eq,
-                        i_c,
-                        false,
-                        format!("legacy intensity {i_c:.3} (~{cd_eq:.1} cd eq.)"),
-                    )
-                };
+            } else {
+                let i_c = intensity.max(0.0);
+                let cd_eq = i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT;
+                (
+                    "legacy_intensity".to_string(),
+                    i_c,
+                    cd_eq,
+                    i_c,
+                    false,
+                    format!("legacy intensity {i_c:.3} (~{cd_eq:.1} cd eq.)"),
+                )
+            };
 
             let use_phys = has_phys || radius.is_some();
-            let eff_radius = radius
-                .map(|r| r.clamp(0.015, 2.0))
-                .unwrap_or(if has_phys { 0.045 } else { 0.18 });
+            let eff_radius =
+                radius
+                    .map(|r| r.clamp(0.015, 2.0))
+                    .unwrap_or(if has_phys { 0.045 } else { 0.18 });
             let (ies_slot, ies_tag) = if let Some(prof) = ies_profile {
                 let (slot, tag) = ies_packer.get_or_insert(prof, base_dir);
                 (slot, Some(tag))
@@ -634,28 +639,29 @@ pub fn resolve_light(
             ];
             let fl = eval_flicker(*flicker, time_sec, index as f32 * 5.23);
             let outer_rad = outer_cone_deg.clamp(5.0, 82.0).to_radians();
-            let inner_rad = inner_cone_deg
-                .clamp(1.0, outer_cone_deg - 0.5)
-                .to_radians();
+            let inner_rad = inner_cone_deg.clamp(1.0, outer_cone_deg - 0.5).to_radians();
             let solid_angle = (2.0 * PI * (1.0 - outer_rad.cos())).max(0.05);
 
-            let (input_unit, input_val, cd, base_scene_int, has_phys, note) =
-                if let Some(c) = candela {
-                    let cd_c = c.max(0.0);
-                    let si = cd_c * SCENE_UNITS_PER_LUX;
-                    (
-                        "candela".to_string(),
-                        cd_c,
-                        cd_c,
-                        si,
-                        true,
-                        format!("{cd_c:.2} cd / {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} = {si:.3} scene_units"),
-                    )
-                } else if let Some(lm) = lumens {
-                    let lm_c = lm.max(0.0);
-                    let cd_c = lm_c / solid_angle;
-                    let si = cd_c * SCENE_UNITS_PER_LUX;
-                    (
+            let (input_unit, input_val, cd, base_scene_int, has_phys, note) = if let Some(c) =
+                candela
+            {
+                let cd_c = c.max(0.0);
+                let si = cd_c * SCENE_UNITS_PER_LUX;
+                (
+                    "candela".to_string(),
+                    cd_c,
+                    cd_c,
+                    si,
+                    true,
+                    format!(
+                        "{cd_c:.2} cd / {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} = {si:.3} scene_units"
+                    ),
+                )
+            } else if let Some(lm) = lumens {
+                let lm_c = lm.max(0.0);
+                let cd_c = lm_c / solid_angle;
+                let si = cd_c * SCENE_UNITS_PER_LUX;
+                (
                         "lumens".to_string(),
                         lm_c,
                         cd_c,
@@ -665,23 +671,24 @@ pub fn resolve_light(
                             "{lm_c:.1} lm / Ω({solid_angle:.3} sr) = {cd_c:.1} cd -> {si:.3} scene_units"
                         ),
                     )
-                } else {
-                    let i_c = intensity.max(0.0);
-                    let cd_eq = i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT;
-                    (
-                        "legacy_intensity".to_string(),
-                        i_c,
-                        cd_eq,
-                        i_c,
-                        false,
-                        format!("legacy intensity {i_c:.3} (~{cd_eq:.1} cd eq.)"),
-                    )
-                };
+            } else {
+                let i_c = intensity.max(0.0);
+                let cd_eq = i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT;
+                (
+                    "legacy_intensity".to_string(),
+                    i_c,
+                    cd_eq,
+                    i_c,
+                    false,
+                    format!("legacy intensity {i_c:.3} (~{cd_eq:.1} cd eq.)"),
+                )
+            };
 
             let use_phys = has_phys || radius.is_some();
-            let eff_radius = radius
-                .map(|r| r.clamp(0.015, 2.0))
-                .unwrap_or(if has_phys { 0.06 } else { 0.16 });
+            let eff_radius =
+                radius
+                    .map(|r| r.clamp(0.015, 2.0))
+                    .unwrap_or(if has_phys { 0.06 } else { 0.16 });
             let (ies_slot, ies_tag) = if let Some(prof) = ies_profile {
                 let (slot, tag) = ies_packer.get_or_insert(prof, base_dir);
                 (slot, Some(tag))
@@ -768,11 +775,12 @@ pub fn resolve_light(
                 color[2] * temp_rgb[2],
             ];
 
-            let (input_unit, input_val, nit_val, base_scene_int, has_phys, note) =
-                if let Some(nt) = nits {
-                    let n_c = nt.max(0.0);
-                    let si = n_c * SCENE_UNITS_PER_LUX;
-                    (
+            let (input_unit, input_val, nit_val, base_scene_int, has_phys, note) = if let Some(nt) =
+                nits
+            {
+                let n_c = nt.max(0.0);
+                let si = n_c * SCENE_UNITS_PER_LUX;
+                (
                         "nits".to_string(),
                         n_c,
                         n_c,
@@ -780,32 +788,32 @@ pub fn resolve_light(
                         true,
                         format!("{n_c:.2} cd/m² / {PHOTOMETRIC_LUX_PER_SCENE_UNIT:.0} = {si:.3} scene_units (area={area:.2} m²)"),
                     )
-                } else if let Some(lm) = lumens {
-                    let lm_c = lm.max(0.0);
-                    let n_c = lm_c / (PI * area);
-                    let si = n_c * SCENE_UNITS_PER_LUX;
-                    (
-                        "lumens".to_string(),
-                        lm_c,
-                        n_c,
-                        si,
-                        true,
-                        format!(
-                            "{lm_c:.1} lm / (π·{area:.2} m²) = {n_c:.2} nits -> {si:.3} scene_units"
-                        ),
-                    )
-                } else {
-                    let i_c = intensity.max(0.0);
-                    let nit_eq = i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT;
-                    (
-                        "legacy_intensity".to_string(),
-                        i_c,
-                        nit_eq,
-                        i_c,
-                        false,
-                        format!("legacy intensity {i_c:.3} (~{nit_eq:.1} nits eq., area={area:.2} m²)"),
-                    )
-                };
+            } else if let Some(lm) = lumens {
+                let lm_c = lm.max(0.0);
+                let n_c = lm_c / (PI * area);
+                let si = n_c * SCENE_UNITS_PER_LUX;
+                (
+                    "lumens".to_string(),
+                    lm_c,
+                    n_c,
+                    si,
+                    true,
+                    format!(
+                        "{lm_c:.1} lm / (π·{area:.2} m²) = {n_c:.2} nits -> {si:.3} scene_units"
+                    ),
+                )
+            } else {
+                let i_c = intensity.max(0.0);
+                let nit_eq = i_c * PHOTOMETRIC_LUX_PER_SCENE_UNIT;
+                (
+                    "legacy_intensity".to_string(),
+                    i_c,
+                    nit_eq,
+                    i_c,
+                    false,
+                    format!("legacy intensity {i_c:.3} (~{nit_eq:.1} nits eq., area={area:.2} m²)"),
+                )
+            };
 
             let eff_range = range.unwrap_or(24.0).max(2.0);
             let eq_radius = (area / PI).sqrt().clamp(0.05, 4.0);
@@ -974,8 +982,8 @@ pub fn assign_shadow_slots(
             } else {
                 1.0
             };
-            let score =
-                (l.scene_intensity * area_boost * l.shadow_priority * frustum_w) / (1.0 + d * d * 0.03);
+            let score = (l.scene_intensity * area_boost * l.shadow_priority * frustum_w)
+                / (1.0 + d * d * 0.03);
             (i, score)
         })
         .collect();
@@ -1192,12 +1200,12 @@ pub fn compute_csm_cascades(
 /// Matches `sample_point_shadow_face` in `pbr.wgsl` / `glass.wgsl` / `volumetric.wgsl` verbatim.
 pub fn point_face_view_proj(pos: Vec3, near: f32, far: f32, face: usize) -> Mat4 {
     let (target_dir, up) = match face {
-        0 => (Vec3::X, Vec3::Y),       // +X: s=+Z, u=+Y, f=+X
-        1 => (Vec3::NEG_X, Vec3::Y),   // -X: s=-Z, u=+Y, f=-X
-        2 => (Vec3::Y, Vec3::Z),       // +Y: s=+X, u=+Z, f=+Y
+        0 => (Vec3::X, Vec3::Y),         // +X: s=+Z, u=+Y, f=+X
+        1 => (Vec3::NEG_X, Vec3::Y),     // -X: s=-Z, u=+Y, f=-X
+        2 => (Vec3::Y, Vec3::Z),         // +Y: s=+X, u=+Z, f=+Y
         3 => (Vec3::NEG_Y, Vec3::NEG_Z), // -Y: s=+X, u=-Z, f=-Y
-        4 => (Vec3::Z, Vec3::Y),       // +Z: s=-X, u=+Y, f=+Z
-        _ => (Vec3::NEG_Z, Vec3::Y),   // -Z: s=+X, u=+Y, f=-Z
+        4 => (Vec3::Z, Vec3::Y),         // +Z: s=-X, u=+Y, f=+Z
+        _ => (Vec3::NEG_Z, Vec3::Y),     // -Z: s=+X, u=+Y, f=-Z
     };
     let view = Mat4::look_at_rh(pos, pos + target_dir, up);
     let proj = Mat4::perspective_rh(PI * 0.5, 1.0, near.max(0.02), far.max(near + 0.5));
@@ -1239,7 +1247,13 @@ pub fn local_light_shadow_vp(light: &ResolvedLight) -> Mat4 {
 }
 
 /// Evaluates whether a world point projects inside the given point shadow face's NDC (used by unit tests).
-pub fn debug_project_point_face(pos: Vec3, near: f32, far: f32, face: usize, world_pt: Vec3) -> Vec4 {
+pub fn debug_project_point_face(
+    pos: Vec3,
+    near: f32,
+    far: f32,
+    face: usize,
+    world_pt: Vec3,
+) -> Vec4 {
     let vp = point_face_view_proj(pos, near, far, face);
     let clip = vp * world_pt.extend(1.0);
     Vec4::new(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w, clip.w)
@@ -1256,7 +1270,10 @@ mod tests {
         let warm = kelvin_to_linear_rgb(2700.0);
         let neutral = kelvin_to_linear_rgb(6500.0);
         let cool = kelvin_to_linear_rgb(10000.0);
-        assert!(warm[0] > warm[1] && warm[1] > warm[2], "2700K should be warm: {warm:?}");
+        assert!(
+            warm[0] > warm[1] && warm[1] > warm[2],
+            "2700K should be warm: {warm:?}"
+        );
         assert!(
             (neutral[0] - 1.0).abs() < 0.02
                 && (neutral[1] - 1.0).abs() < 0.02
@@ -1326,7 +1343,11 @@ TILT=NONE
 "#;
         let lut = parse_ies_lm63(sample).expect("parse LM-63");
         assert!((lut[0] - 1.0).abs() < 1e-4, "nadir should normalize to 1.0");
-        assert!(lut[10] > 0.5 && lut[10] < 0.9, "30 deg mid-falloff: {}", lut[10]);
+        assert!(
+            lut[10] > 0.5 && lut[10] < 0.9,
+            "30 deg mid-falloff: {}",
+            lut[10]
+        );
         assert!(lut[32] < 0.05, "90 deg should be near zero: {}", lut[32]);
         assert!(lut[63] < 0.01, "180 deg should be zero: {}", lut[63]);
     }
@@ -1402,8 +1423,14 @@ TILT=NONE
         let budget = ShadowBudget::for_quality(Quality3dPreset::Standard);
         let plan = assign_shadow_slots(&mut lights, Vec3::new(0.0, 1.6, 5.0), Vec3::NEG_Z, budget);
         assert_eq!(plan.point_light_indices.len(), budget.max_point_shadows);
-        assert_eq!(plan.budget_report.skipped_casters, 6 - budget.max_point_shadows);
-        let skipped = lights.iter().filter(|l| l.report.shadow_skip_reason.is_some()).count();
+        assert_eq!(
+            plan.budget_report.skipped_casters,
+            6 - budget.max_point_shadows
+        );
+        let skipped = lights
+            .iter()
+            .filter(|l| l.report.shadow_skip_reason.is_some())
+            .count();
         assert_eq!(skipped, 4);
     }
 
@@ -1420,19 +1447,25 @@ TILT=NONE
         ];
         // Verify off-center points match the exact analytical WGSL face mapping!
         let test_offsets = [
-            Vec3::new(3.0, 0.7, 0.9),   // +X
-            Vec3::new(-3.0, 0.7, 0.9),  // -X
-            Vec3::new(0.7, 3.0, 0.9),   // +Y
-            Vec3::new(0.7, -3.0, 0.9),  // -Y
-            Vec3::new(0.7, 0.9, 3.0),   // +Z
-            Vec3::new(0.7, 0.9, -3.0),  // -Z
+            Vec3::new(3.0, 0.7, 0.9),  // +X
+            Vec3::new(-3.0, 0.7, 0.9), // -X
+            Vec3::new(0.7, 3.0, 0.9),  // +Y
+            Vec3::new(0.7, -3.0, 0.9), // -Y
+            Vec3::new(0.7, 0.9, 3.0),  // +Z
+            Vec3::new(0.7, 0.9, -3.0), // -Z
         ];
         let near = 0.1f32;
         let far = 12.0f32;
         for (face, (axis, off)) in axes.iter().zip(test_offsets.iter()).enumerate() {
             let p = debug_project_point_face(origin, near, far, face, origin + *axis * 3.0);
-            assert!(p.x.abs() < 1e-4 && p.y.abs() < 1e-4, "face {face} off-center: {p:?}");
-            assert!(p.z > 0.0 && p.z < 1.0, "face {face} depth out of range: {p:?}");
+            assert!(
+                p.x.abs() < 1e-4 && p.y.abs() < 1e-4,
+                "face {face} off-center: {p:?}"
+            );
+            assert!(
+                p.z > 0.0 && p.z < 1.0,
+                "face {face} depth out of range: {p:?}"
+            );
 
             // Analytical WGSL formula check on off-center point:
             let q = debug_project_point_face(origin, near, far, face, origin + *off);

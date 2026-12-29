@@ -391,7 +391,9 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                                 "3D camera clip planes near={} far={} are invalid",
                                 scene.camera.near, scene.camera.far
                             ),
-                            hint: Some("Ensure 0 < near < far (e.g., near: 0.1, far: 250.0).".into()),
+                            hint: Some(
+                                "Ensure 0 < near < far (e.g., near: 0.1, far: 250.0).".into(),
+                            ),
                         });
                     }
                     for pair in scene.camera.keyframes.windows(2) {
@@ -439,7 +441,10 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                                             severity: DiagnosticSeverity::Error,
                                             code: "MISSING_3D_TEXTURE".into(),
                                             clip_id: Some(clip.id.clone()),
-                                            message: format!("3D PBR texture not found: {}", resolved.display()),
+                                            message: format!(
+                                                "3D PBR texture not found: {}",
+                                                resolved.display()
+                                            ),
                                             hint: None,
                                         });
                                     }

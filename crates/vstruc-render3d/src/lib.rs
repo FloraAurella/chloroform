@@ -156,7 +156,13 @@ impl Render3dEngine {
         frames: u32,
         quality: Quality3dPreset,
     ) -> Result<Benchmark3dReport> {
-        self.benchmark_with_backend(width, height, frames, quality, Render3dBackendKind::RasterPbr)
+        self.benchmark_with_backend(
+            width,
+            height,
+            frames,
+            quality,
+            Render3dBackendKind::RasterPbr,
+        )
     }
 
     pub fn benchmark_with_backend(
@@ -519,8 +525,12 @@ mod tests {
         spec_on.post.gtao_intensity = 0.85;
         spec_on.post.ssr_intensity = 1.0;
 
-        let prep_off = engine.prepare_scene(&spec_off, Path::new(".")).expect("prep off");
-        let prep_on = engine.prepare_scene(&spec_on, Path::new(".")).expect("prep on");
+        let prep_off = engine
+            .prepare_scene(&spec_off, Path::new("."))
+            .expect("prep off");
+        let prep_on = engine
+            .prepare_scene(&spec_on, Path::new("."))
+            .expect("prep on");
 
         let img_off = engine
             .render_frame(
@@ -599,7 +609,9 @@ mod tests {
             },
             ..Default::default()
         };
-        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prepare harbor");
+        let prep = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prepare harbor");
         let img = engine
             .render_frame(
                 &prep,
@@ -673,7 +685,12 @@ mod tests {
         }
 
         let tube = crate::mesh::make_tube(
-            &[[0.0, 0.0, 0.0], [0.0, 0.8, 0.0], [0.4, 1.2, 0.1], [0.8, 1.0, 0.2]],
+            &[
+                [0.0, 0.0, 0.0],
+                [0.0, 0.8, 0.0],
+                [0.4, 1.2, 0.1],
+                [0.8, 1.0, 0.2],
+            ],
             0.025,
             32,
             16,
@@ -730,11 +747,17 @@ mod tests {
                             "SAH BVH hit t={t} diverged from brute-force bf_t={bf_t}"
                         );
                     }
-                    None => assert!(bf_t.is_infinite(), "SAH BVH missed ray that brute-force hit at {bf_t}"),
+                    None => assert!(
+                        bf_t.is_infinite(),
+                        "SAH BVH missed ray that brute-force hit at {bf_t}"
+                    ),
                 }
             }
         }
-        assert!(hit_count > 10, "expected multiple ray hits in test scene, got {hit_count}");
+        assert!(
+            hit_count > 10,
+            "expected multiple ray hits in test scene, got {hit_count}"
+        );
     }
 
     #[test]
@@ -850,7 +873,9 @@ mod tests {
             ..Default::default()
         };
 
-        let prep_dn = engine.prepare_scene(&spec, Path::new(".")).expect("prep pt denoised");
+        let prep_dn = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep pt denoised");
         let f_a = engine
             .render_frame(
                 &prep_dn,
@@ -875,11 +900,16 @@ mod tests {
                 },
             )
             .expect("pt render b");
-        assert_eq!(f_a, f_b, "M4 path tracer must be 100% deterministic for identical seed/frame");
+        assert_eq!(
+            f_a, f_b,
+            "M4 path tracer must be 100% deterministic for identical seed/frame"
+        );
 
         // Compare raw vs À-Trous denoised output
         spec.pathtrace.denoise = false;
-        let prep_raw = engine.prepare_scene(&spec, Path::new(".")).expect("prep pt raw");
+        let prep_raw = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep pt raw");
         let f_raw = engine
             .render_frame(
                 &prep_raw,
@@ -892,7 +922,10 @@ mod tests {
                 },
             )
             .expect("pt render raw");
-        assert_ne!(f_a, f_raw, "À-Trous denoiser should visibly smooth raw Monte Carlo variance");
+        assert_ne!(
+            f_a, f_raw,
+            "À-Trous denoiser should visibly smooth raw Monte Carlo variance"
+        );
 
         let mean_luma: f64 = f_a
             .chunks_exact(4)
@@ -931,7 +964,9 @@ mod tests {
             },
             ..Default::default()
         };
-        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep studio pt");
+        let prep = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep studio pt");
         let img = engine
             .render_frame(
                 &prep,
@@ -1163,7 +1198,12 @@ mod tests {
                 flicker: 0.0,
             });
         }
-        let chosen = select_active_lights(&lights, glam::Vec3::new(0.0, 2.0, 0.0), glam::Vec3::NEG_Z, 32);
+        let chosen = select_active_lights(
+            &lights,
+            glam::Vec3::new(0.0, 2.0, 0.0),
+            glam::Vec3::NEG_Z,
+            32,
+        );
         assert_eq!(chosen.len(), 32);
         assert!(matches!(chosen[0], Light3dSpec::Directional { .. }));
     }
@@ -1202,8 +1242,14 @@ DOMAIN_MAX 1.0 1.0 1.0
             ..Default::default()
         };
         let mid = resolve_effective_post(&p_start, Some(&p_end), 0.5, false);
-        assert!(mid.halation_intensity > 0.15, "midway transition should carry halation");
-        assert!(mid.aerial_density > 0.05, "midway transition should carry aerial depth");
+        assert!(
+            mid.halation_intensity > 0.15,
+            "midway transition should carry halation"
+        );
+        assert!(
+            mid.aerial_density > 0.05,
+            "midway transition should carry aerial depth"
+        );
 
         // 3. Render real GPU frames comparing Neutral vs BladeRunner (anamorphic + halation + teal-orange) vs Kodak2383
         let mut engine = Render3dEngine::new().expect("gpu init");
@@ -1218,7 +1264,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             },
             ..Default::default()
         };
-        let prep_neutral = engine.prepare_scene(&spec, Path::new(".")).expect("prep neutral");
+        let prep_neutral = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep neutral");
         let f_neutral = engine
             .render_frame(
                 &prep_neutral,
@@ -1236,7 +1284,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             look: CinemaLookPreset::BladeRunner,
             ..Default::default()
         };
-        let prep_br = engine.prepare_scene(&spec, Path::new(".")).expect("prep blade_runner");
+        let prep_br = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep blade_runner");
         let f_br = engine
             .render_frame(
                 &prep_br,
@@ -1277,7 +1327,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             },
             ..Default::default()
         };
-        let prep_pt = engine.prepare_scene(&pt_spec, Path::new(".")).expect("prep pt kodak");
+        let prep_pt = engine
+            .prepare_scene(&pt_spec, Path::new("."))
+            .expect("prep pt kodak");
         let f_pt = engine
             .render_frame(
                 &prep_pt,
@@ -1324,7 +1376,11 @@ DOMAIN_MAX 1.0 1.0 1.0
                 .chunks_exact(4)
                 .filter(|px| (px[0] as i32 - 128).abs() > 2 || (px[1] as i32 - 128).abs() > 2)
                 .count();
-            assert!(non_flat > 200, "M7 procedural material {:?} should have real normal relief", kind);
+            assert!(
+                non_flat > 200,
+                "M7 procedural material {:?} should have real normal relief",
+                kind
+            );
         }
 
         // 2. Verify M7 Forward Refractive Wet Glass Pass in `raster_pbr` truly transmits background color!
@@ -1400,7 +1456,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             ],
             ..Default::default()
         };
-        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep wet glass");
+        let prep = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep wet glass");
         let rgba = engine
             .render_frame(
                 &prep,
@@ -1426,7 +1484,9 @@ DOMAIN_MAX 1.0 1.0 1.0
 
     #[test]
     fn m8_raster_and_pathtrace_aov_diagnostics_are_deterministic_and_non_empty() {
-        use vstruc_core::{CinemaLookPreset, Material3dSpec, Object3dSpec, Post3dSpec, Primitive3dKind};
+        use vstruc_core::{
+            CinemaLookPreset, Material3dSpec, Object3dSpec, Post3dSpec, Primitive3dKind,
+        };
 
         let mut engine = Render3dEngine::new().expect("gpu init");
         let base_objects = vec![
@@ -1464,7 +1524,10 @@ DOMAIN_MAX 1.0 1.0 1.0
         ];
 
         let diag_req = FrameDiagnosticRequest::from_aovs(AovKind::all().to_vec());
-        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+        for backend in [
+            Render3dBackendKind::RasterPbr,
+            Render3dBackendKind::PathTrace,
+        ] {
             let mut spec = Scene3dLayerSpec {
                 backend,
                 quality: Quality3dPreset::Preview,
@@ -1490,7 +1553,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             };
             spec.pathtrace.spp = Some(4);
 
-            let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prepare");
+            let prep = engine
+                .prepare_scene(&spec, Path::new("."))
+                .expect("prepare");
             let rep = prep.resource_report("m8_smoke", Some("s01".into()));
             assert!(rep.mesh_count >= 2);
             assert!(rep.triangle_count > 100);
@@ -1513,15 +1578,37 @@ DOMAIN_MAX 1.0 1.0 1.0
 
             let bp1 = d1.beauty_post.as_ref().expect("beauty_post");
             let bn1 = d1.beauty_neutral.as_ref().expect("beauty_neutral");
-            assert_eq!(bp1, d2.beauty_post.as_ref().unwrap(), "{backend:?} deterministic beauty_post");
-            assert_eq!(bn1, d2.beauty_neutral.as_ref().unwrap(), "{backend:?} deterministic beauty_neutral");
-            assert_eq!(bp1, &regular, "{backend:?} beauty_post must match regular render_frame");
-            assert_ne!(bp1, bn1, "{backend:?} neutral beauty must differ from WongKarWai graded beauty");
+            assert_eq!(
+                bp1,
+                d2.beauty_post.as_ref().unwrap(),
+                "{backend:?} deterministic beauty_post"
+            );
+            assert_eq!(
+                bn1,
+                d2.beauty_neutral.as_ref().unwrap(),
+                "{backend:?} deterministic beauty_neutral"
+            );
+            assert_eq!(
+                bp1, &regular,
+                "{backend:?} beauty_post must match regular render_frame"
+            );
+            assert_ne!(
+                bp1, bn1,
+                "{backend:?} neutral beauty must differ from WongKarWai graded beauty"
+            );
 
-            for aov in [AovKind::Albedo, AovKind::Normal, AovKind::Roughness, AovKind::Depth] {
+            for aov in [
+                AovKind::Albedo,
+                AovKind::Normal,
+                AovKind::Roughness,
+                AovKind::Depth,
+            ] {
                 let buf = d1.aovs.get(&aov).expect("missing requested AOV");
                 assert_eq!(buf.len(), 128 * 72 * 4);
-                let non_zero = buf.chunks_exact(4).filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0).count();
+                let non_zero = buf
+                    .chunks_exact(4)
+                    .filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0)
+                    .count();
                 assert!(
                     non_zero > 50,
                     "{backend:?} AOV {aov:?} should contain non-black pixels, got {non_zero}"
@@ -1540,16 +1627,25 @@ DOMAIN_MAX 1.0 1.0 1.0
         let catalog_path = workspace_root.join("assets/catalog.yaml");
         let hdri_path = workspace_root.join("assets/hdri/studio_daylight_2k.hdr");
         assert!(catalog_path.exists(), "starter catalog.yaml should exist");
-        assert!(hdri_path.exists(), "starter studio_daylight_2k.hdr should exist");
+        assert!(
+            hdri_path.exists(),
+            "starter studio_daylight_2k.hdr should exist"
+        );
 
         // 1. Inspect starter catalog at Cinema (all OK) vs Preview (2K PBR over_budget)
         let cinema_rep =
             inspect_asset_catalog(&catalog_path, Quality3dPreset::Cinema).expect("inspect cinema");
-        assert!(!cinema_rep.has_failures, "starter catalog should have 0 errors/missing");
-        assert_eq!(cinema_rep.summary.ok, 3, "all 3 starter calibration assets must be OK at Cinema");
+        assert!(
+            !cinema_rep.has_failures,
+            "starter catalog should have 0 errors/missing"
+        );
+        assert_eq!(
+            cinema_rep.summary.ok, 3,
+            "all 3 starter calibration assets must be OK at Cinema"
+        );
 
-        let preview_rep =
-            inspect_asset_catalog(&catalog_path, Quality3dPreset::Preview).expect("inspect preview");
+        let preview_rep = inspect_asset_catalog(&catalog_path, Quality3dPreset::Preview)
+            .expect("inspect preview");
         assert_eq!(
             preview_rep.summary.over_budget, 1,
             "2K calibration_pbr_2k must be flagged over_budget under Preview (1024px budget)"
@@ -1616,14 +1712,15 @@ DOMAIN_MAX 1.0 1.0 1.0
             );
         }
 
-        let rf = crate::mesh::build_parametric_mesh(&vstruc_core::ParametricShape3d::RoundedFrame {
-            width: 1.2,
-            height: 1.5,
-            depth: 0.14,
-            border: 0.08,
-            bevel: 0.01,
-            uv_per_meter: 1.0,
-        });
+        let rf =
+            crate::mesh::build_parametric_mesh(&vstruc_core::ParametricShape3d::RoundedFrame {
+                width: 1.2,
+                height: 1.5,
+                depth: 0.14,
+                border: 0.08,
+                bevel: 0.01,
+                uv_per_meter: 1.0,
+            });
         assert!(rf.indices.len() >= 144);
         assert!((rf.aabb_max.x - rf.aabb_min.x - 1.2).abs() < 0.02);
         assert!((rf.aabb_max.y - rf.aabb_min.y - 1.5).abs() < 0.02);
@@ -1922,7 +2019,10 @@ DOMAIN_MAX 1.0 1.0 1.0
 
         let mut wet_albs = Vec::new();
         let mut wet_rghs = Vec::new();
-        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+        for backend in [
+            Render3dBackendKind::RasterPbr,
+            Render3dBackendKind::PathTrace,
+        ] {
             let dry_scene = engine
                 .prepare_scene(&make_slab_scene(backend, false), &tmp_dir)
                 .expect("prep dry");
@@ -2003,12 +2103,48 @@ DOMAIN_MAX 1.0 1.0 1.0
         // camera at axis * 1.9 looking at receiver; compare unoccluded vs opaque blocker at axis * 1.2!
         let cases: [([f32; 3], [f32; 3], [f32; 3], [f32; 3], [f32; 3]); 6] = [
             // (receiver_pos, receiver_scale, blocker_pos, blocker_scale, cam_pos)
-            ([3.0, 0.0, 0.0], [0.2, 4.0, 4.0], [1.1, 0.0, 0.0], [0.2, 3.0, 3.0], [1.75, 0.0, 0.0]),   // +X
-            ([-3.0, 0.0, 0.0], [0.2, 4.0, 4.0], [-1.1, 0.0, 0.0], [0.2, 3.0, 3.0], [-1.75, 0.0, 0.0]), // -X
-            ([0.0, 3.0, 0.0], [4.0, 0.2, 4.0], [0.0, 1.1, 0.0], [3.0, 0.2, 3.0], [0.01, 1.75, 0.01]),  // +Y
-            ([0.0, -3.0, 0.0], [4.0, 0.2, 4.0], [0.0, -1.1, 0.0], [3.0, 0.2, 3.0], [0.01, -1.75, 0.01]), // -Y
-            ([0.0, 0.0, 3.0], [4.0, 4.0, 0.2], [0.0, 0.0, 1.1], [3.0, 3.0, 0.2], [0.0, 0.0, 1.75]),   // +Z
-            ([0.0, 0.0, -3.0], [4.0, 4.0, 0.2], [0.0, 0.0, -1.1], [3.0, 3.0, 0.2], [0.0, 0.0, -1.75]), // -Z
+            (
+                [3.0, 0.0, 0.0],
+                [0.2, 4.0, 4.0],
+                [1.1, 0.0, 0.0],
+                [0.2, 3.0, 3.0],
+                [1.75, 0.0, 0.0],
+            ), // +X
+            (
+                [-3.0, 0.0, 0.0],
+                [0.2, 4.0, 4.0],
+                [-1.1, 0.0, 0.0],
+                [0.2, 3.0, 3.0],
+                [-1.75, 0.0, 0.0],
+            ), // -X
+            (
+                [0.0, 3.0, 0.0],
+                [4.0, 0.2, 4.0],
+                [0.0, 1.1, 0.0],
+                [3.0, 0.2, 3.0],
+                [0.01, 1.75, 0.01],
+            ), // +Y
+            (
+                [0.0, -3.0, 0.0],
+                [4.0, 0.2, 4.0],
+                [0.0, -1.1, 0.0],
+                [3.0, 0.2, 3.0],
+                [0.01, -1.75, 0.01],
+            ), // -Y
+            (
+                [0.0, 0.0, 3.0],
+                [4.0, 4.0, 0.2],
+                [0.0, 0.0, 1.1],
+                [3.0, 3.0, 0.2],
+                [0.0, 0.0, 1.75],
+            ), // +Z
+            (
+                [0.0, 0.0, -3.0],
+                [4.0, 4.0, 0.2],
+                [0.0, 0.0, -1.1],
+                [3.0, 3.0, 0.2],
+                [0.0, 0.0, -1.75],
+            ), // -Z
         ];
 
         let avg_center_luma = |rgba: &[u8], w: usize, h: usize| -> f64 {
@@ -2017,7 +2153,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             for y in (h / 3)..(2 * h / 3) {
                 for x in (w / 3)..(2 * w / 3) {
                     let o = (y * w + x) * 4;
-                    sum += 0.2126 * rgba[o] as f64 + 0.7152 * rgba[o + 1] as f64 + 0.0722 * rgba[o + 2] as f64;
+                    sum += 0.2126 * rgba[o] as f64
+                        + 0.7152 * rgba[o + 1] as f64
+                        + 0.0722 * rgba[o + 2] as f64;
                     n += 1.0;
                 }
             }
@@ -2109,9 +2247,13 @@ DOMAIN_MAX 1.0 1.0 1.0
                 time_sec: 0.0,
                 quality_override: Some(Quality3dPreset::Standard),
             };
-            let prep_lit = engine.prepare_scene(&make_spec(false), Path::new(".")).expect("prep lit");
+            let prep_lit = engine
+                .prepare_scene(&make_spec(false), Path::new("."))
+                .expect("prep lit");
             let img_lit = engine.render_frame(&prep_lit, req).expect("render lit");
-            let prep_occ = engine.prepare_scene(&make_spec(true), Path::new(".")).expect("prep occ");
+            let prep_occ = engine
+                .prepare_scene(&make_spec(true), Path::new("."))
+                .expect("prep occ");
             let img_occ = engine.render_frame(&prep_occ, req).expect("render occ");
 
             let lit_luma = avg_center_luma(&img_lit, 96, 96);
@@ -2289,14 +2431,19 @@ DOMAIN_MAX 1.0 1.0 1.0
         };
 
         let mut open_lumas = Vec::new();
-        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+        for backend in [
+            Render3dBackendKind::RasterPbr,
+            Render3dBackendKind::PathTrace,
+        ] {
             let prep_closed = engine
                 .prepare_scene(&make_room(backend, false), Path::new("."))
                 .expect("prep closed");
             let rep = prep_closed.resource_report("m12_door_test", None);
             assert_eq!(rep.lights.len(), 1);
             assert_eq!(rep.lights[0].input_unit, "lumens");
-            assert!(rep.lights[0].shadow_budget_assigned.starts_with("point_cube"));
+            assert!(rep.lights[0]
+                .shadow_budget_assigned
+                .starts_with("point_cube"));
             assert_eq!(rep.shadow_budget.point_slots_used, 1);
 
             let out_closed = engine
@@ -2417,7 +2564,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             ..Default::default()
         };
 
-        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep glass +X");
+        let prep = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep glass +X");
         let rgba = engine
             .render_frame(
                 &prep,
@@ -2669,7 +2818,10 @@ DOMAIN_MAX 1.0 1.0 1.0
                 .expect("render on");
             assert!(out.timing.temporal_enabled);
             if i == 0 {
-                assert!(out.timing.temporal_history_reset, "frame 0 must initialize history");
+                assert!(
+                    out.timing.temporal_history_reset,
+                    "frame 0 must initialize history"
+                );
             } else {
                 assert!(
                     !out.timing.temporal_history_reset,
@@ -2680,10 +2832,12 @@ DOMAIN_MAX 1.0 1.0 1.0
             frames_on.push(out.beauty_post.unwrap());
         }
 
-        let flicker_off =
-            (mean_abs_diff(&frames_off[4], &frames_off[5]) + mean_abs_diff(&frames_off[5], &frames_off[6])) * 0.5;
-        let flicker_on =
-            (mean_abs_diff(&frames_on[4], &frames_on[5]) + mean_abs_diff(&frames_on[5], &frames_on[6])) * 0.5;
+        let flicker_off = (mean_abs_diff(&frames_off[4], &frames_off[5])
+            + mean_abs_diff(&frames_off[5], &frames_off[6]))
+            * 0.5;
+        let flicker_on = (mean_abs_diff(&frames_on[4], &frames_on[5])
+            + mean_abs_diff(&frames_on[5], &frames_on[6]))
+            * 0.5;
         assert!(
             last_valid_ratio > 0.55,
             "expected high temporal reprojection valid ratio during smooth pan, got {last_valid_ratio:.3}"
@@ -2827,7 +2981,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             ..Default::default()
         };
 
-        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep dyn");
+        let prep = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep dyn");
         assert!(
             prep.pathtrace_data().expect("pt data").has_dynamic_geometry,
             "keyframed object must be classified as dynamic geometry"
@@ -2856,7 +3012,10 @@ DOMAIN_MAX 1.0 1.0 1.0
                 )
                 .expect("render dyn frame");
             if i == 0 {
-                assert_eq!(out.timing.bvh_rebuild_count, 1, "first dynamic frame builds dynamic BVH");
+                assert_eq!(
+                    out.timing.bvh_rebuild_count, 1,
+                    "first dynamic frame builds dynamic BVH"
+                );
             } else {
                 assert_eq!(
                     out.timing.bvh_rebuild_count, 0,
@@ -3045,9 +3204,7 @@ DOMAIN_MAX 1.0 1.0 1.0
 
     #[test]
     fn m14_gpu_instancing_frustum_lod_and_screen_size_culling_work_accurately() {
-        use vstruc_core::{
-            Instance3dSpec, Light3dSpec, Material3dSpec, ObjectWorld3dSpec,
-        };
+        use vstruc_core::{Instance3dSpec, Light3dSpec, Material3dSpec, ObjectWorld3dSpec};
 
         let mut engine = Render3dEngine::new().expect("gpu init");
         // Build 500 instances spread across a wide 60m x 60m grid (many behind camera or far beyond max_distance_m!)
@@ -3149,7 +3306,9 @@ DOMAIN_MAX 1.0 1.0 1.0
             ..Default::default()
         };
 
-        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep m14 instanced");
+        let prep = engine
+            .prepare_scene(&spec, Path::new("."))
+            .expect("prep m14 instanced");
         let diag_req = FrameDiagnosticRequest {
             aovs: vec![AovKind::Beauty],
             include_neutral_beauty: false,
@@ -3211,7 +3370,10 @@ DOMAIN_MAX 1.0 1.0 1.0
         };
 
         let mut engine = Render3dEngine::new().expect("gpu init");
-        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+        for backend in [
+            Render3dBackendKind::RasterPbr,
+            Render3dBackendKind::PathTrace,
+        ] {
             let spec = Scene3dLayerSpec {
                 backend,
                 quality: Quality3dPreset::Preview,
@@ -3297,7 +3459,9 @@ DOMAIN_MAX 1.0 1.0 1.0
                 ..Default::default()
             };
 
-            let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep wind");
+            let prep = engine
+                .prepare_scene(&spec, Path::new("."))
+                .expect("prep wind");
             let f0 = engine
                 .render_frame(
                     &prep,
@@ -3386,7 +3550,10 @@ DOMAIN_MAX 1.0 1.0 1.0
         cam_s35.stabilizer_damping = 0.8;
         let damped_a = evaluate_camera(&cam_s35, 0.5, 1.0, 16.0 / 9.0, 1);
         let damped_b = evaluate_camera(&cam_s35, 0.5, 1.0, 16.0 / 9.0, 1);
-        assert_eq!(damped_a.pos, damped_b.pos, "stabilizer damping must be deterministic");
+        assert_eq!(
+            damped_a.pos, damped_b.pos,
+            "stabilizer damping must be deterministic"
+        );
         assert!(
             damped_a.pos.y < raw_peak.pos.y - 0.005,
             "stabilizer damping should round peak corner height ({:.3} < {:.3})",
@@ -3459,13 +3626,64 @@ DOMAIN_MAX 1.0 1.0 1.0
         };
 
         let mut eng = Render3dEngine::new().expect("gpu init mb");
-        let prep_off = eng.prepare_scene(&make_pan_scene(0.0), Path::new(".")).expect("prep mb off");
-        let _ = eng.render_frame(&prep_off, FrameRenderRequest { width: 240, height: 135, progress: 0.45, time_sec: 0.45, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
-        let f_off = eng.render_frame(&prep_off, FrameRenderRequest { width: 240, height: 135, progress: 0.50, time_sec: 0.50, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
+        let prep_off = eng
+            .prepare_scene(&make_pan_scene(0.0), Path::new("."))
+            .expect("prep mb off");
+        let _ = eng
+            .render_frame(
+                &prep_off,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.45,
+                    time_sec: 0.45,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .unwrap();
+        let f_off = eng
+            .render_frame(
+                &prep_off,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.50,
+                    time_sec: 0.50,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .unwrap();
 
-        let prep_on = eng.prepare_scene(&make_pan_scene(180.0), Path::new(".")).expect("prep mb on");
-        let _ = eng.render_frame(&prep_on, FrameRenderRequest { width: 240, height: 135, progress: 0.45, time_sec: 0.45, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
-        let f_on = eng.render_frame(&prep_on, FrameRenderRequest { width: 240, height: 135, progress: 0.50, time_sec: 0.50, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
-        assert_ne!(f_off, f_on, "180-deg shutter motion blur must visibly streak a fast lateral camera pan");
+        let prep_on = eng
+            .prepare_scene(&make_pan_scene(180.0), Path::new("."))
+            .expect("prep mb on");
+        let _ = eng
+            .render_frame(
+                &prep_on,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.45,
+                    time_sec: 0.45,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .unwrap();
+        let f_on = eng
+            .render_frame(
+                &prep_on,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.50,
+                    time_sec: 0.50,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .unwrap();
+        assert_ne!(
+            f_off, f_on,
+            "180-deg shutter motion blur must visibly streak a fast lateral camera pan"
+        );
     }
 }

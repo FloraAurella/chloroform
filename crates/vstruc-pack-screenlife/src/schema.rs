@@ -96,7 +96,12 @@ pub enum DesktopOs {
     XpClassic,
     DarkMonitor,
     /// Classic Mac OS X Aqua / Snow Leopard (2005–2010): top menu bar, traffic-light chrome & 3D glass Dock.
-    #[serde(rename = "macos_aqua", alias = "macos", alias = "osx", alias = "mac_os_aqua")]
+    #[serde(
+        rename = "macos_aqua",
+        alias = "macos",
+        alias = "osx",
+        alias = "mac_os_aqua"
+    )]
     MacOsAqua,
 }
 

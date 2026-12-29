@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME:-v0.2.0}"
+          TAG="${GITHUB_REF_NAME:-v0.2.5}"
           PKG="chl-${TAG}-${{ matrix.target }}"
           mkdir -p "dist/${PKG}/docs" "dist/${PKG}/examples"
           cp "target/${{ matrix.target }}/release/chl" "dist/${PKG}/chl"
@@ -64,7 +64,7 @@ jobs:
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "v0.2.0" }
+          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "v0.2.5" }
           $pkg = "chl-$tag-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path "dist/$pkg/docs", "dist/$pkg/examples" | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/chl.exe" "dist/$pkg/chl.exe"

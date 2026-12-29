@@ -1,7 +1,6 @@
 use crate::icons::{
-    avatar_svg, build_waveform_svg, file_icon_svg, gemini_top_scrim,
-    SVG_ALERT_RED, SVG_AGENT_TYPING_DOTS, SVG_CHATGPT_MARK, SVG_CHECK_GREEN, SVG_GEMINI_AGENT,
-    SVG_GEMINI_CUSTOMIZE, SVG_TOOL_RUNNING,
+    avatar_svg, build_waveform_svg, file_icon_svg, gemini_top_scrim, SVG_AGENT_TYPING_DOTS,
+    SVG_ALERT_RED, SVG_CHATGPT_MARK, SVG_CHECK_GREEN, SVG_GEMINI_AGENT, SVG_GEMINI_CUSTOMIZE,
     SVG_GEMINI_DOWN, SVG_GEMINI_FILTER, SVG_GEMINI_GEAR, SVG_GEMINI_LIBRARY, SVG_GEMINI_MIC,
     SVG_GEMINI_MORE, SVG_GEMINI_NEW_CHAT, SVG_GEMINI_PLUS, SVG_GEMINI_REPLY_ACTIONS,
     SVG_GEMINI_SCHEDULE, SVG_GEMINI_SEARCH, SVG_GEMINI_SEND_BLUE, SVG_GEMINI_SIDEBAR_TOGGLE,
@@ -9,7 +8,7 @@ use crate::icons::{
     SVG_ICON_FOLDER, SVG_ICON_IE, SVG_ICON_QQ, SVG_ICON_TERMINAL, SVG_IE_BACK, SVG_IE_FORWARD,
     SVG_IE_HOME, SVG_IE_REFRESH, SVG_QQ_IMAGE, SVG_QQ_INVITE, SVG_QQ_NUDGE, SVG_QQ_SCISSORS,
     SVG_QQ_SENDFILE, SVG_QQ_SMILEY, SVG_QQ_SMS, SVG_QQ_VIDEO, SVG_QQ_VOICE, SVG_SEND_ARROW_DARK,
-    SVG_TRAY_NET, SVG_TRAY_SPEAKER, SVG_WAVE_BADGE_DARK, SVG_WAVE_BADGE_LIGHT,
+    SVG_TOOL_RUNNING, SVG_TRAY_NET, SVG_TRAY_SPEAKER, SVG_WAVE_BADGE_DARK, SVG_WAVE_BADGE_LIGHT,
     SVG_XP_BLISS_WALLPAPER, SVG_XP_FLAG,
 };
 use crate::schema::{
@@ -1263,7 +1262,8 @@ fn emit_gemini_agent_window(
     let r = state.ai.rect;
     let window = GeminiPane::new(r);
     let welcome = state.ai.entries.is_empty() && !editor.active();
-    let compact = window.w < 420. || (state.config.ai_header_model && !state.config.ai_sidebar_expanded);
+    let compact =
+        window.w < 420. || (state.config.ai_header_model && !state.config.ai_sidebar_expanded);
     let rail_w = if compact {
         0.
     } else if state.config.ai_sidebar_expanded {
@@ -1427,11 +1427,13 @@ fn emit_gemini_agent_window(
         let mut parts = model_raw.splitn(2, char::is_whitespace);
         let primary = parts.next().unwrap_or(model_raw);
         let intensity = parts.next().map(str::trim).filter(|s| !s.is_empty());
-        let (pw, _) = tc.measure_text_bounds(primary, 4096., 13.5, 1.35, Some(SCREENLIFE_SANS), false);
+        let (pw, _) =
+            tc.measure_text_bounds(primary, 4096., 13.5, 1.35, Some(SCREENLIFE_SANS), false);
         layers.push(pane.label(primary, left_x, 26., pw + 4., 13.5, GEMINI_INK));
         let mut cursor_x = left_x + pw + 5.;
         if let Some(lvl) = intensity {
-            let (lw, _) = tc.measure_text_bounds(lvl, 4096., 13.2, 1.35, Some(SCREENLIFE_SANS), false);
+            let (lw, _) =
+                tc.measure_text_bounds(lvl, 4096., 13.2, 1.35, Some(SCREENLIFE_SANS), false);
             layers.push(pane.label(lvl, cursor_x, 26., lw + 4., 13.2, Rgba::rgb(138, 145, 160)));
             cursor_x += lw + 5.;
         }
@@ -1619,7 +1621,8 @@ fn measure_gemini_entry_height(entry: &AiEntry, content_w: f32, tc: &mut TextCom
             // Only expand detailed thought lines while actively thinking; collapse cleanly once replied!
             if *active && !thoughts.is_empty() {
                 for line in thoughts {
-                    let lh = measure_norm_h(tc, line, (content_w - 0.036).max(0.05), 11.8, 1.35, false);
+                    let lh =
+                        measure_norm_h(tc, line, (content_w - 0.036).max(0.05), 11.8, 1.35, false);
                     h += lh + 0.008;
                 }
                 h += 0.008;
@@ -1640,17 +1643,17 @@ fn measure_gemini_entry_height(entry: &AiEntry, content_w: f32, tc: &mut TextCom
         } => {
             let bubble_w = content_w * 0.88;
             let md_style = gemini_markdown_style();
-            let mut total = if proactive_badge.is_some() { 0.030 } else { 0.0 };
+            let mut total = if proactive_badge.is_some() {
+                0.030
+            } else {
+                0.0
+            };
             if let Some(c) = card {
                 total += measure_evidence_card_height(c, bubble_w, tc) + 0.012;
             }
             for (i, seg) in segments.iter().enumerate() {
-                let th = crate::markdown::measure_markdown_height(
-                    seg,
-                    bubble_w - 0.028,
-                    &md_style,
-                    tc,
-                );
+                let th =
+                    crate::markdown::measure_markdown_height(seg, bubble_w - 0.028, &md_style, tc);
                 total += (th + 0.026).max(0.048);
                 if i + 1 < segments.len() {
                     total += 0.016;
@@ -2032,7 +2035,8 @@ fn emit_gemini_entry(
                         highlight_bg: None,
                     });
                 }
-                let icon_rect = NormRect::new(x + card_w - 0.024, ty + (th - 0.022) * 0.5, 0.014, 0.022);
+                let icon_rect =
+                    NormRect::new(x + card_w - 0.024, ty + (th - 0.022) * 0.5, 0.014, 0.022);
                 if *active && done_at > vis_s {
                     // Show active running spinner before flipping to green check / red alert!
                     layers.push(Layer::SvgInline {
@@ -2145,12 +2149,8 @@ fn emit_gemini_entry(
                 .max(1) as f32;
             let mut acc_chars = 0.0f32;
             for (si, seg) in segments.iter().enumerate() {
-                let th = crate::markdown::measure_markdown_height(
-                    seg,
-                    bubble_w - 0.028,
-                    &md_style,
-                    tc,
-                );
+                let th =
+                    crate::markdown::measure_markdown_height(seg, bubble_w - 0.028, &md_style, tc);
                 let bh = (th + 0.026).max(0.048);
                 let seg_chars = seg.chars().count().max(4) as f32;
 
@@ -2518,7 +2518,12 @@ mod gemini_tests {
             }],
         });
         let mut b_layers = vec![];
-        browser_page(&state, &mut tc, &mut b_layers, NormRect::new(0.5, 0.1, 0.46, 0.78));
+        browser_page(
+            &state,
+            &mut tc,
+            &mut b_layers,
+            NormRect::new(0.5, 0.1, 0.46, 0.78),
+        );
         assert!(b_layers
             .iter()
             .any(|l| matches!(l, Layer::TextBox { text, .. } if text.contains("CAM-02"))));
@@ -2897,7 +2902,14 @@ pub(crate) fn measure_evidence_card_height(
         } => {
             let code_lines = code.lines().count().clamp(1, 5) as f32;
             let out_lines = output_lines.len().min(3) as f32;
-            0.048 + code_lines * 0.024 + if out_lines > 0.0 { 0.028 + out_lines * 0.022 } else { 0.0 } + 0.018
+            0.048
+                + code_lines * 0.024
+                + if out_lines > 0.0 {
+                    0.028 + out_lines * 0.022
+                } else {
+                    0.0
+                }
+                + 0.018
         }
     }
 }
@@ -4101,8 +4113,8 @@ pub(crate) fn emit_evidence_card(
                 r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 44" preserveAspectRatio="none">"##,
             );
             let amps = [
-                10, 18, 28, 22, 34, 40, 26, 16, 30, 38, 32, 20, 14, 24, 36, 42, 28, 18, 24, 34,
-                30, 22, 16, 26, 38, 32, 20, 14, 24, 30, 26, 18, 12, 22, 28, 20, 16, 12, 18, 10,
+                10, 18, 28, 22, 34, 40, 26, 16, 30, 38, 32, 20, 14, 24, 36, 42, 28, 18, 24, 34, 30,
+                22, 16, 26, 38, 32, 20, 14, 24, 30, 26, 18, 12, 22, 28, 20, 16, 12, 18, 10,
             ];
             for (i, &amp) in amps.iter().enumerate() {
                 let bx = 2 + i * 9;
@@ -4335,11 +4347,15 @@ fn build_route_map_svg(nodes: &[RouteMapNode], edges: &[RouteMapEdge]) -> String
     );
     for i in 1..8 {
         let gx = vw * (i as f32 / 8.0);
-        s.push_str(&format!(r##"<line x1="{gx:.1}" y1="0" x2="{gx:.1}" y2="{vh}"/>"##));
+        s.push_str(&format!(
+            r##"<line x1="{gx:.1}" y1="0" x2="{gx:.1}" y2="{vh}"/>"##
+        ));
     }
     for j in 1..5 {
         let gy = vh * (j as f32 / 5.0);
-        s.push_str(&format!(r##"<line x1="0" y1="{gy:.1}" x2="{vw}" y2="{gy:.1}"/>"##));
+        s.push_str(&format!(
+            r##"<line x1="0" y1="{gy:.1}" x2="{vw}" y2="{gy:.1}"/>"##
+        ));
     }
     s.push_str("</g>");
 
@@ -6431,7 +6447,12 @@ pub(crate) fn browser_page(
             border_color: Some(Rgba::rgb(82, 108, 146)),
             border_width: 1.6,
         });
-        let img_rect = NormRect::new(main_x + 0.003, body_y + 0.003, main_w - 0.006, cam_h - 0.006);
+        let img_rect = NormRect::new(
+            main_x + 0.003,
+            body_y + 0.003,
+            main_w - 0.006,
+            cam_h - 0.006,
+        );
         layers.push(Layer::Image {
             path: cam.image.clone(),
             rect: img_rect,
@@ -6455,7 +6476,12 @@ pub(crate) fn browser_page(
         });
         layers.push(scrolled_text(
             &format!("{}   [{}] {}", cam.timestamp, cam.cam_id, cam.cam_name),
-            NormRect::new(img_rect.x + 0.008, img_rect.y + 0.005, img_rect.w - 0.016, 0.024),
+            NormRect::new(
+                img_rect.x + 0.008,
+                img_rect.y + 0.005,
+                img_rect.w - 0.016,
+                0.024,
+            ),
             12.2,
             Rgba::rgb(138, 255, 164),
             TextAlign::Left,
@@ -6677,8 +6703,15 @@ pub(crate) fn browser_page(
 
     for (idx, hl) in state.browser.headlines.iter().enumerate() {
         let is_hi = state.browser.highlight_headlines.contains(&idx);
-        let hl_h = measure_norm_h(tc, &format!("•  {hl}"), inner_w - 0.056, 15.0, 1.38, is_hi || idx == 0)
-            .max(0.032);
+        let hl_h = measure_norm_h(
+            tc,
+            &format!("•  {hl}"),
+            inner_w - 0.056,
+            15.0,
+            1.38,
+            is_hi || idx == 0,
+        )
+        .max(0.032);
         if is_hi {
             layers.push(Layer::RoundedRect {
                 rect: NormRect::new(page.x + 0.018, cy - 0.004, inner_w - 0.036, hl_h + 0.008),
@@ -6800,10 +6833,7 @@ pub(crate) fn browser_page(
                 visible_start: vis_s,
                 visible_end: 1.0,
             });
-            let floor_lbl = rep
-                .floor
-                .clone()
-                .unwrap_or_else(|| format!("{}楼", ri + 2));
+            let floor_lbl = rep.floor.clone().unwrap_or_else(|| format!("{}楼", ri + 2));
             let hdr_line = match rep.meta.as_deref() {
                 Some(m) if !m.is_empty() => format!("{floor_lbl} · {}   |   {m}", rep.author),
                 _ => format!("{floor_lbl} · {}", rep.author),

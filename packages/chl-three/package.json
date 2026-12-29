@@ -1,6 +1,6 @@
 {
   "name": "chl-three",
-  "version": "0.1.0",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "description": "Chloroform zero-browser Three.js procedural 3D scene authoring SDK -> GLB + manifest compiler for vstruc-render3d",

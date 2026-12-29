@@ -913,9 +913,10 @@ impl CompiledSceneBank {
                                 );
                             }
                             let eng = render3d_engine.as_mut().expect("render3d initialized");
-                            let prepared = eng
-                                .prepare_scene(scene, base_dir)
-                                .with_context(|| format!("Failed preparing 3D scene for clip '{}'", rc.clip.id))?;
+                            let prepared =
+                                eng.prepare_scene(scene, base_dir).with_context(|| {
+                                    format!("Failed preparing 3D scene for clip '{}'", rc.clip.id)
+                                })?;
                             let scene_idx = scenes_3d.len();
                             scenes_3d.push(prepared);
                             has_dynamic_below = true;
@@ -1611,10 +1612,7 @@ impl CompiledSceneBank {
                         };
                         if let Ok(mut eng) = eng_mtx.lock() {
                             if let Ok(rgba3d) = eng.render_frame(prepared, req) {
-                                if is_full
-                                    && *opacity >= 0.999
-                                    && rgba3d.len() == out_rgba.len()
-                                {
+                                if is_full && *opacity >= 0.999 && rgba3d.len() == out_rgba.len() {
                                     out_rgba.copy_from_slice(&rgba3d);
                                 } else {
                                     blit_rgba_slice_clipped(

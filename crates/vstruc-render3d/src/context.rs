@@ -63,8 +63,9 @@ impl GpuContext {
             .using_alignment(limits.clone());
         req_limits.max_storage_buffers_per_shader_stage =
             limits.max_storage_buffers_per_shader_stage.min(16);
-        req_limits.max_storage_buffer_binding_size =
-            limits.max_storage_buffer_binding_size.min(256 * 1024 * 1024);
+        req_limits.max_storage_buffer_binding_size = limits
+            .max_storage_buffer_binding_size
+            .min(256 * 1024 * 1024);
 
         let (device, queue) = adapter
             .request_device(

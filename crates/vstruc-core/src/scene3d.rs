@@ -515,7 +515,11 @@ impl SurfaceLayerPreset {
                 r.wear_edge_bias = v.clamp(0.0, 1.0);
             }
             if let Some(v) = o.wear_color {
-                r.wear_color = [v[0].clamp(0.0, 1.0), v[1].clamp(0.0, 1.0), v[2].clamp(0.0, 1.0)];
+                r.wear_color = [
+                    v[0].clamp(0.0, 1.0),
+                    v[1].clamp(0.0, 1.0),
+                    v[2].clamp(0.0, 1.0),
+                ];
             }
             if let Some(v) = o.wear_roughness {
                 r.wear_roughness = v.clamp(0.02, 1.0);
@@ -527,7 +531,11 @@ impl SurfaceLayerPreset {
                 r.dirt_strength = v.clamp(0.0, 1.0);
             }
             if let Some(v) = o.dirt_color {
-                r.dirt_color = [v[0].clamp(0.0, 1.0), v[1].clamp(0.0, 1.0), v[2].clamp(0.0, 1.0)];
+                r.dirt_color = [
+                    v[0].clamp(0.0, 1.0),
+                    v[1].clamp(0.0, 1.0),
+                    v[2].clamp(0.0, 1.0),
+                ];
             }
             if let Some(v) = o.dirt_roughness {
                 r.dirt_roughness = v.clamp(0.05, 1.0);

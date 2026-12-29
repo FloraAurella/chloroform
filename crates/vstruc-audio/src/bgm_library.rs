@@ -42,16 +42,30 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 86.0,
         description: "毛毡钢琴与低沉弦乐铺底，适合 2008 桌面调查与 AI 推演。",
         layers: &[
-            (MusicInstrument::WarmPiano, 0.56, 0.0, 0.36, &[
-                "D4:1", "F4:1", "A4:1", "G4:1", "F4:1", "E4:1", "D4:2",
-                "C4:1", "E4:1", "G4:1", "A4:1", "G4:1", "F4:1", "E4:2",
-            ]),
-            (MusicInstrument::SoftStrings, 0.34, 0.0, 0.44, &[
-                "D3+A3:4", "Bb2+F3:4", "C3+G3:4", "A2+E3:4",
-            ]),
-            (MusicInstrument::SubBass, 0.24, 0.0, 0.12, &[
-                "D2:4", "Bb1:4", "C2:4", "A1:4",
-            ]),
+            (
+                MusicInstrument::WarmPiano,
+                0.56,
+                0.0,
+                0.36,
+                &[
+                    "D4:1", "F4:1", "A4:1", "G4:1", "F4:1", "E4:1", "D4:2", "C4:1", "E4:1", "G4:1",
+                    "A4:1", "G4:1", "F4:1", "E4:2",
+                ],
+            ),
+            (
+                MusicInstrument::SoftStrings,
+                0.34,
+                0.0,
+                0.44,
+                &["D3+A3:4", "Bb2+F3:4", "C3+G3:4", "A2+E3:4"],
+            ),
+            (
+                MusicInstrument::SubBass,
+                0.24,
+                0.0,
+                0.12,
+                &["D2:4", "Bb1:4", "C2:4", "A1:4"],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -61,13 +75,23 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 74.0,
         description: "极简小调原声钢琴独奏配轻柔长弦，克制而有叙事张力。",
         layers: &[
-            (MusicInstrument::WarmPiano, 0.64, 0.0, 0.42, &[
-                "A4:1.5", "E4:0.5", "F4:1", "E4:1", "D4:1.5", "C4:0.5", "B3:2",
-                "C4:1.5", "E4:0.5", "G4:1", "F4:1", "E4:2", "R:2",
-            ]),
-            (MusicInstrument::SoftStrings, 0.28, 0.0, 0.48, &[
-                "A2+E3:4", "D3+A3:4", "F2+C3:4", "E2+B2:4",
-            ]),
+            (
+                MusicInstrument::WarmPiano,
+                0.64,
+                0.0,
+                0.42,
+                &[
+                    "A4:1.5", "E4:0.5", "F4:1", "E4:1", "D4:1.5", "C4:0.5", "B3:2", "C4:1.5",
+                    "E4:0.5", "G4:1", "F4:1", "E4:2", "R:2",
+                ],
+            ),
+            (
+                MusicInstrument::SoftStrings,
+                0.28,
+                0.0,
+                0.48,
+                &["A2+E3:4", "D3+A3:4", "F2+C3:4", "E2+B2:4"],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -77,17 +101,34 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 108.0,
         description: "精密节奏低音与合成琶音，适合 AI 工具调用、检索与路径推理。",
         layers: &[
-            (MusicInstrument::FmEpiano, 0.44, 0.0, 0.24, &[
-                "E4:0.5", "G4:0.5", "B4:0.5", "G4:0.5", "E4:0.5", "G4:0.5", "D5:0.5", "B4:0.5",
-                "C4:0.5", "E4:0.5", "G4:0.5", "E4:0.5", "B3:0.5", "D4:0.5", "F#4:0.5", "D4:0.5",
-            ]),
-            (MusicInstrument::SubBass, 0.34, 0.0, 0.08, &[
-                "E2:2", "E2:2", "C2:2", "B1:2",
-            ]),
-            (MusicInstrument::LofiDrum, 0.22, 0.0, 0.10, &[
-                "C2:1", "F#2:0.5", "F#2:0.5", "D2:1", "F#2:1",
-                "C2:1", "F#2:0.5", "C2:0.5", "D2:1", "F#2:1",
-            ]),
+            (
+                MusicInstrument::FmEpiano,
+                0.44,
+                0.0,
+                0.24,
+                &[
+                    "E4:0.5", "G4:0.5", "B4:0.5", "G4:0.5", "E4:0.5", "G4:0.5", "D5:0.5", "B4:0.5",
+                    "C4:0.5", "E4:0.5", "G4:0.5", "E4:0.5", "B3:0.5", "D4:0.5", "F#4:0.5",
+                    "D4:0.5",
+                ],
+            ),
+            (
+                MusicInstrument::SubBass,
+                0.34,
+                0.0,
+                0.08,
+                &["E2:2", "E2:2", "C2:2", "B1:2"],
+            ),
+            (
+                MusicInstrument::LofiDrum,
+                0.22,
+                0.0,
+                0.10,
+                &[
+                    "C2:1", "F#2:0.5", "F#2:0.5", "D2:1", "F#2:1", "C2:1", "F#2:0.5", "C2:0.5",
+                    "D2:1", "F#2:1",
+                ],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -97,13 +138,28 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 78.0,
         description: "黑色电影质感暖电钢七和弦配柔低音，深夜屏幕独白绝配。",
         layers: &[
-            (MusicInstrument::FmEpiano, 0.50, -4.0, 0.40, &[
-                "D3+F3+A3+C4:4", "G3+Bb3+D4+F4:4", "C3+E3+G3+Bb3:4", "A2+C#3+E3+G3:4",
-            ]),
-            (MusicInstrument::WarmPiano, 0.36, 0.0, 0.42, &[
-                "R:1", "A4:1", "G4:1", "F4:1", "R:1", "D4:1", "F4:1", "E4:1",
-                "R:1", "G4:1", "E4:1", "D4:1", "C#4:2", "R:2",
-            ]),
+            (
+                MusicInstrument::FmEpiano,
+                0.50,
+                -4.0,
+                0.40,
+                &[
+                    "D3+F3+A3+C4:4",
+                    "G3+Bb3+D4+F4:4",
+                    "C3+E3+G3+Bb3:4",
+                    "A2+C#3+E3+G3:4",
+                ],
+            ),
+            (
+                MusicInstrument::WarmPiano,
+                0.36,
+                0.0,
+                0.42,
+                &[
+                    "R:1", "A4:1", "G4:1", "F4:1", "R:1", "D4:1", "F4:1", "E4:1", "R:1", "G4:1",
+                    "E4:1", "D4:1", "C#4:2", "R:2",
+                ],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -113,20 +169,36 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 118.0,
         description: "紧凑低音推进与高张力弦乐，适合高潮拦截与紧急时刻。",
         layers: &[
-            (MusicInstrument::SubBass, 0.42, 0.0, 0.10, &[
-                "C2:0.5", "C2:0.5", "R:0.5", "C2:0.5", "G1:0.5", "G1:0.5", "R:0.5", "G1:0.5",
-                "Ab1:0.5", "Ab1:0.5", "R:0.5", "Ab1:0.5", "G1:0.5", "G1:0.5", "B1:1",
-            ]),
-            (MusicInstrument::SoftStrings, 0.40, 0.0, 0.36, &[
-                "C3+G3+Eb4:4", "Ab2+Eb3+C4:4",
-            ]),
-            (MusicInstrument::LofiDrum, 0.24, 0.0, 0.08, &[
-                "C2:0.5", "F#2:0.5", "C2:0.5", "F#2:0.5", "D2:0.5", "F#2:0.5", "C2:0.5", "F#2:0.5",
-                "C2:0.5", "F#2:0.5", "C2:0.5", "F#2:0.5", "D2:0.5", "F#2:0.5", "D2:0.5", "F#2:0.5",
-            ]),
+            (
+                MusicInstrument::SubBass,
+                0.42,
+                0.0,
+                0.10,
+                &[
+                    "C2:0.5", "C2:0.5", "R:0.5", "C2:0.5", "G1:0.5", "G1:0.5", "R:0.5", "G1:0.5",
+                    "Ab1:0.5", "Ab1:0.5", "R:0.5", "Ab1:0.5", "G1:0.5", "G1:0.5", "B1:1",
+                ],
+            ),
+            (
+                MusicInstrument::SoftStrings,
+                0.40,
+                0.0,
+                0.36,
+                &["C3+G3+Eb4:4", "Ab2+Eb3+C4:4"],
+            ),
+            (
+                MusicInstrument::LofiDrum,
+                0.24,
+                0.0,
+                0.08,
+                &[
+                    "C2:0.5", "F#2:0.5", "C2:0.5", "F#2:0.5", "D2:0.5", "F#2:0.5", "C2:0.5",
+                    "F#2:0.5", "C2:0.5", "F#2:0.5", "C2:0.5", "F#2:0.5", "D2:0.5", "F#2:0.5",
+                    "D2:0.5", "F#2:0.5",
+                ],
+            ),
         ],
     },
-
     // --- 怀旧 / 90s–2008 氛围 (4 tracks) ---
     BuiltinBgmDef {
         id: "summer_2008_nostalgia",
@@ -135,16 +207,28 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 92.0,
         description: "明亮温暖的原声钢琴与尼龙吉他，还原千禧年代清新回忆感。",
         layers: &[
-            (MusicInstrument::NylonGuitar, 0.54, 0.0, 0.30, &[
-                "G3:0.5", "B3:0.5", "D4:0.5", "G4:0.5", "D4:0.5", "B3:0.5", "G3:1",
-                "E3:0.5", "G3:0.5", "B3:0.5", "E4:0.5", "B3:0.5", "G3:0.5", "E3:1",
-                "C3:0.5", "E3:0.5", "G3:0.5", "C4:0.5", "G3:0.5", "E3:0.5", "C3:1",
-                "D3:0.5", "F#3:0.5", "A3:0.5", "D4:0.5", "A3:0.5", "F#3:0.5", "D3:1",
-            ]),
-            (MusicInstrument::WarmPiano, 0.42, 0.0, 0.36, &[
-                "B4:1.5", "A4:0.5", "G4:2", "G4:1.5", "F#4:0.5", "E4:2",
-                "E4:1", "G4:1", "B4:1", "A4:1", "A4:2", "R:2",
-            ]),
+            (
+                MusicInstrument::NylonGuitar,
+                0.54,
+                0.0,
+                0.30,
+                &[
+                    "G3:0.5", "B3:0.5", "D4:0.5", "G4:0.5", "D4:0.5", "B3:0.5", "G3:1", "E3:0.5",
+                    "G3:0.5", "B3:0.5", "E4:0.5", "B3:0.5", "G3:0.5", "E3:1", "C3:0.5", "E3:0.5",
+                    "G3:0.5", "C4:0.5", "G3:0.5", "E3:0.5", "C3:1", "D3:0.5", "F#3:0.5", "A3:0.5",
+                    "D4:0.5", "A3:0.5", "F#3:0.5", "D3:1",
+                ],
+            ),
+            (
+                MusicInstrument::WarmPiano,
+                0.42,
+                0.0,
+                0.36,
+                &[
+                    "B4:1.5", "A4:0.5", "G4:2", "G4:1.5", "F#4:0.5", "E4:2", "E4:1", "G4:1",
+                    "B4:1", "A4:1", "A4:2", "R:2",
+                ],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -154,13 +238,23 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 100.0,
         description: "五声调式古筝拨弦配 90 年代电钢铺底，中式复古电视台专用。",
         layers: &[
-            (MusicInstrument::GuzhengPluck, 0.56, -8.0, 0.32, &[
-                "E4:1", "G4:0.5", "A4:0.5", "B4:1", "A4:0.5", "G4:0.5", "E4:2", "D4:2",
-                "E4:1", "G4:0.5", "A4:0.5", "D5:1", "B4:0.5", "A4:0.5", "G4:2", "E4:2",
-            ]),
-            (MusicInstrument::FmEpiano, 0.32, -8.0, 0.34, &[
-                "E3+G3+B3:4", "D3+G3+A3:4", "C3+E3+G3:4", "E3+B3:4",
-            ]),
+            (
+                MusicInstrument::GuzhengPluck,
+                0.56,
+                -8.0,
+                0.32,
+                &[
+                    "E4:1", "G4:0.5", "A4:0.5", "B4:1", "A4:0.5", "G4:0.5", "E4:2", "D4:2", "E4:1",
+                    "G4:0.5", "A4:0.5", "D5:1", "B4:0.5", "A4:0.5", "G4:2", "E4:2",
+                ],
+            ),
+            (
+                MusicInstrument::FmEpiano,
+                0.32,
+                -8.0,
+                0.34,
+                &["E3+G3+B3:4", "D3+G3+A3:4", "C3+E3+G3:4", "E3+B3:4"],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -170,14 +264,25 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 96.0,
         description: "温柔三拍子钢琴华尔兹配柔弦，适合翻看旧照片与书信桥段。",
         layers: &[
-            (MusicInstrument::WarmPiano, 0.58, -5.0, 0.40, &[
-                "E4:2", "G4:1", "F#4:2", "D4:1", "E4:2", "B3:1", "C4:3",
-                "D4:2", "E4:1", "F#4:2", "G4:1", "E4:3", "R:3",
-            ]),
-            (MusicInstrument::SoftStrings, 0.32, 0.0, 0.44, &[
-                "E3+B3:3", "D3+A3:3", "C3+G3:3", "B2+F#3:3",
-                "A2+E3:3", "D3+A3:3", "E3+B3:6",
-            ]),
+            (
+                MusicInstrument::WarmPiano,
+                0.58,
+                -5.0,
+                0.40,
+                &[
+                    "E4:2", "G4:1", "F#4:2", "D4:1", "E4:2", "B3:1", "C4:3", "D4:2", "E4:1",
+                    "F#4:2", "G4:1", "E4:3", "R:3",
+                ],
+            ),
+            (
+                MusicInstrument::SoftStrings,
+                0.32,
+                0.0,
+                0.44,
+                &[
+                    "E3+B3:3", "D3+A3:3", "C3+G3:3", "B2+F#3:3", "A2+E3:3", "D3+A3:3", "E3+B3:6",
+                ],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -187,18 +292,30 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 82.0,
         description: "慵懒 Lo-Fi 电钢九和弦配轻柔鼓点，适合编程、工作与日常 AI 对话。",
         layers: &[
-            (MusicInstrument::FmEpiano, 0.50, -6.0, 0.32, &[
-                "F3+A3+C4+E4:4", "E3+G3+B3+D4:4", "D3+F3+A3+C4:4", "C3+E3+G3+B3:4",
-            ]),
-            (MusicInstrument::LofiDrum, 0.24, 0.0, 0.12, &[
-                "C2:1", "F#2:1", "D2:1", "F#2:1",
-                "C2:1", "F#2:0.5", "C2:0.5", "D2:1", "F#2:1",
-                "C2:1", "F#2:1", "D2:1", "F#2:1",
-                "C2:1", "F#2:1", "D2:1", "F#2:1",
-            ]),
+            (
+                MusicInstrument::FmEpiano,
+                0.50,
+                -6.0,
+                0.32,
+                &[
+                    "F3+A3+C4+E4:4",
+                    "E3+G3+B3+D4:4",
+                    "D3+F3+A3+C4:4",
+                    "C3+E3+G3+B3:4",
+                ],
+            ),
+            (
+                MusicInstrument::LofiDrum,
+                0.24,
+                0.0,
+                0.12,
+                &[
+                    "C2:1", "F#2:1", "D2:1", "F#2:1", "C2:1", "F#2:0.5", "C2:0.5", "D2:1", "F#2:1",
+                    "C2:1", "F#2:1", "D2:1", "F#2:1", "C2:1", "F#2:1", "D2:1", "F#2:1",
+                ],
+            ),
         ],
     },
-
     // --- 治愈 / 日常 / 抒情 (4 tracks) ---
     BuiltinBgmDef {
         id: "quiet_morning_piano",
@@ -207,13 +324,23 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 76.0,
         description: "清澈舒缓的 C 大调原声毛毡钢琴纯音乐，日常科普与温馨旁白百搭。",
         layers: &[
-            (MusicInstrument::WarmPiano, 0.62, 0.0, 0.38, &[
-                "C4:1", "E4:1", "G4:1", "C5:1", "B4:1", "G4:1", "A4:2",
-                "F4:1", "A4:1", "C5:1", "A4:1", "G4:2", "E4:2",
-            ]),
-            (MusicInstrument::SoftStrings, 0.26, 0.0, 0.44, &[
-                "C3+G3:4", "A2+E3:4", "F2+C3:4", "G2+D3:4",
-            ]),
+            (
+                MusicInstrument::WarmPiano,
+                0.62,
+                0.0,
+                0.38,
+                &[
+                    "C4:1", "E4:1", "G4:1", "C5:1", "B4:1", "G4:1", "A4:2", "F4:1", "A4:1", "C5:1",
+                    "A4:1", "G4:2", "E4:2",
+                ],
+            ),
+            (
+                MusicInstrument::SoftStrings,
+                0.26,
+                0.0,
+                0.44,
+                &["C3+G3:4", "A2+E3:4", "F2+C3:4", "G2+D3:4"],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -222,14 +349,17 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         mood: "calm",
         bpm: 88.0,
         description: "轻松干净的尼龙木吉他分解和弦，适合教程展示与轻松对话。",
-        layers: &[
-            (MusicInstrument::NylonGuitar, 0.60, 0.0, 0.28, &[
-                "C3:0.5", "G3:0.5", "C4:0.5", "E4:0.5", "G4:1", "E4:1",
-                "A2:0.5", "E3:0.5", "A3:0.5", "C4:0.5", "E4:1", "C4:1",
-                "F2:0.5", "C3:0.5", "F3:0.5", "A3:0.5", "C4:1", "A3:1",
-                "G2:0.5", "D3:0.5", "G3:0.5", "B3:0.5", "D4:1", "B3:1",
-            ]),
-        ],
+        layers: &[(
+            MusicInstrument::NylonGuitar,
+            0.60,
+            0.0,
+            0.28,
+            &[
+                "C3:0.5", "G3:0.5", "C4:0.5", "E4:0.5", "G4:1", "E4:1", "A2:0.5", "E3:0.5",
+                "A3:0.5", "C4:0.5", "E4:1", "C4:1", "F2:0.5", "C3:0.5", "F3:0.5", "A3:0.5", "C4:1",
+                "A3:1", "G2:0.5", "D3:0.5", "G3:0.5", "B3:0.5", "D4:1", "B3:1",
+            ],
+        )],
     },
     BuiltinBgmDef {
         id: "starlight_musicbox",
@@ -238,13 +368,23 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 80.0,
         description: "清脆纯净八音盒主旋律配轻柔长弦，梦幻而治愈。",
         layers: &[
-            (MusicInstrument::MusicBox, 0.56, 0.0, 0.44, &[
-                "G5:1", "E5:1", "C5:1", "E5:1", "F5:1", "D5:1", "B4:2",
-                "C5:1", "E5:1", "G5:1", "A5:1", "G5:2", "R:2",
-            ]),
-            (MusicInstrument::SoftStrings, 0.26, 0.0, 0.48, &[
-                "C3+G3:4", "G2+D3:4", "A2+E3:4", "C3+G3:4",
-            ]),
+            (
+                MusicInstrument::MusicBox,
+                0.56,
+                0.0,
+                0.44,
+                &[
+                    "G5:1", "E5:1", "C5:1", "E5:1", "F5:1", "D5:1", "B4:2", "C5:1", "E5:1", "G5:1",
+                    "A5:1", "G5:2", "R:2",
+                ],
+            ),
+            (
+                MusicInstrument::SoftStrings,
+                0.26,
+                0.0,
+                0.48,
+                &["C3+G3:4", "G2+D3:4", "A2+E3:4", "C3+G3:4"],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -254,15 +394,22 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 68.0,
         description: "电影感宽广多声部弦乐铺底配高音钢琴点缀，适合结尾升华。",
         layers: &[
-            (MusicInstrument::SoftStrings, 0.52, 0.0, 0.52, &[
-                "F3+A3+C4:4", "G3+B3+D4:4", "E3+G3+B3:4", "A2+E3+A3:4",
-            ]),
-            (MusicInstrument::WarmPiano, 0.36, 0.0, 0.46, &[
-                "C5:2", "A4:2", "B4:2", "D5:2", "E5:2", "B4:2", "C5:4",
-            ]),
+            (
+                MusicInstrument::SoftStrings,
+                0.52,
+                0.0,
+                0.52,
+                &["F3+A3+C4:4", "G3+B3+D4:4", "E3+G3+B3:4", "A2+E3+A3:4"],
+            ),
+            (
+                MusicInstrument::WarmPiano,
+                0.36,
+                0.0,
+                0.46,
+                &["C5:2", "A4:2", "B4:2", "D5:2", "E5:2", "B4:2", "C5:4"],
+            ),
         ],
     },
-
     // --- 恐怖 / 规则怪谈 (3 tracks) ---
     BuiltinBgmDef {
         id: "corridor_dread_ambient",
@@ -271,12 +418,20 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 60.0,
         description: "低频暗黑氛围铺底与稀疏钟鸣，适合模拟恐怖与夜间监控。",
         layers: &[
-            (MusicInstrument::DarkPad, 0.54, -14.0, 0.55, &[
-                "C2+Eb2+Gb2:4", "B1+D2+F2:4", "C2+Gb2:4", "A1+Eb2:4",
-            ]),
-            (MusicInstrument::Bell, 0.26, -18.0, 0.62, &[
-                "R:3", "Eb5:1", "R:7", "C5:1", "R:4",
-            ]),
+            (
+                MusicInstrument::DarkPad,
+                0.54,
+                -14.0,
+                0.55,
+                &["C2+Eb2+Gb2:4", "B1+D2+F2:4", "C2+Gb2:4", "A1+Eb2:4"],
+            ),
+            (
+                MusicInstrument::Bell,
+                0.26,
+                -18.0,
+                0.62,
+                &["R:3", "Eb5:1", "R:7", "C5:1", "R:4"],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -286,13 +441,23 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 70.0,
         description: "微走音八音盒配深沉钢琴低音，规则怪谈与诡异反差专用。",
         layers: &[
-            (MusicInstrument::MusicBox, 0.50, -20.0, 0.50, &[
-                "E5:1", "G5:1", "F#5:1", "E5:1", "B4:2", "R:2",
-                "E5:1", "G5:1", "A5:1", "F#5:1", "E5:2", "R:2",
-            ]),
-            (MusicInstrument::DetunedPiano, 0.34, -16.0, 0.46, &[
-                "E2:4", "B1:4", "C2:4", "B1:4",
-            ]),
+            (
+                MusicInstrument::MusicBox,
+                0.50,
+                -20.0,
+                0.50,
+                &[
+                    "E5:1", "G5:1", "F#5:1", "E5:1", "B4:2", "R:2", "E5:1", "G5:1", "A5:1",
+                    "F#5:1", "E5:2", "R:2",
+                ],
+            ),
+            (
+                MusicInstrument::DetunedPiano,
+                0.34,
+                -16.0,
+                0.46,
+                &["E2:4", "B1:4", "C2:4", "B1:4"],
+            ),
         ],
     },
     BuiltinBgmDef {
@@ -302,12 +467,20 @@ const BUILTIN_BGMS: &[BuiltinBgmDef] = &[
         bpm: 56.0,
         description: "深层低频共鸣与极简暗弦，零旋律干扰旁白，制造窒息空间感。",
         layers: &[
-            (MusicInstrument::SubBass, 0.44, -10.0, 0.40, &[
-                "D1:8", "Db1:8",
-            ]),
-            (MusicInstrument::DarkPad, 0.42, -12.0, 0.58, &[
-                "D2+A2:8", "Db2+Ab2:8",
-            ]),
+            (
+                MusicInstrument::SubBass,
+                0.44,
+                -10.0,
+                0.40,
+                &["D1:8", "Db1:8"],
+            ),
+            (
+                MusicInstrument::DarkPad,
+                0.42,
+                -12.0,
+                0.58,
+                &["D2+A2:8", "Db2+Ab2:8"],
+            ),
         ],
     },
 ];
@@ -324,7 +497,10 @@ pub fn list_bgm_catalog(
     // 1. Discover external drop-in BGM files first (same-permission override!)
     let resolver = AssetLibraryResolver::for_project(project_dir, None);
     for asset in resolver.list(Some(AssetKind::Bgm)) {
-        if mood_norm.as_deref().is_some_and(|m| m != "custom" && m != "all") {
+        if mood_norm
+            .as_deref()
+            .is_some_and(|m| m != "custom" && m != "all")
+        {
             continue;
         }
         let id = normalize_asset_id(&asset.id);
@@ -400,9 +576,18 @@ pub fn synth_builtin_bgm(
         let score = MusicScoreSpec {
             bpm: def.bpm,
             instrument,
-            notes: notes.iter().map(|s| NoteEvent::Shorthand((*s).into())).collect(),
+            notes: notes
+                .iter()
+                .map(|s| NoteEvent::Shorthand((*s).into()))
+                .collect(),
             detune_cents,
-            wow_flutter: if def.mood == "horror" { 0.14 } else if def.mood == "nostalgia" { 0.06 } else { 0.0 },
+            wow_flutter: if def.mood == "horror" {
+                0.14
+            } else if def.mood == "nostalgia" {
+                0.06
+            } else {
+                0.0
+            },
             reverb,
             repeat: 0,
             loop_to_sec: Some(dur),
@@ -432,11 +617,7 @@ pub fn synth_builtin_bgm(
 }
 
 /// Loops an external stereo PCM buffer smoothly to `target_frames` with an equal-power crossfade.
-pub fn loop_pcm_with_crossfade(
-    src: Vec<f32>,
-    target_frames: usize,
-    sample_rate: u32,
-) -> Vec<f32> {
+pub fn loop_pcm_with_crossfade(src: Vec<f32>, target_frames: usize, sample_rate: u32) -> Vec<f32> {
     let src_frames = src.len() / 2;
     if src_frames == 0 || target_frames == 0 {
         return vec![0.0; target_frames * 2];
@@ -459,7 +640,10 @@ pub fn loop_pcm_with_crossfade(
                 let p = i as f32 / xfade as f32;
                 g *= (p * std::f32::consts::FRAC_PI_2).sin();
             }
-            if xfade > 0 && i >= src_frames.saturating_sub(xfade) && cursor + src_frames < target_frames {
+            if xfade > 0
+                && i >= src_frames.saturating_sub(xfade)
+                && cursor + src_frames < target_frames
+            {
                 let rem = src_frames - 1 - i;
                 let p = rem as f32 / xfade as f32;
                 g *= (p * std::f32::consts::FRAC_PI_2).sin();

@@ -278,7 +278,11 @@ pub fn resolve_single_post(spec: &Post3dSpec, has_lut: bool) -> ResolvedPost3d {
         bloom_intensity: lerp(neutral.bloom_intensity, raw_preset.bloom_intensity, s),
         bloom_threshold: spec.bloom_threshold.max(0.1),
         vignette: lerp(neutral.vignette, raw_preset.vignette, s),
-        vignette_color: lerp3(neutral.vignette_color, raw_preset.vignette_color, s.min(1.0)),
+        vignette_color: lerp3(
+            neutral.vignette_color,
+            raw_preset.vignette_color,
+            s.min(1.0),
+        ),
         chromatic_aberration: spec.chromatic_aberration.clamp(0.0, 0.025),
         saturation: lerp(neutral.saturation, raw_preset.saturation, s),
         contrast: lerp(neutral.contrast, raw_preset.contrast, s),
@@ -631,5 +635,9 @@ pub fn create_identity_lut_3d(ctx: &GpuContext) -> GpuLut3d {
             }
         }
     }
-    upload_gpu_lut_3d(ctx, "post-identity-lut3d", &ParsedCubeLut { size: 2, rgba8 })
+    upload_gpu_lut_3d(
+        ctx,
+        "post-identity-lut3d",
+        &ParsedCubeLut { size: 2, rgba8 },
+    )
 }

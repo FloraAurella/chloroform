@@ -294,8 +294,8 @@ pub fn evaluate_wind_offset_cpu(
     let h_exp = sway.height_exponent.clamp(0.25, 4.0);
     let h_norm = (local_pos.y.max(0.0) / 1.5).clamp(0.0, 2.5);
     let h_weight = h_norm.powf(h_exp);
-    let phase =
-        Vec2::new(world_pos.x, world_pos.z).dot(wdir) * 0.45 + world_pos.x * 0.23 - world_pos.z * 0.19;
+    let phase = Vec2::new(world_pos.x, world_pos.z).dot(wdir) * 0.45 + world_pos.x * 0.23
+        - world_pos.z * 0.19;
     let gust = 1.0
         + wind_gust
             * (0.55 * (t_sec * 0.65 + phase * 0.35).sin()

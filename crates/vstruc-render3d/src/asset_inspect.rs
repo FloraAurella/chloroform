@@ -352,7 +352,12 @@ fn inspect_material_entry(
         ("normal", resolved.normal.as_deref(), false, "linear"),
         ("orm", resolved.orm.as_deref(), false, "linear"),
         ("emissive", resolved.emissive.as_deref(), true, "srgb"),
-        ("displacement", resolved.displacement.as_deref(), false, "linear"),
+        (
+            "displacement",
+            resolved.displacement.as_deref(),
+            false,
+            "linear",
+        ),
     ];
 
     for (slot_name, path_opt, _srgb, cs_label) in slots {
@@ -398,7 +403,8 @@ fn inspect_material_entry(
                         ));
                     } else if var_xy < 1e-5 {
                         status = status.merge(AssetInspectStatus::Warning);
-                        messages.push("normal map appears completely flat (zero XY variation)".into());
+                        messages
+                            .push("normal map appears completely flat (zero XY variation)".into());
                     }
                     channel_note = format!("mean_z={mean_z:.3}, xy_var={var_xy:.5}");
                 } else if slot_name == "orm" {
@@ -411,9 +417,8 @@ fn inspect_material_entry(
                     }
                     if mean_g < 0.01 {
                         status = status.merge(AssetInspectStatus::Warning);
-                        messages.push(
-                            "ORM green channel (roughness) is near zero everywhere".into(),
-                        );
+                        messages
+                            .push("ORM green channel (roughness) is near zero everywhere".into());
                     }
                     channel_note =
                         format!("mean_ao(R)={mean_r:.3}, mean_rough(G)={mean_g:.3}, mean_metal(B)={mean_b:.3}");
@@ -439,7 +444,10 @@ fn inspect_material_entry(
             }
             Err(e) => {
                 status = status.merge(AssetInspectStatus::Error);
-                messages.push(format!("Failed decoding {slot_name} image {}: {e}", p.display()));
+                messages.push(format!(
+                    "Failed decoding {slot_name} image {}: {e}",
+                    p.display()
+                ));
                 maps_detail.insert(
                     slot_name.into(),
                     serde_json::json!({ "path": p.display().to_string(), "error": e.to_string() }),
@@ -545,7 +553,8 @@ fn inspect_hdri_entry(
     // Estimate RGBA16F cubemap VRAM (env + irr + prefilter mip chain)
     let env_vram = (ibl_cfg.env_size as u64) * (ibl_cfg.env_size as u64) * 6 * 8;
     let irr_vram = (ibl_cfg.irr_size as u64) * (ibl_cfg.irr_size as u64) * 6 * 8;
-    let pref_vram = ((ibl_cfg.prefilter_size as u64) * (ibl_cfg.prefilter_size as u64) * 6 * 8 * 4) / 3;
+    let pref_vram =
+        ((ibl_cfg.prefilter_size as u64) * (ibl_cfg.prefilter_size as u64) * 6 * 8 * 4) / 3;
     let est_ibl_vram_mb = (env_vram + irr_vram + pref_vram) as f64 / (1024.0 * 1024.0);
 
     let details = match image::open(&resolved) {

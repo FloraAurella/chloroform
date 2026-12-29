@@ -133,7 +133,16 @@ impl PreparedPathtraceData {
             &world.gltf_objects,
         );
         let bvh_ms = t_bvh.elapsed().as_secs_f64() * 1000.0;
-        Self::upload(ctx, atlas, nodes, tris, total_tris, has_dyn, bvh_ms, texture_pack_ms)
+        Self::upload(
+            ctx,
+            atlas,
+            nodes,
+            tris,
+            total_tris,
+            has_dyn,
+            bvh_ms,
+            texture_pack_ms,
+        )
     }
 
     pub fn build(
@@ -150,7 +159,16 @@ impl PreparedPathtraceData {
         let t_bvh = Instant::now();
         let (nodes, tris, has_dyn, total_tris) = flatten_static_scene_bvh(scene);
         let bvh_ms = t_bvh.elapsed().as_secs_f64() * 1000.0;
-        Self::upload(ctx, atlas, nodes, tris, total_tris, has_dyn, bvh_ms, texture_pack_ms)
+        Self::upload(
+            ctx,
+            atlas,
+            nodes,
+            tris,
+            total_tris,
+            has_dyn,
+            bvh_ms,
+            texture_pack_ms,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -231,7 +249,13 @@ fn flatten_static_world_bvh(
                     0.0,
                 )
             };
-            append_mesh_triangles(&mut raw_tris, cpu_mesh, model, item.material_index as u32, 0);
+            append_mesh_triangles(
+                &mut raw_tris,
+                cpu_mesh,
+                model,
+                item.material_index as u32,
+                0,
+            );
         } else {
             for &m in &item.instances {
                 append_mesh_triangles(&mut raw_tris, cpu_mesh, m, item.material_index as u32, 0);
@@ -253,13 +277,8 @@ fn flatten_static_world_bvh(
         }
         let (node_worlds, _, _) = go.asset.evaluate_pose(None, 0.0, true);
         if go.instances.is_empty() {
-            let root_model = evaluate_object_transform(
-                go.base_pos,
-                go.base_rot_deg,
-                go.base_scale,
-                &[],
-                0.0,
-            );
+            let root_model =
+                evaluate_object_transform(go.base_pos, go.base_rot_deg, go.base_scale, &[], 0.0);
             for (pi, prim) in go.primitives.iter().enumerate() {
                 if let Some(asset_prim) = go.asset.primitives.get(pi) {
                     let nw = node_worlds
@@ -306,7 +325,9 @@ fn flatten_static_world_bvh(
     )
 }
 
-fn flatten_static_scene_bvh(scene: &PreparedScene) -> (Vec<GpuBvhNode>, Vec<GpuPtTri>, bool, usize) {
+fn flatten_static_scene_bvh(
+    scene: &PreparedScene,
+) -> (Vec<GpuBvhNode>, Vec<GpuPtTri>, bool, usize) {
     let mut raw_tris = Vec::new();
     let mut has_dyn = false;
     let mut dyn_tri_est = 0usize;
@@ -335,7 +356,13 @@ fn flatten_static_scene_bvh(scene: &PreparedScene) -> (Vec<GpuBvhNode>, Vec<GpuP
                     0.0,
                 )
             };
-            append_mesh_triangles(&mut raw_tris, cpu_mesh, model, item.material_index as u32, 0);
+            append_mesh_triangles(
+                &mut raw_tris,
+                cpu_mesh,
+                model,
+                item.material_index as u32,
+                0,
+            );
         } else {
             for &m in &item.instances {
                 append_mesh_triangles(&mut raw_tris, cpu_mesh, m, item.material_index as u32, 0);
@@ -357,13 +384,8 @@ fn flatten_static_scene_bvh(scene: &PreparedScene) -> (Vec<GpuBvhNode>, Vec<GpuP
         }
         let (node_worlds, _, _) = go.asset.evaluate_pose(None, 0.0, true);
         if go.instances.is_empty() {
-            let root_model = evaluate_object_transform(
-                go.base_pos,
-                go.base_rot_deg,
-                go.base_scale,
-                &[],
-                0.0,
-            );
+            let root_model =
+                evaluate_object_transform(go.base_pos, go.base_rot_deg, go.base_scale, &[], 0.0);
             for (pi, prim) in go.primitives.iter().enumerate() {
                 if let Some(asset_prim) = go.asset.primitives.get(pi) {
                     let nw = node_worlds
@@ -965,11 +987,11 @@ impl PathTraceBackend {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
-                fs_sb_ro(6), // M13: motion_obj_buf
-                fs_sb_ro(7), // M13: moments_buf
-                fs_tex2d(8), // M13: prev_illum_tex
-                fs_tex2d(9), // M13: prev_moments_tex
-                fs_tex2d(10),// M13: prev_nrm_depth_tex
+                fs_sb_ro(6),  // M13: motion_obj_buf
+                fs_sb_ro(7),  // M13: moments_buf
+                fs_tex2d(8),  // M13: prev_illum_tex
+                fs_tex2d(9),  // M13: prev_moments_tex
+                fs_tex2d(10), // M13: prev_nrm_depth_tex
             ],
         });
         let dn_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1179,13 +1201,8 @@ impl PathTraceBackend {
         let pt_data = if let Some(cached) = scene.pathtrace_data() {
             cached
         } else {
-            fallback_pt = PreparedPathtraceData::build(
-                &self.ctx,
-                scene,
-                quality,
-                req.progress,
-                req.time_sec,
-            );
+            fallback_pt =
+                PreparedPathtraceData::build(&self.ctx, scene, quality, req.progress, req.time_sec);
             timing.bvh_ms += fallback_pt.bvh_ms;
             timing.texture_pack_ms += fallback_pt.texture_pack_ms;
             &fallback_pt
@@ -1209,8 +1226,8 @@ impl PathTraceBackend {
         } else {
             0.0
         };
-        let cur_view_proj =
-            Mat4::perspective_rh(cam.fov_y_rad, aspect, 0.05, 2000.0) * Mat4::look_to_rh(cam.pos, fwd, up);
+        let cur_view_proj = Mat4::perspective_rh(cam.fov_y_rad, aspect, 0.05, 2000.0)
+            * Mat4::look_to_rh(cam.pos, fwd, up);
 
         let enable_denoise = scene.spec.pathtrace.denoise;
         let temporal_enabled = enable_denoise && scene.spec.pathtrace.temporal_denoise;
@@ -1293,11 +1310,9 @@ impl PathTraceBackend {
                 ResolvedLightKind::AreaRect => 3.0,
             };
             let (u_vec_p0, v_vec_p1, phys_params) = match rl.kind {
-                ResolvedLightKind::Directional => (
-                    [0.0; 4],
-                    [0.0; 4],
-                    [rl.angular_radius_rad, 0.0, -1.0, 0.0],
-                ),
+                ResolvedLightKind::Directional => {
+                    ([0.0; 4], [0.0; 4], [rl.angular_radius_rad, 0.0, -1.0, 0.0])
+                }
                 ResolvedLightKind::Point => (
                     [0.0; 4],
                     [0.0; 4],
@@ -1319,8 +1334,18 @@ impl PathTraceBackend {
                     ],
                 ),
                 ResolvedLightKind::AreaRect => (
-                    [rl.u_axis_half.x, rl.u_axis_half.y, rl.u_axis_half.z, rl.width],
-                    [rl.v_axis_half.x, rl.v_axis_half.y, rl.v_axis_half.z, rl.height],
+                    [
+                        rl.u_axis_half.x,
+                        rl.u_axis_half.y,
+                        rl.u_axis_half.z,
+                        rl.width,
+                    ],
+                    [
+                        rl.v_axis_half.x,
+                        rl.v_axis_half.y,
+                        rl.v_axis_half.z,
+                        rl.height,
+                    ],
                     [rl.radius_m, 1.0, -1.0, 0.0],
                 ),
             };
@@ -1354,8 +1379,15 @@ impl PathTraceBackend {
             Quality3dPreset::Reference => 96u32,
         };
         let total_spp = match req.quality_override {
-            Some(Quality3dPreset::Preview) => scene.spec.pathtrace.spp.unwrap_or(default_spp).min(12),
-            _ => scene.spec.pathtrace.spp.unwrap_or(default_spp).clamp(1, 256),
+            Some(Quality3dPreset::Preview) => {
+                scene.spec.pathtrace.spp.unwrap_or(default_spp).min(12)
+            }
+            _ => scene
+                .spec
+                .pathtrace
+                .spp
+                .unwrap_or(default_spp)
+                .clamp(1, 256),
         };
         let max_bounces = scene.spec.pathtrace.max_bounces.clamp(2, 12);
         let firefly_clamp = scene.spec.pathtrace.firefly_clamp.max(2.0);
@@ -1363,7 +1395,11 @@ impl PathTraceBackend {
         let frame_seed = ((scene.spec.seed as u32) ^ time_ms_key.wrapping_mul(374761393)) | 1;
 
         let enable_adaptive = scene.spec.pathtrace.adaptive_sampling && total_spp > 8;
-        let adaptive_thresh = scene.spec.pathtrace.adaptive_noise_threshold.clamp(0.005, 0.25);
+        let adaptive_thresh = scene
+            .spec
+            .pathtrace
+            .adaptive_noise_threshold
+            .clamp(0.005, 0.25);
         let min_adaptive_spp = if total_spp >= 24 { 8u32 } else { 4u32 };
         let enable_env_mis = scene.spec.environment.ibl_intensity >= 0.15;
 

@@ -4,12 +4,12 @@ use crate::context::GpuContext;
 use crate::diagnostics::{
     FrameTimingReport, SceneResourceReport, TexturePackingReport, TextureResourceReport,
 };
+use crate::gltf_loader::{load_gltf_asset, LoadedGltfAsset};
+use crate::ibl::{BakedIbl, IblBaker};
 use crate::lighting::{
     assign_shadow_slots, kelvin_to_linear_rgb, resolve_light, IesTablePacker, ShadowBudget,
     SCENE_UNITS_PER_LUX,
 };
-use crate::gltf_loader::{load_gltf_asset, LoadedGltfAsset};
-use crate::ibl::{BakedIbl, IblBaker};
 use crate::look::{load_cube_lut_file, upload_gpu_lut_3d, GpuLut3d};
 use crate::material::{
     apply_material_override, build_material_from_spec, CpuMaterial, CpuTexture, SurfaceLayersGpu,
@@ -105,9 +105,13 @@ pub fn build_spatial_chunks(
             (c.x / CELL_SIZE).floor() as i32,
             (c.z / CELL_SIZE).floor() as i32,
         );
-        let entry = cells
-            .entry(key)
-            .or_insert_with(|| (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), Vec::new()));
+        let entry = cells.entry(key).or_insert_with(|| {
+            (
+                Vec3::splat(f32::INFINITY),
+                Vec3::splat(f32::NEG_INFINITY),
+                Vec::new(),
+            )
+        });
         entry.0 = entry.0.min(wmin);
         entry.1 = entry.1.max(wmax);
         entry.2.push(idx as u32);
@@ -284,9 +288,8 @@ impl PreparedScene {
     }
 
     pub fn combined_cpu_materials(&self) -> Vec<CpuMaterial> {
-        let mut all = Vec::with_capacity(
-            self.world.cpu_materials.len() + self.extra_cpu_materials.len(),
-        );
+        let mut all =
+            Vec::with_capacity(self.world.cpu_materials.len() + self.extra_cpu_materials.len());
         all.extend(self.world.cpu_materials.iter().cloned());
         all.extend(self.extra_cpu_materials.iter().cloned());
         all
@@ -368,7 +371,12 @@ impl PreparedScene {
                 }
             }
         } else {
-            for m in self.world.materials.iter().chain(self.extra_materials.iter()) {
+            for m in self
+                .world
+                .materials
+                .iter()
+                .chain(self.extra_materials.iter())
+            {
                 textures.extend(m.texture_reports.iter().cloned());
                 packing.extend(m.raster_packing_reports.iter().cloned());
             }
@@ -460,9 +468,7 @@ pub fn select_active_lights(
         .enumerate()
         .map(|(i, l)| {
             let score = match l {
-                Light3dSpec::Directional {
-                    intensity, lux, ..
-                } => {
+                Light3dSpec::Directional { intensity, lux, .. } => {
                     let eff = lux.map(|lx| lx * SCENE_UNITS_PER_LUX).unwrap_or(*intensity);
                     1e9 + eff
                 }
@@ -501,7 +507,9 @@ pub fn select_active_lights(
                     let eff = nits
                         .map(|n| n * SCENE_UNITS_PER_LUX)
                         .or_else(|| {
-                            lumens.map(|lm| (lm / (std::f32::consts::PI * area)) * SCENE_UNITS_PER_LUX)
+                            lumens.map(|lm| {
+                                (lm / (std::f32::consts::PI * area)) * SCENE_UNITS_PER_LUX
+                            })
                         })
                         .unwrap_or(*intensity);
                     let v = Vec3::from_array(*pos) - cam_pos;
@@ -521,9 +529,8 @@ pub fn select_active_lights(
                     let eff = candela
                         .map(|c| c * SCENE_UNITS_PER_LUX)
                         .or_else(|| {
-                            lumens.map(|lm| {
-                                (lm / (4.0 * std::f32::consts::PI)) * SCENE_UNITS_PER_LUX
-                            })
+                            lumens
+                                .map(|lm| (lm / (4.0 * std::f32::consts::PI)) * SCENE_UNITS_PER_LUX)
                         })
                         .unwrap_or(*intensity);
                     let v = Vec3::from_array(*pos) - cam_pos;
@@ -683,14 +690,7 @@ fn upload_texture(ctx: &GpuContext, label: &str, tex: &CpuTexture) -> (wgpu::Tex
     (gpu_tex, mip_level_count)
 }
 
-fn downsample_rgba_2x(
-    src: &[u8],
-    sw: u32,
-    sh: u32,
-    dw: u32,
-    dh: u32,
-    srgb: bool,
-) -> Vec<u8> {
+fn downsample_rgba_2x(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32, srgb: bool) -> Vec<u8> {
     let mut dst = vec![0u8; (dw * dh * 4) as usize];
     for y in 0..dh {
         let sy0 = (y * 2).min(sh - 1);
@@ -769,10 +769,34 @@ pub fn upload_gpu_material(
     let mut texture_reports = Vec::new();
     let mut raster_packing_reports = Vec::new();
     let slots: [(&str, &CpuTexture, u32, &str, usize); 4] = [
-        ("albedo", &mat.albedo_tex, albedo_mips, "RGB=albedo_srgb, A=alpha", 0),
-        ("normal", &mat.normal_tex, normal_mips, "RGB=tangent_normal_linear", 1),
-        ("orm", &mat.orm_tex, orm_mips, "R=AO, G=roughness, B=metallic", 2),
-        ("emissive", &mat.emissive_tex, emissive_mips, "RGB=emissive_srgb", 3),
+        (
+            "albedo",
+            &mat.albedo_tex,
+            albedo_mips,
+            "RGB=albedo_srgb, A=alpha",
+            0,
+        ),
+        (
+            "normal",
+            &mat.normal_tex,
+            normal_mips,
+            "RGB=tangent_normal_linear",
+            1,
+        ),
+        (
+            "orm",
+            &mat.orm_tex,
+            orm_mips,
+            "R=AO, G=roughness, B=metallic",
+            2,
+        ),
+        (
+            "emissive",
+            &mat.emissive_tex,
+            emissive_mips,
+            "RGB=emissive_srgb",
+            3,
+        ),
     ];
     let qt_str = format!("{:?}", mat.quality_tier).to_ascii_lowercase();
     for (slot_name, tex, mips, semantics, idx) in slots {
@@ -792,7 +816,11 @@ pub fn upload_gpu_material(
             source_width: tex.width,
             source_height: tex.height,
             source_bytes: src_bytes,
-            srgb_or_linear: if tex.srgb { "srgb".into() } else { "linear".into() },
+            srgb_or_linear: if tex.srgb {
+                "srgb".into()
+            } else {
+                "linear".into()
+            },
             channel_semantics: semantics.into(),
             runtime_width: tex.width,
             runtime_height: tex.height,
@@ -874,7 +902,10 @@ fn compute_world_cache_key(spec: &Scene3dLayerSpec, base_dir: &Path) -> Option<S
     format!("{:?}", spec.environment.sky).hash(&mut hasher);
     spec.environment.hdri_path.hash(&mut hasher);
     spec.environment.hdri_quality.hash(&mut hasher);
-    spec.environment.sun_elevation_deg.to_bits().hash(&mut hasher);
+    spec.environment
+        .sun_elevation_deg
+        .to_bits()
+        .hash(&mut hasher);
     spec.environment.sun_azimuth_deg.to_bits().hash(&mut hasher);
     spec.environment.rain_intensity.to_bits().hash(&mut hasher);
     base_dir.hash(&mut hasher);
@@ -1285,12 +1316,20 @@ pub fn prepare_scene(
             let t_rgb = temperature_k
                 .map(kelvin_to_linear_rgb)
                 .unwrap_or([1.0, 1.0, 1.0]);
-            let c_eff = [color[0] * t_rgb[0], color[1] * t_rgb[1], color[2] * t_rgb[2]];
+            let c_eff = [
+                color[0] * t_rgb[0],
+                color[1] * t_rgb[1],
+                color[2] * t_rgb[2],
+            ];
             let em_scale = (eff_int * 0.35).clamp(1.2, 8.0);
             let panel_mat = CpuMaterial {
                 name: format!("area_rect_panel_{li}"),
                 base_color: [c_eff[0], c_eff[1], c_eff[2], 1.0],
-                emissive: [c_eff[0] * em_scale, c_eff[1] * em_scale, c_eff[2] * em_scale],
+                emissive: [
+                    c_eff[0] * em_scale,
+                    c_eff[1] * em_scale,
+                    c_eff[2] * em_scale,
+                ],
                 roughness: 0.25,
                 ..CpuMaterial::default()
             };
@@ -1394,8 +1433,7 @@ pub fn prepare_scene(
 
     // Reuse world's prebuilt SAH-BVH when shot adds zero extra geometry!
     if need_pt_cpu && (has_extra_geom || prepared.world.pathtrace_data.is_none()) {
-        let built_pt =
-            PreparedPathtraceData::build(ctx, &prepared, spec.quality, 0.0, 0.0);
+        let built_pt = PreparedPathtraceData::build(ctx, &prepared, spec.quality, 0.0, 0.0);
         bvh_ms += built_pt.bvh_ms;
         texture_pack_ms += built_pt.texture_pack_ms;
         prepared.pathtrace_override = Some(built_pt);
@@ -1533,8 +1571,7 @@ fn build_prepared_world(
     };
 
     if need_pt_cpu {
-        let built_pt =
-            PreparedPathtraceData::build_from_world(ctx, &world, spec.quality, 0.0, 0.0);
+        let built_pt = PreparedPathtraceData::build_from_world(ctx, &world, spec.quality, 0.0, 0.0);
         world.bvh_ms = built_pt.bvh_ms;
         world.texture_pack_ms = built_pt.texture_pack_ms;
         world.pathtrace_data = Some(built_pt);

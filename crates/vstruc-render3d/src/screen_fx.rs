@@ -77,8 +77,12 @@ impl ScreenFxTargets {
             (t, v)
         };
 
-        let (depth_r32_tex, depth_r32_view) =
-            make_rt("m2-depth-r32f", width, height, wgpu::TextureFormat::R32Float);
+        let (depth_r32_tex, depth_r32_view) = make_rt(
+            "m2-depth-r32f",
+            width,
+            height,
+            wgpu::TextureFormat::R32Float,
+        );
         let (gtao_raw_tex, gtao_raw_view) = make_rt(
             "m2-gtao-raw",
             width,
@@ -93,8 +97,12 @@ impl ScreenFxTargets {
         );
         let (ssr_tex, ssr_view) =
             make_rt("m2-ssr", width, height, wgpu::TextureFormat::Rgba16Float);
-        let (ssr_blur_tex, ssr_blur_view) =
-            make_rt("m2-ssr-blur", width, height, wgpu::TextureFormat::Rgba16Float);
+        let (ssr_blur_tex, ssr_blur_view) = make_rt(
+            "m2-ssr-blur",
+            width,
+            height,
+            wgpu::TextureFormat::Rgba16Float,
+        );
         let (vol_half_tex, vol_half_view) = make_rt(
             "m2-volumetric-half",
             (width / 2).max(2),
@@ -568,7 +576,13 @@ impl ScreenFxPipeline {
                 },
             ],
         });
-        run_fs_pass(encoder, "m2-depth-resolve", dpipe, &depth_bg, &targets.depth_r32_view);
+        run_fs_pass(
+            encoder,
+            "m2-depth-resolve",
+            dpipe,
+            &depth_bg,
+            &targets.depth_r32_view,
+        );
 
         // 2. GTAO + Bilateral Blur
         let gtao_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -597,7 +611,13 @@ impl ScreenFxPipeline {
                 },
             ],
         });
-        run_fs_pass(encoder, "m2-gtao", &self.gtao_pipe, &gtao_bg, &targets.gtao_raw_view);
+        run_fs_pass(
+            encoder,
+            "m2-gtao",
+            &self.gtao_pipe,
+            &gtao_bg,
+            &targets.gtao_raw_view,
+        );
 
         let gtao_blur_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("m2-gtao-blur-bg"),
@@ -660,7 +680,13 @@ impl ScreenFxPipeline {
                 },
             ],
         });
-        run_fs_pass(encoder, "m2-ssr", &self.ssr_pipe, &ssr_bg, &targets.ssr_view);
+        run_fs_pass(
+            encoder,
+            "m2-ssr",
+            &self.ssr_pipe,
+            &ssr_bg,
+            &targets.ssr_view,
+        );
 
         // 3b. Bilateral Spatial Denoise on SSR reflections (eliminates hit/miss water confetti)
         let ssr_blur_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -929,7 +955,13 @@ impl ScreenFxPipeline {
                     },
                 ],
             });
-            run_fs_pass(encoder, "m2-dof", &self.dof_pipe, &dof_bg, &targets.dof_hdr_view);
+            run_fs_pass(
+                encoder,
+                "m2-dof",
+                &self.dof_pipe,
+                &dof_bg,
+                &targets.dof_hdr_view,
+            );
             (&targets.dof_hdr_tex, &targets.dof_hdr_view)
         } else {
             (&targets.composite_hdr_tex, &targets.composite_hdr_view)

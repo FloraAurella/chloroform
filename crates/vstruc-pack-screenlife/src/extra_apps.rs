@@ -70,7 +70,12 @@ fn emit_app_frame(
     });
     layers.push(simple_text(
         title,
-        NormRect::new(rect.x + 0.010, rect.y + 0.006, rect.w - 0.075, title_h - 0.006),
+        NormRect::new(
+            rect.x + 0.010,
+            rect.y + 0.006,
+            rect.w - 0.075,
+            title_h - 0.006,
+        ),
         12.4,
         Rgba::rgb(255, 255, 255),
         TextAlign::Left,
@@ -239,7 +244,12 @@ pub(crate) fn emit_mail_window(state: &DesktopState, layers: &mut Vec<Layer>) {
         None,
     ));
     layers.push(Layer::SolidRect {
-        rect: NormRect::new(right_x + pad, body.y + 0.084, right_w - pad * 2.0, 1.0 / REF_H),
+        rect: NormRect::new(
+            right_x + pad,
+            body.y + 0.084,
+            right_w - pad * 2.0,
+            1.0 / REF_H,
+        ),
         color: Rgba::rgb(224, 228, 236),
         border_color: None,
         border_width: 0.0,
@@ -359,7 +369,9 @@ pub(crate) fn emit_music_player_window(state: &DesktopState, layers: &mut Vec<La
         ));
     }
     layers.push(ornament(
-        format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 58">{eq_bars}</svg>"##),
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 58">{eq_bars}</svg>"##
+        ),
         NormRect::new(body.x + 0.082, body.y + 0.088, body.w - 0.10, 0.056),
     ));
 
@@ -424,7 +436,12 @@ pub(crate) fn emit_music_player_window(state: &DesktopState, layers: &mut Vec<La
     if let Some(lyric) = &mp.lyric_line {
         layers.push(simple_text(
             lyric,
-            NormRect::new(body.x + 0.016, body.y + body.h - 0.036, body.w - 0.032, 0.026),
+            NormRect::new(
+                body.x + 0.016,
+                body.y + body.h - 0.036,
+                body.w - 0.032,
+                0.026,
+            ),
             12.0,
             if is_mac {
                 Rgba::rgb(46, 102, 200)
@@ -643,7 +660,11 @@ pub(crate) fn emit_chat_app_window(state: &DesktopState, layers: &mut Vec<Layer>
         visible_end: 1.0,
     });
     layers.push(simple_text(
-        if is_imessage { "iMessage" } else { "输入消息…" },
+        if is_imessage {
+            "iMessage"
+        } else {
+            "输入消息…"
+        },
         NormRect::new(body.x + 0.028, iy + 0.009, body.w - 0.056, 0.024),
         12.0,
         Rgba::rgb(156, 158, 166),
@@ -793,30 +814,25 @@ pub(crate) fn emit_table_window(
     let gutter_w = 0.028;
     let data_w = (body.w - gutter_w).max(0.10);
     // Compute normalized column widths
-    let weights: Vec<f32> = if tb.col_widths.len() == ncols
-        && tb.col_widths.iter().all(|w| *w > 0.0)
-    {
-        tb.col_widths.clone()
-    } else {
-        // Smart auto-proportion based on max text length in each column
-        (0..ncols)
-            .map(|c| {
-                let head_len = tb
-                    .columns
-                    .get(c)
-                    .map(|s| s.chars().count())
-                    .unwrap_or(4);
-                let max_cell = tb
-                    .rows
-                    .iter()
-                    .filter_map(|r| r.get(c))
-                    .map(|s| s.chars().count())
-                    .max()
-                    .unwrap_or(4);
-                (head_len.max(max_cell).clamp(4, 24)) as f32
-            })
-            .collect()
-    };
+    let weights: Vec<f32> =
+        if tb.col_widths.len() == ncols && tb.col_widths.iter().all(|w| *w > 0.0) {
+            tb.col_widths.clone()
+        } else {
+            // Smart auto-proportion based on max text length in each column
+            (0..ncols)
+                .map(|c| {
+                    let head_len = tb.columns.get(c).map(|s| s.chars().count()).unwrap_or(4);
+                    let max_cell = tb
+                        .rows
+                        .iter()
+                        .filter_map(|r| r.get(c))
+                        .map(|s| s.chars().count())
+                        .max()
+                        .unwrap_or(4);
+                    (head_len.max(max_cell).clamp(4, 24)) as f32
+                })
+                .collect()
+        };
     let w_sum: f32 = weights.iter().sum::<f32>().max(1.0);
     let col_ws: Vec<f32> = weights.iter().map(|w| data_w * (*w / w_sum)).collect();
     let mut col_xs = Vec::with_capacity(ncols);
@@ -976,7 +992,11 @@ pub(crate) fn emit_table_window(
             rect: NormRect::new(body.x, ry + 0.008, gutter_w, rh - 0.008),
             font_size: 10.6,
             line_height: 1.3,
-            color: if is_alert { row_fg } else { Rgba::rgb(112, 120, 134) },
+            color: if is_alert {
+                row_fg
+            } else {
+                Rgba::rgb(112, 120, 134)
+            },
             font_family: None,
             bold: is_alert,
             align: TextAlign::Center,
@@ -1211,7 +1231,11 @@ pub(crate) fn build_text_card_layers(
 
     // Measure vertical layout cleanly so everything sits centered with generous breathing room
     let body_w = 0.78;
-    let headline_size = if headline.chars().count() > 28 { 32.0 } else { 40.0 };
+    let headline_size = if headline.chars().count() > 28 {
+        32.0
+    } else {
+        40.0
+    };
     let headline_h = measure_norm_h(tc, headline, body_w, headline_size, 1.42, true).max(0.08);
     let kicker_h = if kicker.is_some() { 0.048 } else { 0.0 };
     let jump_h = if time_jump.is_some() { 0.092 } else { 0.0 };
@@ -1567,7 +1591,12 @@ pub(crate) fn build_phone_chat_layers(
     let foot_h = 0.046;
     let msg_area_y = hdr_y + hdr_h + 0.012;
     let msg_area_h = (ph - sb_h - hdr_h - foot_h - 0.020).max(0.20);
-    let msg_clip = Some(NormRect::new(px + 0.004, hdr_y + hdr_h, pw - 0.008, msg_area_h + 0.014));
+    let msg_clip = Some(NormRect::new(
+        px + 0.004,
+        hdr_y + hdr_h,
+        pw - 0.008,
+        msg_area_h + 0.014,
+    ));
     let mut cy = msg_area_y;
     let total_msgs = messages.len().max(1);
 
@@ -1637,7 +1666,11 @@ pub(crate) fn build_phone_chat_layers(
 
         layers.push(Layer::RoundedRect {
             rect: NormRect::new(bx, cy, bw, bh),
-            radius_px: if style == PhoneChatStyle::NokiaSms { 4.0 } else { 9.0 },
+            radius_px: if style == PhoneChatStyle::NokiaSms {
+                4.0
+            } else {
+                9.0
+            },
             color: bubble_bg,
             gradient_end_color: None,
             border_color: Some(bubble_bd),

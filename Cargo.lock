@@ -1953,7 +1953,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vstruc-audio"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "hound",
@@ -1964,7 +1964,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-cli"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-core"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "schemars",
@@ -1998,7 +1998,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-pack-analog"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "schemars",
@@ -2011,7 +2011,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-pack-cinema3d"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "schemars",
@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-pack-screenlife"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "image",
@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-render"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "cosmic-text",
@@ -2058,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-render3d"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "vstruc-sandbox"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "fs2",

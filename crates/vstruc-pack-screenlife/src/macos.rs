@@ -143,7 +143,10 @@ pub fn emit_macos_menubar(state: &DesktopState, layers: &mut Vec<Layer>) {
         Some(Rgba::new(255, 255, 255, 150)),
         None,
     ));
-    layers.push(ornament(SVG_MAC_SPOTLIGHT, px_rect(1252.0, 0.0, 28.0, 25.0)));
+    layers.push(ornament(
+        SVG_MAC_SPOTLIGHT,
+        px_rect(1252.0, 0.0, 28.0, 25.0),
+    ));
 }
 
 /// Renders classic Mac OS X right-aligned desktop icons (supports unlimited selective icons + project assets_lib!).
@@ -186,7 +189,8 @@ pub fn emit_macos_dock(state: &DesktopState, layers: &mut Vec<Layer>) {
     let icon_sz = 44.0f32;
     let gap = 11.0f32;
     let total_icons = apps.len() + 1; // + Trash on right
-    let inner_w = total_icons as f32 * icon_sz + (total_icons.saturating_sub(1)) as f32 * gap + 18.0;
+    let inner_w =
+        total_icons as f32 * icon_sz + (total_icons.saturating_sub(1)) as f32 * gap + 18.0;
     let dock_w = (inner_w + 36.0).clamp(240.0, 980.0);
     let dock_x = (REF_W - dock_w) * 0.5;
     let dock_y = REF_H - 64.0;
@@ -227,7 +231,12 @@ pub fn emit_macos_dock(state: &DesktopState, layers: &mut Vec<Layer>) {
             "browser" => "safari",
             other => other,
         };
-        emit_resolved_icon(state, icon_key, px_rect(cur_x, icon_y, icon_sz, icon_sz), layers);
+        emit_resolved_icon(
+            state,
+            icon_key,
+            px_rect(cur_x, icon_y, icon_sz, icon_sz),
+            layers,
+        );
 
         // Glowing blue-white active indicator dot under open apps
         if is_app_open(state, app_id) {
@@ -250,7 +259,12 @@ pub fn emit_macos_dock(state: &DesktopState, layers: &mut Vec<Layer>) {
         border_width: 0.0,
     });
     cur_x += 12.0;
-    emit_resolved_icon(state, "trash_full", px_rect(cur_x, icon_y, icon_sz, icon_sz), layers);
+    emit_resolved_icon(
+        state,
+        "trash_full",
+        px_rect(cur_x, icon_y, icon_sz, icon_sz),
+        layers,
+    );
 }
 
 fn is_app_open(state: &DesktopState, app_id: &str) -> bool {
@@ -359,7 +373,12 @@ pub fn emit_macos_window_frame(
         None,
     ));
 
-    px_rect(x + 1.0, y + title_h, (w - 2.0).max(20.0), (h - title_h - 1.0).max(20.0))
+    px_rect(
+        x + 1.0,
+        y + title_h,
+        (w - 2.0).max(20.0),
+        (h - title_h - 1.0).max(20.0),
+    )
 }
 
 /// Renders classic translucent Mac OS X native Pinyin IME candidate floating bar with edge clamping.
@@ -372,7 +391,12 @@ pub fn emit_macos_ime_popup(
     tc: &mut TextCompiler,
     layers: &mut Vec<Layer>,
 ) {
-    let cands_joined = choices.iter().take(5).cloned().collect::<Vec<_>>().join("   ");
+    let cands_joined = choices
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("   ");
     let (cw, _) = tc.measure_text_bounds(&cands_joined, 4096., 13.0, 1.35, Some("cjk-sans"), false);
     let (pw, _) = tc.measure_text_bounds(pinyin, 4096., 12.2, 1.35, Some("cjk-sans"), false);
     let box_w = (cw.max(pw) + 46.0).clamp(180.0, 390.0) / REF_W;
@@ -470,7 +494,12 @@ pub fn emit_macos_ime_popup(
         layers.push(Layer::TextBox {
             reading_role: None,
             text: choice.clone(),
-            rect: NormRect::new(cx + 4.0 / REF_W, cy + 2.0 / REF_H, pill_w - 4.0 / REF_W, 18.0 / REF_H),
+            rect: NormRect::new(
+                cx + 4.0 / REF_W,
+                cy + 2.0 / REF_H,
+                pill_w - 4.0 / REF_W,
+                18.0 / REF_H,
+            ),
             font_size: 12.6,
             line_height: 1.25,
             color: if idx == 0 {

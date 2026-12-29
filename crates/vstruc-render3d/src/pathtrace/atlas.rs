@@ -54,14 +54,14 @@ impl PtAtlasBudget {
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct GpuPtMaterial {
     pub base_color: [f32; 4],
-    pub emissive_uv: [f32; 4],   // rgb = emissive linear, w = uv_scale
-    pub pbr_params: [f32; 4],    // x = roughness, y = metallic, z = ior, w = transmission
-    pub coat_params: [f32; 4],   // x = clearcoat, y = clearcoat_roughness, z = absorption_distance, w = shading_model_id
-    pub albedo_rect: [f32; 4],   // [u0, v0, du, dv] in page; du == 0 => solid white
-    pub normal_rect: [f32; 4],   // [u0, v0, du, dv] in page; du == 0 => flat normal
-    pub orm_rect: [f32; 4],      // [u0, v0, du, dv] in page; du == 0 => [1, 1, 1]
+    pub emissive_uv: [f32; 4],    // rgb = emissive linear, w = uv_scale
+    pub pbr_params: [f32; 4],     // x = roughness, y = metallic, z = ior, w = transmission
+    pub coat_params: [f32; 4], // x = clearcoat, y = clearcoat_roughness, z = absorption_distance, w = shading_model_id
+    pub albedo_rect: [f32; 4], // [u0, v0, du, dv] in page; du == 0 => solid white
+    pub normal_rect: [f32; 4], // [u0, v0, du, dv] in page; du == 0 => flat normal
+    pub orm_rect: [f32; 4],    // [u0, v0, du, dv] in page; du == 0 => [1, 1, 1]
     pub emissive_rect: [f32; 4], // [u0, v0, du, dv] in albedo pages; du == 0 => solid white
-    pub page_ids: [u32; 4],      // [albedo_page, normal_page, orm_page, emissive_page]
+    pub page_ids: [u32; 4],    // [albedo_page, normal_page, orm_page, emissive_page]
     pub layers: SurfaceLayersGpu, // M11: 8 × vec4<f32> shared verbatim with Raster PBR
 }
 
@@ -175,11 +175,10 @@ fn resample_rgba_bilinear(tex: &CpuTexture, dw: u32, dh: u32) -> Vec<u8> {
             let mut acc = [0.0f32; 4];
             let mut count = 0.0f32;
             for ty in 0..tap_y {
-                let sy = ((y0 + (ty as f32 + 0.5) * (sy_scale / tap_y as f32)) as u32)
-                    .min(sh - 1);
+                let sy = ((y0 + (ty as f32 + 0.5) * (sy_scale / tap_y as f32)) as u32).min(sh - 1);
                 for tx in 0..tap_x {
-                    let sx = ((x0 + (tx as f32 + 0.5) * (sx_scale / tap_x as f32)) as u32)
-                        .min(sw - 1);
+                    let sx =
+                        ((x0 + (tx as f32 + 0.5) * (sx_scale / tap_x as f32)) as u32).min(sw - 1);
                     let i = ((sy * sw + sx) * 4) as usize;
                     for c in 0..4 {
                         acc[c] += tex.rgba[i + c] as f32;
@@ -332,7 +331,10 @@ impl TieredPageAtlas {
                 "hero_page_budget_exceeded (max_pages={}); demoted {}x{} to common page {}x{}",
                 self.budget.max_pages, tex.width, tex.height, tw_common, th_common
             ));
-        } else if want_hero && self.budget.max_pages <= 1 && (tex.width > max_tile_common || tex.height > max_tile_common) {
+        } else if want_hero
+            && self.budget.max_pages <= 1
+            && (tex.width > max_tile_common || tex.height > max_tile_common)
+        {
             demotion_note = Some(format!(
                 "quality_preview_budget: hero texture {}x{} downscaled to common page {}x{}",
                 tex.width, tex.height, tw_common, th_common
@@ -509,7 +511,13 @@ pub fn pack_pt_materials_cpu(
 
         let slots: [(&str, &CpuTexture, &InsertOutcome, &str, usize); 4] = [
             ("albedo", &m.albedo_tex, &alb, "RGB=albedo_srgb, A=alpha", 0),
-            ("normal", &m.normal_tex, &nrm, "RGB=tangent_normal_linear", 1),
+            (
+                "normal",
+                &m.normal_tex,
+                &nrm,
+                "RGB=tangent_normal_linear",
+                1,
+            ),
             ("orm", &m.orm_tex, &orm, "R=AO, G=roughness, B=metallic", 2),
             ("emissive", &m.emissive_tex, &ems, "RGB=emissive_srgb", 3),
         ];
@@ -531,7 +539,11 @@ pub fn pack_pt_materials_cpu(
                 source_width: tex.width,
                 source_height: tex.height,
                 source_bytes: src_bytes,
-                srgb_or_linear: if tex.srgb { "srgb".into() } else { "linear".into() },
+                srgb_or_linear: if tex.srgb {
+                    "srgb".into()
+                } else {
+                    "linear".into()
+                },
                 channel_semantics: semantics.into(),
                 runtime_width: out.actual_w,
                 runtime_height: out.actual_h,
@@ -680,8 +692,15 @@ mod tests {
 
         let (gpu_mats, alb, _, _, tex_rep, pack_rep) =
             pack_pt_materials_cpu(&[mat], Quality3dPreset::Standard);
-        assert_eq!(alb.page_count(), 2, "Standard should allocate 1 Hero page on Layer 1");
-        assert_eq!(gpu_mats[0].page_ids[0], 1, "Hero albedo must sit on Hero Page 1");
+        assert_eq!(
+            alb.page_count(),
+            2,
+            "Standard should allocate 1 Hero page on Layer 1"
+        );
+        assert_eq!(
+            gpu_mats[0].page_ids[0], 1,
+            "Hero albedo must sit on Hero Page 1"
+        );
         assert_eq!(tex_rep[0].source_width, 2048);
         assert!(
             tex_rep[0].runtime_width >= 2040,
@@ -728,9 +747,16 @@ mod tests {
             let r = atlas.insert(tex, false);
             if r.overflow {
                 saw_overflow = true;
-                assert!(r.overflow_reason.as_deref().unwrap_or("").contains("atlas_pages_full"));
+                assert!(r
+                    .overflow_reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("atlas_pages_full"));
             }
         }
-        assert!(saw_overflow, "exhausting all pages must report explicit overflow");
+        assert!(
+            saw_overflow,
+            "exhausting all pages must report explicit overflow"
+        );
     }
 }

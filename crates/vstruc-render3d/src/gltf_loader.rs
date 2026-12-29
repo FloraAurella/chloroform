@@ -364,7 +364,11 @@ fn parse_gltf_document(
         // M5: Parse standard glTF 2.0 KHR PBR extensions emitted by Three.js GLTFExporter & Blender
         let em_strength = mat.emissive_strength().unwrap_or(1.0).max(0.0);
         let ef = mat.emissive_factor();
-        let mut emissive = [ef[0] * em_strength, ef[1] * em_strength, ef[2] * em_strength];
+        let mut emissive = [
+            ef[0] * em_strength,
+            ef[1] * em_strength,
+            ef[2] * em_strength,
+        ];
         let mut ior = mat.ior().unwrap_or(1.5).clamp(1.0, 2.8);
         let mut transmission = mat
             .transmission()
@@ -585,7 +589,9 @@ fn parse_gltf_document(
                     }
                 }
                 if let Some(layers_val) = chl.get("layers") {
-                    if let Ok(parsed) = serde_json::from_value::<SurfaceLayers3dSpec>(layers_val.clone()) {
+                    if let Ok(parsed) =
+                        serde_json::from_value::<SurfaceLayers3dSpec>(layers_val.clone())
+                    {
                         surface_layers_override = Some(parsed);
                     }
                 }
@@ -799,9 +805,8 @@ fn parse_gltf_document(
             }
 
             let tangents: Option<Vec<[f32; 4]>> = reader.read_tangents().map(|it| it.collect());
-            let authored_colors: Option<Vec<[f32; 4]>> = reader
-                .read_colors(0)
-                .map(|r| r.into_rgba_f32().collect());
+            let authored_colors: Option<Vec<[f32; 4]>> =
+                reader.read_colors(0).map(|r| r.into_rgba_f32().collect());
             let joints: Vec<[u32; 4]> = reader
                 .read_joints(0)
                 .map(|r| {
@@ -851,9 +856,9 @@ fn parse_gltf_document(
             }
             // M11: Auto-bake geometric convex curvature (R) & concave cavity (G) whenever COLOR_0
             // is absent or left R/G untouched (so spatial masks painted in B/A still get geometric wear/cavity!).
-            let has_explicit_rg = authored_colors.as_ref().is_some_and(|cols| {
-                cols.iter().any(|c| c[0] > 0.002 || c[1] > 0.002)
-            });
+            let has_explicit_rg = authored_colors
+                .as_ref()
+                .is_some_and(|cols| cols.iter().any(|c| c[0] > 0.002 || c[1] > 0.002));
             if !has_explicit_rg {
                 bake_vertex_curvature_and_cavity(&mut vertices, &indices);
             }

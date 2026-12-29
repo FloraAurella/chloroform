@@ -119,7 +119,10 @@ fn sha256_file(path: &Path) -> Result<String> {
 fn validate_safe_rel_path(rel: &str) -> Result<PathBuf> {
     ensure!(!rel.trim().is_empty(), "Empty relative asset path");
     let p = Path::new(rel);
-    ensure!(!p.is_absolute(), "Absolute path not allowed in preset bundle: {rel}");
+    ensure!(
+        !p.is_absolute(),
+        "Absolute path not allowed in preset bundle: {rel}"
+    );
     for comp in p.components() {
         match comp {
             Component::Normal(_) | Component::CurDir => {}
@@ -208,7 +211,11 @@ pub fn export_preset_bundle(
             .status()
             .context("Failed invoking `tar` to create preset archive")?;
         let _ = std::fs::remove_dir_all(&staging);
-        ensure!(status.success(), "tar failed while creating {}", dest.display());
+        ensure!(
+            status.success(),
+            "tar failed while creating {}",
+            dest.display()
+        );
     }
 
     Ok(ExportPresetResult {
@@ -251,10 +258,7 @@ pub fn import_preset_bundle(
             }
             validate_safe_rel_path(trimmed)?;
         }
-        let tmp = std::env::temp_dir().join(format!(
-            "vstruc_preset_import_{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("vstruc_preset_import_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp)?;
         let status = Command::new("tar")
@@ -383,10 +387,16 @@ pub fn import_preset_bundle(
 pub fn discover_installed_presets(project_dir: Option<&Path>) -> Vec<InstalledPresetInfo> {
     let mut dirs: Vec<(PresetInstallScope, PathBuf)> = Vec::new();
     if let Some(pd) = project_dir {
-        dirs.push((PresetInstallScope::Project, pd.join(".vstruc").join("presets")));
+        dirs.push((
+            PresetInstallScope::Project,
+            pd.join(".vstruc").join("presets"),
+        ));
     }
     if let Ok(cwd) = std::env::current_dir() {
-        dirs.push((PresetInstallScope::Workspace, cwd.join(".vstruc").join("presets")));
+        dirs.push((
+            PresetInstallScope::Workspace,
+            cwd.join(".vstruc").join("presets"),
+        ));
     }
     if let Ok(home) = std::env::var("HOME") {
         dirs.push((

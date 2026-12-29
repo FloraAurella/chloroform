@@ -444,7 +444,9 @@ pub fn render_preview_frames(
         .filter_map(|req| {
             let &sub_idx = index_map.get(&req.clip_idx)?;
             let cc = &bank.clips[sub_idx];
-            let local_frame = req.local_frame.min(cc.resolved.frame_count.saturating_sub(1));
+            let local_frame = req
+                .local_frame
+                .min(cc.resolved.frame_count.saturating_sub(1));
             let global_frame = req.global_frame;
             let clip_progress = (local_frame as f32) / (cc.resolved.frame_count.max(1) as f32);
 
