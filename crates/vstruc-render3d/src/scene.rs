@@ -3,6 +3,7 @@
 use crate::context::GpuContext;
 use crate::gltf_loader::{load_gltf_asset, LoadedGltfAsset};
 use crate::ibl::{BakedIbl, IblBaker};
+use crate::look::{load_cube_lut_file, upload_gpu_lut_3d, GpuLut3d};
 use crate::material::{apply_material_override, build_material_from_spec, CpuMaterial, CpuTexture};
 use crate::mesh::{
     build_parametric_mesh, make_box, make_cylinder, make_plane, make_sphere, CpuMesh,
@@ -46,6 +47,7 @@ pub struct GpuMesh {
 
 pub struct GpuMaterial {
     pub bind_group: wgpu::BindGroup,
+    pub is_transmissive: bool,
     pub _uniform_buf: wgpu::Buffer,
     pub _textures: Vec<wgpu::Texture>,
 }
@@ -138,6 +140,8 @@ pub struct PreparedScene {
     pub scene_radius: f32,
     /// Optional shot-local SAH BVH override (only built when shot adds extra geometry on top of a shared world).
     pub pathtrace_override: Option<PreparedPathtraceData>,
+    /// M6: Optional custom `.cube` 3D LUT texture uploaded to GPU for hardware trilinear color grading.
+    pub lut_3d: Option<GpuLut3d>,
 }
 
 impl PreparedScene {
@@ -529,8 +533,11 @@ pub fn upload_gpu_material(
         ],
     });
 
+    let is_transmissive =
+        mat.shading_model == ShadingModel3d::ClearcoatGlass || mat.transmission > 0.05;
     GpuMaterial {
         bind_group,
+        is_transmissive,
         _uniform_buf: uniform_buf,
         _textures: vec![albedo, normal, orm, emissive],
     }
@@ -955,6 +962,18 @@ pub fn prepare_scene(
         .unwrap_or(world.bounds_radius)
         .clamp(10.0, 80.0);
 
+    let lut_3d = if let Some(lut_rel) = &spec.post.lut_path {
+        let resolved = if lut_rel.is_absolute() {
+            lut_rel.clone()
+        } else {
+            base_dir.join(lut_rel)
+        };
+        let parsed = load_cube_lut_file(&resolved)?;
+        Some(upload_gpu_lut_3d(ctx, "scene-custom-lut3d", &parsed))
+    } else {
+        None
+    };
+
     let has_extra_geom = !extra_static_items.is_empty() || !extra_gltf_objects.is_empty();
     let mut prepared = PreparedScene {
         spec: spec.clone(),
@@ -968,6 +987,7 @@ pub fn prepare_scene(
         scene_center: focus,
         scene_radius: radius,
         pathtrace_override: None,
+        lut_3d,
     };
 
     // Reuse world's prebuilt SAH-BVH when shot adds zero extra geometry!

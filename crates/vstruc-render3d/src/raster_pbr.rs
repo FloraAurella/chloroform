@@ -6,7 +6,7 @@ use crate::backend::{FrameRenderRequest, RenderBackend};
 use crate::context::GpuContext;
 use crate::math::{evaluate_camera, evaluate_object_transform};
 use crate::mesh::Vertex3d;
-use crate::post::{PostProcessor, PostTargets};
+use crate::post::{PostProcessor, PostRenderInput, PostTargets};
 use crate::scene::{compute_lightning_flash, select_active_lights, GpuMesh, PreparedScene};
 use crate::screen_fx::{ScreenFxPipeline, ScreenFxTargets, ScreenFxUniformsGpu};
 use crate::vfx::SceneVfxPipeline;
@@ -33,6 +33,7 @@ struct FrameUniformsGpu {
     spot_light_vp: [[f32; 4]; 4],
     shadow_params: [f32; 4],
     extra_params: [f32; 4],
+    extra_params2: [f32; 4],
 }
 
 #[repr(C)]
@@ -83,6 +84,10 @@ struct RenderTargetSet {
     dir_shadow_view: wgpu::TextureView,
     _spot_shadow_tex: wgpu::Texture,
     spot_shadow_view: wgpu::TextureView,
+    glass_hdr_tex: wgpu::Texture,
+    glass_hdr_view: wgpu::TextureView,
+    _glass_depth_tex: wgpu::Texture,
+    glass_depth_view: wgpu::TextureView,
     screen_fx_targets: ScreenFxTargets,
     post_targets: PostTargets,
 }
@@ -206,6 +211,38 @@ impl RenderTargetSet {
         };
         let (dir_shadow_tex, dir_shadow_view) = make_shadow("dir-shadow-map");
         let (spot_shadow_tex, spot_shadow_view) = make_shadow("spot-shadow-map");
+        let glass_hdr_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("m7-glass-hdr"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let glass_hdr_view = glass_hdr_tex.create_view(&Default::default());
+        let glass_depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("m7-glass-depth"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let glass_depth_view = glass_depth_tex.create_view(&Default::default());
         let screen_fx_targets = ScreenFxTargets::new(device, width, height);
         let post_targets = PostTargets::new(device, width, height);
 
@@ -228,6 +265,10 @@ impl RenderTargetSet {
             dir_shadow_view,
             _spot_shadow_tex: spot_shadow_tex,
             spot_shadow_view,
+            glass_hdr_tex,
+            glass_hdr_view,
+            _glass_depth_tex: glass_depth_tex,
+            glass_depth_view,
             screen_fx_targets,
             post_targets,
         }
@@ -246,15 +287,18 @@ pub struct PbrRasterBackend {
     pub mat_bgl: wgpu::BindGroupLayout,
     pub mat_sampler: wgpu::Sampler,
     frame_bgl: wgpu::BindGroupLayout,
+    glass_frame_bgl: wgpu::BindGroupLayout,
     object_bgl: wgpu::BindGroupLayout,
     sky_bgl: wgpu::BindGroupLayout,
     shadow_light_bgl: wgpu::BindGroupLayout,
     pbr_pipe_1x: wgpu::RenderPipeline,
     pbr_pipe_4x: wgpu::RenderPipeline,
+    glass_pipe: wgpu::RenderPipeline,
     sky_pipe_1x: wgpu::RenderPipeline,
     sky_pipe_4x: wgpu::RenderPipeline,
     shadow_pipe: wgpu::RenderPipeline,
     shadow_sampler: wgpu::Sampler,
+    glass_lin_sampler: wgpu::Sampler,
     frame_ubuf: wgpu::Buffer,
     lights_ubuf: wgpu::Buffer,
     dir_shadow_ubuf: wgpu::Buffer,
@@ -284,6 +328,18 @@ impl PbrRasterBackend {
             label: Some("vstruc-shadow-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/shadow.wgsl").into()),
         });
+        let glass_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vstruc-m7-glass-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/glass.wgsl").into()),
+        });
+        let glass_lin_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("m7-glass-lin-sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
 
         let mat_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("pbr-mat-sampler"),
@@ -293,7 +349,7 @@ impl PbrRasterBackend {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::FilterMode::Linear,
-            anisotropy_clamp: 8,
+            anisotropy_clamp: 16,
             ..Default::default()
         });
 
@@ -559,6 +615,136 @@ impl PbrRasterBackend {
             bind_group_layouts: &[&frame_bgl, &object_bgl, &mat_bgl],
             push_constant_ranges: &[],
         });
+
+        // M7: Forward Refractive Wet Glass Bind Group Layout & Pipeline
+        let glass_frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("m7-glass-frame-bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let glass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("m7-glass-pipeline-layout"),
+            bind_group_layouts: &[&glass_frame_bgl, &object_bgl, &mat_bgl],
+            push_constant_ranges: &[],
+        });
+        let glass_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("m7-glass-pipeline"),
+            layout: Some(&glass_layout),
+            vertex: wgpu::VertexState {
+                module: &glass_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Vertex3d::layout()],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &glass_shader,
+                entry_point: Some("fs_glass"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
         let make_pbr_pipe = |samples: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("pbr-pipeline"),
@@ -751,15 +937,18 @@ impl PbrRasterBackend {
             mat_bgl,
             mat_sampler,
             frame_bgl,
+            glass_frame_bgl,
             object_bgl,
             sky_bgl,
             shadow_light_bgl,
             pbr_pipe_1x,
             pbr_pipe_4x,
+            glass_pipe,
             sky_pipe_1x,
             sky_pipe_4x,
             shadow_pipe,
             shadow_sampler,
+            glass_lin_sampler,
             frame_ubuf,
             lights_ubuf,
             dir_shadow_ubuf,
@@ -1022,6 +1211,12 @@ impl RenderBackend for PbrRasterBackend {
                 scene.spec.environment.starfield_intensity,
                 scene.spec.environment.aurora_intensity,
                 lightning_flash,
+            ],
+            extra_params2: [
+                scene.spec.environment.rain_intensity,
+                req.width as f32,
+                req.height as f32,
+                1.0,
             ],
         };
         queue.write_buffer(&self.frame_ubuf, 0, bytemuck::bytes_of(&frame_u));
@@ -1340,8 +1535,16 @@ impl RenderBackend for PbrRasterBackend {
             });
             spass.set_pipeline(&self.shadow_pipe);
             spass.set_bind_group(0, &dir_shadow_bg, &[]);
+            let max_mat_idx = scene.material_count().saturating_sub(1);
             for (di, d) in draws.iter().enumerate() {
                 if !d.cast_shadow {
+                    continue;
+                }
+                if scene
+                    .material(d.material_index.min(max_mat_idx))
+                    .map(|m| m.is_transmissive)
+                    .unwrap_or(false)
+                {
                     continue;
                 }
                 spass.set_bind_group(1, &obj_bgs[di], &[d.dynamic_offset]);
@@ -1369,8 +1572,16 @@ impl RenderBackend for PbrRasterBackend {
             });
             spass.set_pipeline(&self.shadow_pipe);
             spass.set_bind_group(0, &spot_shadow_bg, &[]);
+            let max_mat_idx = scene.material_count().saturating_sub(1);
             for (di, d) in draws.iter().enumerate() {
                 if !d.cast_shadow {
+                    continue;
+                }
+                if scene
+                    .material(d.material_index.min(max_mat_idx))
+                    .map(|m| m.is_transmissive)
+                    .unwrap_or(false)
+                {
                     continue;
                 }
                 spass.set_bind_group(1, &obj_bgs[di], &[d.dynamic_offset]);
@@ -1453,6 +1664,9 @@ impl RenderBackend for PbrRasterBackend {
                 let mat = scene
                     .material(d.material_index.min(max_mat_idx))
                     .expect("at least one material");
+                if mat.is_transmissive {
+                    continue;
+                }
                 rpass.set_bind_group(1, &obj_bgs[di], &[d.dynamic_offset]);
                 rpass.set_bind_group(2, &mat.bind_group, &[]);
                 rpass.set_vertex_buffer(0, d.mesh.vertex_buf.slice(..));
@@ -1518,7 +1732,7 @@ impl RenderBackend for PbrRasterBackend {
                 1.0 / targets.shadow_size as f32,
             ],
         };
-        let final_hdr_view = self.screen_fx.encode_all(
+        let (screen_fx_tex, screen_fx_view) = self.screen_fx.encode_all(
             device,
             queue,
             &mut encoder,
@@ -1533,6 +1747,109 @@ impl RenderBackend for PbrRasterBackend {
             &self.shadow_sampler,
             &targets.screen_fx_targets,
         );
+
+        // 7.2 Milestone 7: Forward Refractive Wet Glass Pass (Screen-Space Refraction + Raindrops + Fresnel!)
+        let max_mat_idx = scene.material_count().saturating_sub(1);
+        let has_glass = draws.iter().any(|d| {
+            scene
+                .material(d.material_index.min(max_mat_idx))
+                .map(|m| m.is_transmissive)
+                .unwrap_or(false)
+        });
+        let final_hdr_view = if has_glass {
+            encoder.copy_texture_to_texture(
+                screen_fx_tex.as_image_copy(),
+                targets.glass_hdr_tex.as_image_copy(),
+                wgpu::Extent3d {
+                    width: req.width.max(1),
+                    height: req.height.max(1),
+                    depth_or_array_layers: 1,
+                },
+            );
+            let glass_frame_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("m7-glass-frame-bg"),
+                layout: &self.glass_frame_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.frame_ubuf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.lights_ubuf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&scene.ibl().irradiance_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&scene.ibl().prefilter_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&scene.ibl().brdf_lut_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::Sampler(&scene.ibl().sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::TextureView(screen_fx_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::TextureView(
+                            &targets.screen_fx_targets.depth_r32_view,
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: wgpu::BindingResource::Sampler(&self.glass_lin_sampler),
+                    },
+                ],
+            });
+            let mut gpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("m7-refractive-wet-glass-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.glass_hdr_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.glass_depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            gpass.set_pipeline(&self.glass_pipe);
+            gpass.set_bind_group(0, &glass_frame_bg, &[]);
+            for (di, d) in draws.iter().enumerate() {
+                let mat = scene
+                    .material(d.material_index.min(max_mat_idx))
+                    .expect("at least one material");
+                if !mat.is_transmissive {
+                    continue;
+                }
+                gpass.set_bind_group(1, &obj_bgs[di], &[d.dynamic_offset]);
+                gpass.set_bind_group(2, &mat.bind_group, &[]);
+                gpass.set_vertex_buffer(0, d.mesh.vertex_buf.slice(..));
+                gpass.set_index_buffer(d.mesh.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                gpass.draw_indexed(0..d.mesh.index_count, 0, 0..1);
+            }
+            &targets.glass_hdr_view
+        } else {
+            screen_fx_view
+        };
 
         // 7.5 Milestone 5: Unified Depth-Tested GPU 3D Venue VFX (Snow, Rain, Smoke, Embers, Dust, Mist)
         if !scene.spec.vfx.is_empty() {
@@ -1555,14 +1872,23 @@ impl RenderBackend for PbrRasterBackend {
             );
         }
 
-        // 8. Bloom + Exposure + AgX Tone Map + Copy to Staging Buffer
+        // 8. M6 Cinema HDR Optical Filters, Atmospheric Grading, 3D LUT & RGBA8 Readback
         self.post.encode_post_and_copy(
             device,
             &mut encoder,
-            final_hdr_view,
             &targets.post_targets,
-            cam.exposure_ev,
-            &scene.spec.post,
+            PostRenderInput {
+                hdr_view: final_hdr_view,
+                depth_r32_view: &targets.screen_fx_targets.depth_r32_view,
+                is_linear_depth: false,
+                cam: &cam,
+                post: &scene.spec.post,
+                post_end: scene.spec.post_end.as_ref(),
+                progress: req.progress,
+                time_sec: req.time_sec,
+                seed: scene.spec.seed,
+                lut: scene.lut_3d.as_ref(),
+            },
         );
 
         queue.submit(Some(encoder.finish()));

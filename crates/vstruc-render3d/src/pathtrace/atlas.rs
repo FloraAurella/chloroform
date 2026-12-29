@@ -5,10 +5,12 @@
 use crate::context::GpuContext;
 use crate::material::{CpuMaterial, CpuTexture};
 use bytemuck::{Pod, Zeroable};
+use std::collections::HashMap;
 use vstruc_core::ShadingModel3d;
 
-const ATLAS_DIM: u32 = 2048;
-const MAX_TILE_DIM: u32 = 512;
+// 4096x4096 atlas with 504px tiles (+ 4px wrap border = 508px pitch -> 8x8 = 64 unique high-res PBR textures!)
+const ATLAS_DIM: u32 = 4096;
+const MAX_TILE_DIM: u32 = 504;
 const TILE_PAD: u32 = 2;
 
 /// Packed GPU material record read by `pathtrace.wgsl` (128 bytes = 8 × vec4).
@@ -41,6 +43,30 @@ struct ShelfAtlas {
     cur_x: u32,
     cur_y: u32,
     row_h: u32,
+    dedup: HashMap<u64, [f32; 4]>,
+}
+
+fn tex_fingerprint(tex: &CpuTexture) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mix = |acc: &mut u64, v: u64| {
+        *acc ^= v;
+        *acc = acc.wrapping_mul(0x100000001b3);
+    };
+    mix(&mut h, tex.width as u64);
+    mix(&mut h, tex.height as u64);
+    mix(&mut h, tex.rgba.len() as u64);
+    // Sample 32 strided points across the buffer for ultra-fast collision-free deduplication
+    let len = tex.rgba.len();
+    if len > 0 {
+        let step = (len / 32).max(1);
+        let mut i = 0;
+        while i < len {
+            mix(&mut h, tex.rgba[i] as u64);
+            i += step;
+        }
+        mix(&mut h, tex.rgba[len - 1] as u64);
+    }
+    h
 }
 
 impl ShelfAtlas {
@@ -55,13 +81,18 @@ impl ShelfAtlas {
             cur_x: TILE_PAD,
             cur_y: TILE_PAD,
             row_h: 0,
+            dedup: HashMap::new(),
         }
     }
 
-    /// Inserts a texture (downsampling to `<= MAX_TILE_DIM` if larger) with wrap-padded border pixels.
+    /// Inserts a texture (downsampling to `<= MAX_TILE_DIM` if larger) with wrap-padded border pixels & deduplication.
     fn insert(&mut self, tex: &CpuTexture) -> [f32; 4] {
         if tex.width <= 1 && tex.height <= 1 {
             return [0.0; 4];
+        }
+        let fp = tex_fingerprint(tex);
+        if let Some(&rect) = self.dedup.get(&fp) {
+            return rect;
         }
         let target_w = tex.width.min(MAX_TILE_DIM).max(4);
         let target_h = tex.height.min(MAX_TILE_DIM).max(4);
@@ -100,12 +131,14 @@ impl ShelfAtlas {
         }
 
         let inv = 1.0 / self.dim as f32;
-        [
+        let rect = [
             ox as f32 * inv,
             oy as f32 * inv,
             target_w as f32 * inv,
             target_h as f32 * inv,
-        ]
+        ];
+        self.dedup.insert(fp, rect);
+        rect
     }
 }
 

@@ -1,6 +1,11 @@
-//! HDR Dual-Kawase Bloom + Physical Exposure + AgX / ACES / Reinhard Tone Mapping + RGBA8 Readback.
+//! Milestone 6 Cinema HDR Post-Processing & Optical Filter Pipeline:
+//! Dual-Kawase Bloom + Black Pro-Mist Diffusion + 35mm Halation + Anamorphic Horizontal Streaks
+//! + Depth-Based Aerial Perspective + Cinema Look Presets + 3-Way Grading + Split Toning
+//! + Hardware Trilinear `.cube` 3D LUT + Colored Vignette + Luminance-Weighted 35mm Film Grain + RGBA8 Readback.
 
 use crate::context::GpuContext;
+use crate::look::{create_identity_lut_3d, resolve_effective_post, GpuLut3d};
+use crate::math::EvaluatedCamera;
 use anyhow::{anyhow, Result};
 use bytemuck::{Pod, Zeroable};
 use vstruc_core::{Post3dSpec, ToneMapMode};
@@ -16,24 +21,58 @@ struct BloomParamsGpu {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct PostUniformsGpu {
+    inv_proj: [[f32; 4]; 4],
     params0: [f32; 4],
     params1: [f32; 4],
+    wb_grade: [f32; 4],
+    optical0: [f32; 4],
+    optical1: [f32; 4],
+    shadow_tint_s: [f32; 4],
+    highlight_tint_s: [f32; 4],
+    lift_v: [f32; 4],
+    gamma_v: [f32; 4],
+    gain_v: [f32; 4],
+    anamorphic_col: [f32; 4],
+    vignette_col: [f32; 4],
+    aerial_col_d: [f32; 4],
+    depth_cfg: [f32; 4],
+    res_info: [f32; 4],
+}
+
+pub struct PostRenderInput<'a> {
+    pub hdr_view: &'a wgpu::TextureView,
+    pub depth_r32_view: &'a wgpu::TextureView,
+    pub is_linear_depth: bool,
+    pub cam: &'a EvaluatedCamera,
+    pub post: &'a Post3dSpec,
+    pub post_end: Option<&'a Post3dSpec>,
+    pub progress: f32,
+    pub time_sec: f32,
+    pub seed: u64,
+    pub lut: Option<&'a GpuLut3d>,
 }
 
 pub struct PostProcessor {
     bloom_bgl: wgpu::BindGroupLayout,
     bloom_prefilter_pipe: wgpu::RenderPipeline,
+    promist_prefilter_pipe: wgpu::RenderPipeline,
+    anamorphic_streak_pipe: wgpu::RenderPipeline,
     bloom_down_pipe: wgpu::RenderPipeline,
     bloom_up_pipe: wgpu::RenderPipeline,
     post_bgl: wgpu::BindGroupLayout,
     post_pipe: wgpu::RenderPipeline,
     linear_sampler: wgpu::Sampler,
+    identity_lut: GpuLut3d,
 }
 
 pub struct PostTargets {
     pub width: u32,
     pub height: u32,
     bloom_mips: Vec<(wgpu::Texture, wgpu::TextureView, u32, u32)>,
+    promist_half: (wgpu::Texture, wgpu::TextureView, u32, u32),
+    promist_quarter: (wgpu::Texture, wgpu::TextureView, u32, u32),
+    anamorphic_ping: (wgpu::Texture, wgpu::TextureView, u32, u32),
+    anamorphic_pong: (wgpu::Texture, wgpu::TextureView, u32, u32),
     pub ldr_tex: wgpu::Texture,
     pub ldr_view: wgpu::TextureView,
     pub readback_buf: wgpu::Buffer,
@@ -42,15 +81,12 @@ pub struct PostTargets {
 
 impl PostTargets {
     pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
-        let mut bloom_mips = Vec::new();
-        let mut mw = (width / 2).max(2);
-        let mut mh = (height / 2).max(2);
-        for level in 0..4 {
+        let make_hdr_rt = |label: &str, w: u32, h: u32| {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(&format!("bloom-mip-{level}")),
+                label: Some(label),
                 size: wgpu::Extent3d {
-                    width: mw,
-                    height: mh,
+                    width: w.max(2),
+                    height: h.max(2),
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -62,10 +98,26 @@ impl PostTargets {
                 view_formats: &[],
             });
             let view = tex.create_view(&Default::default());
-            bloom_mips.push((tex, view, mw, mh));
+            (tex, view, w.max(2), h.max(2))
+        };
+
+        let mut bloom_mips = Vec::new();
+        let mut mw = (width / 2).max(2);
+        let mut mh = (height / 2).max(2);
+        for level in 0..4 {
+            bloom_mips.push(make_hdr_rt(&format!("bloom-mip-{level}"), mw, mh));
             mw = (mw / 2).max(2);
             mh = (mh / 2).max(2);
         }
+
+        let hw = (width / 2).max(2);
+        let hh = (height / 2).max(2);
+        let qw = (width / 4).max(2);
+        let qh = (height / 4).max(2);
+        let promist_half = make_hdr_rt("post-promist-half", hw, hh);
+        let promist_quarter = make_hdr_rt("post-promist-quarter", qw, qh);
+        let anamorphic_ping = make_hdr_rt("post-anamorphic-ping", qw, qh);
+        let anamorphic_pong = make_hdr_rt("post-anamorphic-pong", qw, qh);
 
         let ldr_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("post-ldr-rgba8"),
@@ -97,6 +149,10 @@ impl PostTargets {
             width,
             height,
             bloom_mips,
+            promist_half,
+            promist_quarter,
+            anamorphic_ping,
+            anamorphic_pong,
             ldr_tex,
             ldr_view,
             readback_buf,
@@ -109,11 +165,11 @@ impl PostProcessor {
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let bloom_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("vstruc-bloom-shader"),
+            label: Some("vstruc-bloom-optical-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/bloom.wgsl").into()),
         });
         let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("vstruc-post-agx-shader"),
+            label: Some("vstruc-post-m6-cinema-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/post_agx.wgsl").into()),
         });
 
@@ -121,6 +177,7 @@ impl PostProcessor {
             label: Some("post-linear-sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
@@ -202,8 +259,19 @@ impl PostProcessor {
             })
         };
 
+        let tex2d_f = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+
         let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("post-agx-bgl"),
+            label: Some("post-m6-bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -215,28 +283,32 @@ impl PostProcessor {
                     },
                     count: None,
                 },
+                tex2d_f(1), // hdr_tex
+                tex2d_f(2), // bloom_tex
+                tex2d_f(3), // promist_tex
+                tex2d_f(4), // anamorphic_tex
                 wgpu::BindGroupLayoutEntry {
-                    binding: 1,
+                    binding: 5, // depth_tex (R32Float unfilterable)
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 2,
+                    binding: 6, // lut_tex (3D LUT)
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D3,
                         multisampled: false,
                     },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 3,
+                    binding: 7,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
@@ -244,12 +316,12 @@ impl PostProcessor {
             ],
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("post-agx-layout"),
+            label: Some("post-m6-layout"),
             bind_group_layouts: &[&post_bgl],
             push_constant_ranges: &[],
         });
         let post_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("post-agx-pipeline"),
+            label: Some("post-m6-pipeline"),
             layout: Some(&post_layout),
             vertex: wgpu::VertexState {
                 module: &post_shader,
@@ -274,14 +346,19 @@ impl PostProcessor {
             cache: None,
         });
 
+        let identity_lut = create_identity_lut_3d(ctx);
+
         Self {
             bloom_bgl,
             bloom_prefilter_pipe: make_bloom_pipe("fs_prefilter", false),
+            promist_prefilter_pipe: make_bloom_pipe("fs_promist_prefilter", false),
+            anamorphic_streak_pipe: make_bloom_pipe("fs_anamorphic_streak", false),
             bloom_down_pipe: make_bloom_pipe("fs_downsample", false),
             bloom_up_pipe: make_bloom_pipe("fs_upsample", true),
             post_bgl,
             post_pipe,
             linear_sampler,
+            identity_lut,
         }
     }
 
@@ -289,23 +366,24 @@ impl PostProcessor {
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        hdr_view: &wgpu::TextureView,
         targets: &PostTargets,
-        exposure_ev: f32,
-        post: &Post3dSpec,
+        input: PostRenderInput<'_>,
     ) {
         use wgpu::util::DeviceExt;
+
+        let has_lut = input.lut.is_some();
+        let eff = resolve_effective_post(input.post, input.post_end, input.progress, has_lut);
 
         // 1. Bright prefilter -> bloom mip 0
         self.run_bloom_pass(
             device,
             encoder,
             &self.bloom_prefilter_pipe,
-            hdr_view,
+            input.hdr_view,
             &targets.bloom_mips[0].1,
             BloomParamsGpu {
                 texel_size: [1.0 / targets.width as f32, 1.0 / targets.height as f32],
-                threshold: post.bloom_threshold.max(0.1),
+                threshold: eff.bloom_threshold.max(0.1),
                 knee: 0.45,
             },
             wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -330,7 +408,93 @@ impl PostProcessor {
             );
         }
 
-        // 3. Additive upsample chain 3 -> 2 -> 1 -> 0
+        // 3. M6 Optional Optical Passes: Black Pro-Mist / Halation / Clarity Diffusion
+        let need_promist = eff.promist_intensity > 0.001
+            || eff.halation_intensity > 0.001
+            || eff.clarity.abs() > 0.001;
+        if need_promist {
+            self.run_bloom_pass(
+                device,
+                encoder,
+                &self.promist_prefilter_pipe,
+                input.hdr_view,
+                &targets.promist_half.1,
+                BloomParamsGpu {
+                    texel_size: [1.0 / targets.width as f32, 1.0 / targets.height as f32],
+                    threshold: 0.24,
+                    knee: 0.55,
+                },
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            );
+            self.run_bloom_pass(
+                device,
+                encoder,
+                &self.bloom_down_pipe,
+                &targets.promist_half.1,
+                &targets.promist_quarter.1,
+                BloomParamsGpu {
+                    texel_size: [
+                        1.0 / targets.promist_half.2 as f32,
+                        1.0 / targets.promist_half.3 as f32,
+                    ],
+                    threshold: 0.0,
+                    knee: 0.0,
+                },
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            );
+            self.run_bloom_pass(
+                device,
+                encoder,
+                &self.bloom_up_pipe,
+                &targets.promist_quarter.1,
+                &targets.promist_half.1,
+                BloomParamsGpu {
+                    texel_size: [
+                        1.0 / targets.promist_quarter.2 as f32,
+                        1.0 / targets.promist_quarter.3 as f32,
+                    ],
+                    threshold: 0.0,
+                    knee: 0.0,
+                },
+                wgpu::LoadOp::Load,
+            );
+        }
+
+        // 4. M6 Optional Anamorphic Horizontal Lens Flare Streak (2 wide 1D passes on quarter-res bright bloom)
+        if eff.anamorphic_flare > 0.001 {
+            let (_, ref bright_q, bw, bh) = targets.bloom_mips[1];
+            self.run_bloom_pass(
+                device,
+                encoder,
+                &self.anamorphic_streak_pipe,
+                bright_q,
+                &targets.anamorphic_ping.1,
+                BloomParamsGpu {
+                    texel_size: [1.0 / bw as f32, 1.0 / bh as f32],
+                    threshold: 1.35,
+                    knee: 0.0,
+                },
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            );
+            self.run_bloom_pass(
+                device,
+                encoder,
+                &self.anamorphic_streak_pipe,
+                &targets.anamorphic_ping.1,
+                &targets.anamorphic_pong.1,
+                BloomParamsGpu {
+                    texel_size: [
+                        1.0 / targets.anamorphic_ping.2 as f32,
+                        1.0 / targets.anamorphic_ping.3 as f32,
+                    ],
+                    threshold: 3.1,
+                    knee: 0.0,
+                },
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            );
+        }
+
+        // 5. Additive upsample chain 3 -> 2 -> 1 -> 0 for standard bloom
         for i in (0..3).rev() {
             let (_, ref src, sw, sh) = targets.bloom_mips[i + 1];
             let (_, ref dst, _, _) = targets.bloom_mips[i];
@@ -349,33 +513,92 @@ impl PostProcessor {
             );
         }
 
-        // 4. Final tone map & color grade pass
-        let tm_mode = match post.tone_map {
+        // 6. Final M6 cinema tone map, optical filter & atmospheric grading pass
+        let tm_mode = match eff.tone_map {
             ToneMapMode::Agx => 0.0,
             ToneMapMode::Aces => 1.0,
             ToneMapMode::Reinhard => 2.0,
         };
+        let active_lut = input.lut.unwrap_or(&self.identity_lut);
+        let time_seed = (input.time_sec * 30.0).fract() * 17.0
+            + (input.time_sec * 30.0).floor() * 0.713
+            + (input.seed % 997) as f32;
+
         let u = PostUniformsGpu {
+            inv_proj: input.cam.inv_proj.to_cols_array_2d(),
             params0: [
-                2.0f32.powf(exposure_ev),
-                post.bloom_intensity.max(0.0),
-                post.vignette.clamp(0.0, 1.0),
-                post.chromatic_aberration.clamp(0.0, 0.02),
+                2.0f32.powf(input.cam.exposure_ev),
+                eff.bloom_intensity,
+                eff.vignette,
+                eff.chromatic_aberration,
             ],
-            params1: [
-                tm_mode,
-                post.saturation.clamp(0.0, 2.0),
-                post.contrast.clamp(0.5, 1.8),
+            params1: [tm_mode, eff.saturation, eff.contrast, eff.vibrance],
+            wb_grade: [eff.temperature, eff.tint, eff.black_lift, eff.clarity],
+            optical0: [
+                eff.halation_intensity,
+                eff.promist_intensity,
+                eff.anamorphic_flare,
+                eff.lens_distortion,
+            ],
+            optical1: [
+                eff.film_grain,
+                eff.lut_intensity,
+                active_lut.size as f32,
+                time_seed,
+            ],
+            shadow_tint_s: [
+                eff.shadow_tint[0],
+                eff.shadow_tint[1],
+                eff.shadow_tint[2],
+                eff.shadow_tint_strength,
+            ],
+            highlight_tint_s: [
+                eff.highlight_tint[0],
+                eff.highlight_tint[1],
+                eff.highlight_tint[2],
+                eff.highlight_tint_strength,
+            ],
+            lift_v: [eff.lift[0], eff.lift[1], eff.lift[2], 0.0],
+            gamma_v: [eff.gamma[0], eff.gamma[1], eff.gamma[2], 0.0],
+            gain_v: [eff.gain[0], eff.gain[1], eff.gain[2], 0.0],
+            anamorphic_col: [
+                eff.anamorphic_tint[0],
+                eff.anamorphic_tint[1],
+                eff.anamorphic_tint[2],
                 0.0,
+            ],
+            vignette_col: [
+                eff.vignette_color[0],
+                eff.vignette_color[1],
+                eff.vignette_color[2],
+                0.0,
+            ],
+            aerial_col_d: [
+                eff.aerial_tint[0],
+                eff.aerial_tint[1],
+                eff.aerial_tint[2],
+                eff.aerial_density,
+            ],
+            depth_cfg: [
+                eff.aerial_start_m,
+                if input.is_linear_depth { 1.0 } else { 0.0 },
+                input.cam.near,
+                input.cam.far,
+            ],
+            res_info: [
+                targets.width as f32,
+                targets.height as f32,
+                1.0 / targets.width.max(1) as f32,
+                1.0 / targets.height.max(1) as f32,
             ],
         };
         let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("post-uniform-buf"),
+            label: Some("post-m6-uniform-buf"),
             contents: bytemuck::bytes_of(&u),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("post-agx-bg"),
+            label: Some("post-m6-bg"),
             layout: &self.post_bgl,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -384,7 +607,7 @@ impl PostProcessor {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(hdr_view),
+                    resource: wgpu::BindingResource::TextureView(input.hdr_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -392,6 +615,22 @@ impl PostProcessor {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&targets.promist_half.1),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&targets.anamorphic_pong.1),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(input.depth_r32_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&active_lut.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
                     resource: wgpu::BindingResource::Sampler(&self.linear_sampler),
                 },
             ],
@@ -399,7 +638,7 @@ impl PostProcessor {
 
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("post-agx-pass"),
+                label: Some("post-m6-cinema-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &targets.ldr_view,
                     resolve_target: None,
@@ -417,7 +656,7 @@ impl PostProcessor {
             rpass.draw(0..3, 0..1);
         }
 
-        // 5. Copy LDR RGBA8 texture to CPU-readable staging buffer
+        // 7. Copy LDR RGBA8 texture to CPU-readable staging buffer
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &targets.ldr_tex,
@@ -449,20 +688,20 @@ impl PostProcessor {
         });
         device.poll(wgpu::Maintain::Wait);
         rx.recv()
-            .map_err(|e| anyhow!("GPU readback channel closed: {e}"))?
-            .map_err(|e| anyhow!("GPU readback map failed: {e:?}"))?;
+            .map_err(|_| anyhow!("GPU post readback channel closed"))?
+            .map_err(|e| anyhow!("GPU post buffer map failed: {e:?}"))?;
 
-        let data = slice.get_mapped_range();
+        let mapped = slice.get_mapped_range();
         let row_bytes = (targets.width * 4) as usize;
         let stride = targets.padded_bytes_per_row as usize;
         let mut out = vec![0u8; row_bytes * targets.height as usize];
         for y in 0..targets.height as usize {
-            let src_start = y * stride;
-            let dst_start = y * row_bytes;
-            out[dst_start..dst_start + row_bytes]
-                .copy_from_slice(&data[src_start..src_start + row_bytes]);
+            let src_off = y * stride;
+            let dst_off = y * row_bytes;
+            out[dst_off..dst_off + row_bytes]
+                .copy_from_slice(&mapped[src_off..src_off + row_bytes]);
         }
-        drop(data);
+        drop(mapped);
         targets.readback_buf.unmap();
         Ok(out)
     }
@@ -472,7 +711,7 @@ impl PostProcessor {
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::RenderPipeline,
+        pipe: &wgpu::RenderPipeline,
         src_view: &wgpu::TextureView,
         dst_view: &wgpu::TextureView,
         params: BloomParamsGpu,
@@ -480,7 +719,7 @@ impl PostProcessor {
     ) {
         use wgpu::util::DeviceExt;
         let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("bloom-params-buf"),
+            label: Some("bloom-params-u"),
             contents: bytemuck::bytes_of(&params),
             usage: wgpu::BufferUsages::UNIFORM,
         });
@@ -516,7 +755,7 @@ impl PostProcessor {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        rpass.set_pipeline(pipeline);
+        rpass.set_pipeline(pipe);
         rpass.set_bind_group(0, &bg, &[]);
         rpass.draw(0..3, 0..1);
     }

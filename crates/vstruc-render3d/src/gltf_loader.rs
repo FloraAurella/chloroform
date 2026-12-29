@@ -341,11 +341,8 @@ fn parse_gltf_document(
             .map(|v| v.attenuation_distance())
             .filter(|d| d.is_finite() && *d > 0.005)
             .unwrap_or(0.25);
-        let mut uv_scale = pbr
-            .base_color_texture()
-            .and_then(|t| t.texture_transform())
-            .map(|xf| xf.scale()[0].abs().max(0.01))
-            .unwrap_or(1.0);
+        // KHR_texture_transform (offset / non-uniform scale / rotation) is baked directly onto primitive UVs below
+        let mut uv_scale = 1.0f32;
         let mut clearcoat = 0.0f32;
         let mut clearcoat_roughness = 0.08f32;
         let mut shading_model = if transmission > 0.05 {
@@ -595,10 +592,32 @@ fn parse_gltf_document(
                 .map(|it| it.collect())
                 .unwrap_or_else(|| compute_smooth_normals(&positions, &indices));
 
-            let uvs: Vec<[f32; 2]> = reader
+            let mut uvs: Vec<[f32; 2]> = reader
                 .read_tex_coords(0)
                 .map(|r| r.into_f32().collect())
                 .unwrap_or_else(|| vec![[0.0, 0.0]; vcount]);
+
+            // M7: Apply full glTF `KHR_texture_transform` (scale, rotation, offset) directly onto primitive UVs
+            // so texture atlases, non-uniform repeats, and rotated decals work identically in raster_pbr & pathtrace!
+            if let Some(xf) = prim
+                .material()
+                .pbr_metallic_roughness()
+                .base_color_texture()
+                .and_then(|t| t.texture_transform())
+            {
+                let sc = xf.scale();
+                let off = xf.offset();
+                let rot = xf.rotation();
+                let (sr, cr) = rot.sin_cos();
+                for uv in &mut uvs {
+                    let su = uv[0] * sc[0];
+                    let sv = uv[1] * sc[1];
+                    let ru = su * cr - sv * sr;
+                    let rv = su * sr + sv * cr;
+                    uv[0] = ru + off[0];
+                    uv[1] = rv + off[1];
+                }
+            }
 
             let tangents: Option<Vec<[f32; 4]>> = reader.read_tangents().map(|it| it.collect());
             let joints: Vec<[u32; 4]> = reader

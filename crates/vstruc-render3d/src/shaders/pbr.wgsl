@@ -14,7 +14,8 @@ struct FrameUniforms {
     dir_light_vp: mat4x4<f32>,
     spot_light_vp: mat4x4<f32>,
     shadow_params: vec4<f32>,     // x = dir_texel_size, y = spot_texel_size, z = has_spot_shadow, w = spot_light_idx
-    extra_params: vec4<f32>,      // x = rain_ripples, y = unused, z = unused, w = unused
+    extra_params: vec4<f32>,      // x = rain_ripples, y = starfield, z = aurora, w = lightning
+    extra_params2: vec4<f32>,     // x = rain_intensity (dynamic wetness & streaks), y = screen_w, z = screen_h, w = micro_detail
 }
 
 struct LightGpu {
@@ -356,7 +357,66 @@ fn fs_main(in: VsOut) -> FsOut {
         roughness = mix(mix(0.88, 0.78 + 0.14 * (1.0 - rock_crack), cliff_w), 0.18, wet_w);
         ao = clamp(ao * (0.70 + 0.30 * rock_crack), 0.35, 1.0);
     } else {
-        // Animated rain ripples on upward-facing smooth wet puddles
+        // Milestone 7: World-Space Micro-Surface Imperfection & Dynamic Rain Wetness Engine!
+        // Eliminates flat CG "plastic" uniformity on ALL materials (painted iron, concrete, wood, metal, plaster).
+        let wp = in.world_pos;
+        let micro_str = clamp(frame.extra_params2.w, 0.0, 1.5);
+        if (micro_str > 0.01) {
+            let fine_fade = exp(-cam_dist * 0.055);
+            let macro_var = noise3(wp * 0.42 + vec3<f32>(1.7, 0.3, 2.9));
+            let mid_var = noise3(wp * 2.15 + vec3<f32>(4.1, 7.3, 1.9));
+            let fine_grain = noise3(wp * 11.5);
+
+            // Organic roughness breakup & subtle albedo weathering variation
+            let r_delta = ((macro_var - 0.5) * 0.14 + (mid_var - 0.5) * 0.08) * micro_str;
+            roughness = clamp(roughness + r_delta * smoothstep(0.04, 0.16, roughness), 0.025, 0.98);
+            albedo *= 1.0 + (macro_var - 0.5) * 0.10 * micro_str + (mid_var - 0.5) * 0.05 * micro_str * fine_fade;
+
+            // Micro-normal surface grain (orange-peel cast metal / masonry micro-relief)
+            if (fine_fade > 0.05 && roughness > 0.06) {
+                let eps_m = 0.04;
+                let gx = noise3(wp * 11.5 + vec3<f32>(eps_m, 0.0, 0.0)) - fine_grain;
+                let gy = noise3(wp * 11.5 + vec3<f32>(0.0, eps_m, 0.0)) - fine_grain;
+                let gz = noise3(wp * 11.5 + vec3<f32>(0.0, 0.0, eps_m)) - fine_grain;
+                let mgrad = vec3<f32>(gx, gy, gz) * (0.042 * fine_fade * micro_str);
+                n = normalize(n - (mgrad - n * dot(n, mgrad)));
+            }
+        }
+
+        // Dynamic Physical Rain Wetness (Porous Darkening + Splash Zone + Vertical Rainwater Drip Streaks!)
+        let rain_wet = clamp(frame.extra_params2.x, 0.0, 1.0);
+        if (rain_wet > 0.02) {
+            let t_sec = frame.camera_pos.w;
+            let up_w = smoothstep(0.45, 0.88, ng.y);
+            // Ground rain-splash dark band on lower 1.65m of vertical facades/columns/booths
+            let splash_w = (1.0 - smoothstep(0.05, 1.65, wp.y)) * (1.0 - up_w) * 0.68;
+            // Animated downward vertical rainwater streaks on walls & facades
+            let streak_p = vec3<f32>(wp.x * 2.6 + wp.z * 2.6, wp.y * 0.42 + t_sec * 0.48, (wp.x - wp.z) * 2.6);
+            let streak_n = noise3(streak_p);
+            let streak_w = smoothstep(0.56, 0.86, streak_n) * (1.0 - up_w) * 0.55;
+            // Macro puddle-sheet variation on upward horizontal surfaces
+            let sheet_n = noise3(vec3<f32>(wp.x * 0.38, 0.5, wp.z * 0.38));
+            let top_wet = up_w * mix(0.45, 1.0, smoothstep(0.32, 0.68, sheet_n));
+
+            let eff_wet = clamp((top_wet + splash_w + streak_w) * rain_wet, 0.0, 1.0);
+            if (eff_wet > 0.01) {
+                // Physical porous darkening: water fills air pockets, increasing internal light absorption
+                let porous = (1.0 - metallic) * (1.0 - smoothstep(0.02, 0.14, roughness) * 0.5);
+                let darkened = pow(max(albedo, vec3<f32>(0.002)), vec3<f32>(1.32)) * 0.78;
+                albedo = mix(albedo, darkened, eff_wet * porous * 0.72);
+                // Thin water film drops surface roughness dramatically for rich grazing neon reflections!
+                let wet_rough = mix(0.055, 0.22, clamp(1.0 - top_wet * 0.75, 0.0, 1.0));
+                roughness = mix(roughness, min(roughness, wet_rough), eff_wet * 0.78);
+                // Vertical streak micro-normal glint
+                if (streak_w > 0.05 && cam_dist < 28.0) {
+                    let s_grad = (noise3(streak_p + vec3<f32>(0.08, 0.0, 0.08)) - streak_n) * 0.26 * rain_wet;
+                    let side_t = normalize(vec3<f32>(ng.z, 0.0, -ng.x) + vec3<f32>(1e-4, 0.0, 0.0));
+                    n = normalize(n + side_t * s_grad);
+                }
+            }
+        }
+
+        // Animated concentric raindrop ripples on upward-facing smooth wet puddles
         let ripple_amp = frame.extra_params.x;
         if (ripple_amp > 0.001 && ng.y > 0.85 && roughness < 0.24) {
             let puddle_w = (1.0 - smoothstep(0.05, 0.24, roughness)) * ripple_amp;
@@ -378,6 +438,11 @@ fn fs_main(in: VsOut) -> FsOut {
         shading_model == 1u,
     );
 
+    // Pre-sample split-sum BRDF LUT once so both direct lighting & IBL get Multi-Scattering GGX energy compensation!
+    let brdf = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(ndotv, roughness), 0.0).rg;
+    let ess = clamp(brdf.x + brdf.y, 0.18, 1.0);
+    let multi_scatter_comp = vec3<f32>(1.0) + f0 * (1.0 / ess - 1.0);
+
     var lo = vec3<f32>(0.0);
     let count = min(u32(frame.fog_params.z + 0.5), MAX_LIGHTS);
     for (var i = 0u; i < count; i++) {
@@ -385,6 +450,8 @@ fn fs_main(in: VsOut) -> FsOut {
         let kind = u32(light.pos_type.w + 0.5);
         var l: vec3<f32>;
         var atten = 1.0;
+        var spec_rough = roughness;
+        var spec_norm = 1.0;
 
         if (kind == 0u) {
             l = normalize(-light.dir_range.xyz);
@@ -395,6 +462,14 @@ fn fs_main(in: VsOut) -> FsOut {
             let range = max(light.dir_range.w, 1.0);
             let smooth_falloff = pow(clamp(1.0 - pow(dist / range, 4.0), 0.0, 1.0), 2.0);
             atten = smooth_falloff / (dist * dist + 0.35);
+
+            // Milestone 7: Physical Sphere-Radius Area Light Specular (Karis/UE4 Representative Point)
+            // Replaces tiny needle-point CG specular pinpricks with lush, rounded physical bulb reflections!
+            let light_radius = clamp(0.16 + sqrt(max(light.color_int.w, 0.0)) * 0.035, 0.16, 0.42);
+            let a_orig = max(roughness * roughness, 0.0016);
+            let a_prime = clamp(a_orig + light_radius / (2.0 * dist), 0.0016, 1.0);
+            spec_rough = sqrt(a_prime);
+            spec_norm = clamp((a_orig / a_prime) * (a_orig / a_prime), 0.15, 1.0);
 
             if (kind == 2u) {
                 let spot_dir = normalize(light.dir_range.xyz);
@@ -436,20 +511,21 @@ fn fs_main(in: VsOut) -> FsOut {
         let ndoth = max(dot(n, h), 0.0);
         let vdoth = max(dot(v, h), 0.0);
 
-        let d = distribution_ggx(ndoth, roughness);
-        let g = geometry_smith(ndotv, ndotl, roughness);
+        let d = distribution_ggx(ndoth, spec_rough);
+        let g = geometry_smith(ndotv, ndotl, spec_rough);
         let f = fresnel_schlick(vdoth, f0);
 
-        let spec = (d * g * f) / max(4.0 * ndotv * ndotl, 0.001);
+        let spec = (d * g * f) / max(4.0 * ndotv * ndotl, 0.001) * spec_norm * multi_scatter_comp;
         let ks = f;
         let kd = (vec3<f32>(1.0) - ks) * (1.0 - metallic);
         let radiance = light.color_int.rgb * light.color_int.w * atten * shadow;
         lo += (kd * albedo / PI + spec) * radiance * ndotl;
 
-        // M4 Clearcoat glossy top-coat specular lobe (glazed ceramics, varnished walnut, glass)
-        let cc = mat.shading_params.y;
+        // M4/M7 Clearcoat glossy top-coat specular lobe (also activated dynamically by wet rain film!)
+        let wet_cc = clamp(frame.extra_params2.x * smoothstep(0.5, 0.9, ng.y) * 0.55, 0.0, 0.55);
+        let cc = max(mat.shading_params.y, wet_cc);
         if (cc > 0.001) {
-            let cc_r = clamp(mat.shading_params.z, 0.02, 0.6);
+            let cc_r = clamp(min(mat.shading_params.z, mix(0.24, 0.055, wet_cc)), 0.02, 0.6);
             let d_cc = distribution_ggx(ndoth, cc_r);
             let g_cc = geometry_smith(ndotv, ndotl, cc_r);
             let f_cc = fresnel_schlick(vdoth, vec3<f32>(0.04));
@@ -472,8 +548,7 @@ fn fs_main(in: VsOut) -> FsOut {
     let r = reflect(-v, n);
     let max_mip = 4.0;
     let prefiltered = textureSampleLevel(prefilter_cube, ibl_sampler, r, roughness * max_mip).rgb;
-    let brdf = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(ndotv, roughness), 0.0).rg;
-    let spec_ibl = prefiltered * (f0 * brdf.x + brdf.y);
+    let spec_ibl = prefiltered * (f0 * brdf.x + brdf.y) * multi_scatter_comp;
 
     var ambient = (kd_ibl * diffuse_ibl + spec_ibl) * ao * frame.fog_params.y;
     if (shading_model == 1u) {
@@ -482,16 +557,20 @@ fn fs_main(in: VsOut) -> FsOut {
         let water_body = albedo * (irradiance * 0.95 + vec3<f32>(0.03, 0.09, 0.13));
         ambient = mix(water_body, prefiltered * frame.fog_params.y * 0.82, clamp(fresnel_w, 0.02, 0.88));
     } else if (shading_model == 7u) {
-        // M4 ClearcoatGlass preview approximation in raster_pbr (real refraction runs in M4 PathTrace!)
+        // Fallback if glass ever rendered in opaque pass (normally routed to M7 Forward Refractive Glass Pass!)
         let f_glass = fresnel_schlick(ndotv, f0);
         let refr_dir = refract(-v, n, 1.0 / max(mat.pbr_params.w, 1.02));
         let refr_env = textureSampleLevel(prefilter_cube, ibl_sampler, refr_dir, roughness * 2.0).rgb * albedo;
         ambient = mix(refr_env, prefiltered, clamp(f_glass.r * 1.4, 0.08, 0.96)) * frame.fog_params.y;
-    } else if (mat.shading_params.y > 0.001) {
-        let cc_r = clamp(mat.shading_params.z, 0.02, 0.6);
-        let cc_env = textureSampleLevel(prefilter_cube, ibl_sampler, r, cc_r * max_mip).rgb;
-        let f_cc = fresnel_schlick(ndotv, vec3<f32>(0.04));
-        ambient += cc_env * f_cc * mat.shading_params.y * frame.fog_params.y;
+    } else {
+        let wet_cc_ibl = clamp(frame.extra_params2.x * smoothstep(0.5, 0.9, ng.y) * 0.45, 0.0, 0.45);
+        let cc_ibl = max(mat.shading_params.y, wet_cc_ibl);
+        if (cc_ibl > 0.001) {
+            let cc_r = clamp(min(mat.shading_params.z, mix(0.24, 0.06, wet_cc_ibl)), 0.02, 0.6);
+            let cc_env = textureSampleLevel(prefilter_cube, ibl_sampler, r, cc_r * max_mip).rgb;
+            let f_cc = fresnel_schlick(ndotv, vec3<f32>(0.04));
+            ambient += cc_env * f_cc * cc_ibl * frame.fog_params.y;
+        }
     }
     let em_s = textureSample(emissive_tex, mat_sampler, uv).rgb;
     let emissive = em_s * mat.emissive_uv.rgb;

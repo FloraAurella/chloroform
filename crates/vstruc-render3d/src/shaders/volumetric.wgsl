@@ -43,6 +43,7 @@ struct LightBuffer {
 @group(0) @binding(8) var ssr_tex: texture_2d<f32>;
 @group(0) @binding(9) var vol_tex: texture_2d<f32>;
 @group(0) @binding(10) var lin_sampler: sampler;
+@group(0) @binding(11) var ssgi_tex: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -189,11 +190,116 @@ fn fs_volumetric(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(min(accum * vol_int * 0.52, vec3<f32>(4.0)), 1.0);
 }
 
+// Jimenez 2016 Multi-Bounce Colored GTAO approximation (deep rich crevices without muddy gray shadows!)
+fn gtao_multi_bounce(ao: f32, col: vec3<f32>) -> vec3<f32> {
+    let albedo_est = clamp(col / (col + vec3<f32>(0.35)), vec3<f32>(0.04), vec3<f32>(0.92));
+    let a =  2.0404 * albedo_est - vec3<f32>(0.3324);
+    let b = -4.7951 * albedo_est + vec3<f32>(0.6417);
+    let c =  2.7552 * albedo_est + vec3<f32>(0.6903);
+    return clamp(vec3<f32>(ao) * ((vec3<f32>(ao) * a + b) * vec3<f32>(ao) + c), vec3<f32>(0.06), vec3<f32>(1.0));
+}
+
+fn view_z_from_depth(uv: vec2<f32>, d: f32) -> f32 {
+    let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    let vp = u.inv_proj * ndc;
+    return -vp.z / max(vp.w, 1e-6);
+}
+
+// Milestone 7: Centimeter-scale Screen-Space Contact Shadows along top 2 dominant lights!
+// Grounds every bench leg, phone booth base, Walkman, bollard, curb & turntable foot into the scene!
+fn eval_contact_shadow(uv: vec2<f32>, wp: vec3<f32>, pixel: vec2<f32>) -> f32 {
+    let count = min(u32(u.fog_vol_params.w + 0.5), MAX_LIGHTS);
+    if (count == 0u) {
+        return 1.0;
+    }
+    // Find up to 2 strongest nearby lights affecting this world point
+    var best_idx0 = -1;
+    var best_w0 = 0.0;
+    var best_idx1 = -1;
+    var best_w1 = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let l = light_buf.lights[i];
+        let kind = u32(l.pos_type.w + 0.5);
+        let lum = max(l.color_int.r, max(l.color_int.g, l.color_int.b)) * l.color_int.w;
+        var w = 0.0;
+        if (kind == 0u) {
+            w = lum * 1.4;
+        } else {
+            let d = length(l.pos_type.xyz - wp);
+            let rng = max(l.dir_range.w, 1.0);
+            if (d < rng) {
+                w = lum / (d * d + 0.5);
+            }
+        }
+        if (w > best_w0) {
+            best_w1 = best_w0; best_idx1 = best_idx0;
+            best_w0 = w; best_idx0 = i32(i);
+        } else if (w > best_w1) {
+            best_w1 = w; best_idx1 = i32(i);
+        }
+    }
+
+    let noise = ign(pixel);
+    var total_vis = 0.0;
+    var total_w = 0.0;
+    let idxs = array<i32, 2>(best_idx0, best_idx1);
+    let ws = array<f32, 2>(best_w0, best_w1);
+
+    for (var k = 0; k < 2; k++) {
+        let li = idxs[k];
+        if (li < 0 || ws[k] <= 0.001) {
+            continue;
+        }
+        let light = light_buf.lights[u32(li)];
+        let kind = u32(light.pos_type.w + 0.5);
+        var l_dir: vec3<f32>;
+        var max_march = 0.72;
+        if (kind == 0u) {
+            l_dir = normalize(-light.dir_range.xyz);
+        } else {
+            let to_l = light.pos_type.xyz - wp;
+            let ld = length(to_l);
+            l_dir = to_l / max(ld, 0.05);
+            max_march = min(0.72, ld * 0.45);
+        }
+        var vis = 1.0;
+        let steps = 7u;
+        for (var s = 1u; s <= steps; s++) {
+            let frac = (f32(s) - 0.3 + 0.45 * noise) / f32(steps);
+            let sp = wp + l_dir * (frac * max_march);
+            let clip = u.view_proj * vec4<f32>(sp, 1.0);
+            if (clip.w <= 0.05) {
+                break;
+            }
+            let ndc = clip.xyz / clip.w;
+            let suv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+            if (suv.x < 0.002 || suv.x > 0.998 || suv.y < 0.002 || suv.y > 0.998) {
+                break;
+            }
+            let sd = load_depth_uv(suv);
+            if (sd < 0.9999) {
+                let ray_z = -(u.view * vec4<f32>(sp, 1.0)).z;
+                let scene_z = view_z_from_depth(suv, sd);
+                let dz = ray_z - scene_z;
+                if (dz > 0.018 && dz < 0.24) {
+                    let fade = 1.0 - frac * 0.65;
+                    vis = min(vis, 1.0 - 0.48 * fade);
+                }
+            }
+        }
+        total_vis += vis * ws[k];
+        total_w += ws[k];
+    }
+    return select(1.0, total_vis / max(total_w, 1e-4), total_w > 0.0);
+}
+
 @fragment
 fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     var hdr = textureSampleLevel(hdr_tex, lin_sampler, in.uv, 0.0).rgb;
     let ao = textureSampleLevel(gtao_tex, lin_sampler, in.uv, 0.0).r;
     let ssr = textureSampleLevel(ssr_tex, lin_sampler, in.uv, 0.0);
+    let ssgi = textureSampleLevel(ssgi_tex, lin_sampler, in.uv, 0.0).rgb;
+    let d0 = load_depth_uv(in.uv);
 
     // Smooth 9-tap 3x3 tent upsample of half-res volumetric scattering (eliminates half-res IGN dither grain!)
     let ht = u.res_params.zw * 2.0;
@@ -208,14 +314,26 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     vol += textureSampleLevel(vol_tex, lin_sampler, clamp(in.uv + vec2<f32>(-ht.x, -ht.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
     vol /= 16.0;
 
-    // Apply GTAO cleanly while preserving bright emissive lights
+    // Apply Multi-Bounce Colored GTAO + Screen-Space Contact Shadows while preserving bright emissive lights
     let lum = max(hdr.r, max(hdr.g, hdr.b));
     let emissive_protect = smoothstep(0.95, 2.6, lum);
-    let eff_ao = mix(ao, 1.0, emissive_protect);
-    hdr *= eff_ao;
+    let colored_ao = mix(gtao_multi_bounce(ao, hdr), vec3<f32>(1.0), emissive_protect);
+
+    var contact_vis = 1.0;
+    if (d0 < 0.9999 && emissive_protect < 0.85 && u.fx_params.x > 0.01) {
+        let wp = world_pos_from_depth(in.uv, d0);
+        contact_vis = mix(eval_contact_shadow(in.uv, wp, in.pos.xy), 1.0, emissive_protect);
+    }
+
+    hdr = hdr * colored_ao * contact_vis;
+
+    // Add Milestone 7 Screen-Space Indirect Color Bounce (SSGI), softly modulated by AO
+    if (d0 < 0.9999) {
+        hdr += ssgi * mix(0.45, 1.0, ao) * (1.0 - emissive_protect * 0.7);
+    }
 
     // Physically energy-conserving SSR reflection blend (no harsh additive confetti!)
-    hdr = mix(hdr, ssr.rgb, clamp(ssr.a * 0.78, 0.0, 0.82));
+    hdr = mix(hdr, ssr.rgb, clamp(ssr.a * 0.82, 0.0, 0.86));
 
     // Add smooth volumetric light scattering
     hdr += vol;

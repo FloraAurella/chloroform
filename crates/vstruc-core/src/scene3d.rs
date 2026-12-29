@@ -45,6 +45,34 @@ pub enum ToneMapMode {
     Reinhard,
 }
 
+/// M6: One-line cinematic atmospheric grading & optical filter presets (applied in GPU linear HDR).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CinemaLookPreset {
+    /// Neutral AgX baseline (zero color cast; default for backward compatibility).
+    #[default]
+    Neutral,
+    /// Cool Nordic winter cinema: indigo-slate shadows, crisp ice-cyan aerial wash, warm amber practicals, gentle Pro-Mist.
+    NordicWinter,
+    /// Classic Kodak 2383 35mm print film: deep teal shadows, creamy golden highlights, red-orange halation & fine grain.
+    #[serde(rename = "kodak_2383", alias = "kodak2383")]
+    Kodak2383,
+    /// Fujifilm Eterna cinema stock: soft low-contrast pastel shadows, delicate emerald-cyan midtones, creamy highlight rolloff.
+    FujiEterna,
+    /// Neo-noir Blade Runner cyberpunk: rich teal-orange split toning, horizontal anamorphic lens streaks & moody contrast.
+    BladeRunner,
+    /// Wong Kar-Wai neon rain cinema: nostalgic emerald shadows, sodium-gold midtones, heavy Pro-Mist & 35mm halation.
+    WongKarWai,
+    /// Warm golden-hour nostalgia: 5800K amber highlights, soft sepia-violet shadows, dreamy Pro-Mist glow.
+    GoldenNostalgia,
+    /// Crisp moonlit neo-noir: desaturated silver-steel palette, punchy contrast, deep optical vignette & subtle grain.
+    MoonlitNoir,
+    /// Luminous Makoto Shinkai / dreamy anime atmosphere: high vibrance, airy cyan shadows & radiant Pro-Mist bloom.
+    DreamyAnime,
+    /// Eerie liminal / sickly fluorescent atmosphere: cold green-cyan cast, desaturated shadows, subtle barrel warp & grain.
+    EerieLiminal,
+}
+
 /// Built-in procedural physical sky presets (used when no custom `.hdr` HDRI is provided).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -105,6 +133,22 @@ pub enum ProceduralMaterialKind {
     WovenLinen,
     /// M5: Compacted winter snow with micro-crystalline normal sparkle and cool subsurface tint.
     PackedSnow,
+    /// M7: 1990s glazed exterior ceramic mosaic tile with recessed dark grout & vertical rain stains.
+    CeramicMosaicTile,
+    /// M7: Sand-cast iron under glossy orange-peel enamel paint with subtle oxidized micro-pits.
+    PaintedCastIron,
+    /// M7: Ribbed galvanized corrugated shutter/sheet metal with oily valley grime & brushed crests.
+    CorrugatedMetal,
+    /// M7: Interlocking beveled granite sidewalk pavers with mineral flecks & damp sandy joints.
+    GranitePaver,
+    /// M7: High-density micro-grooved black vinyl LP surface with crisp radial specular sheen.
+    VinylGrooves,
+    /// M7: Heavy tactile waterproof canvas/nylon weave for awnings, umbrellas & acoustic foam.
+    TactileFabric,
+    /// M7: Aged weathered stucco plaster with Voronoi hairline cracks & damp patches.
+    CrackedPlaster,
+    /// M7: Patinated directional brushed brass with micro-scratches & warm roughness breakup.
+    BrushedBrass,
 }
 
 /// Complete PBR material description for procedural objects or glTF overrides.
@@ -723,7 +767,7 @@ pub enum Object3dSpec {
     },
 }
 
-/// Post-processing tone mapping, bloom, and lens grading parameters.
+/// Post-processing tone mapping, bloom, cinema atmospheric grading, and optical lens filters.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Post3dSpec {
     #[serde(default)]
@@ -749,6 +793,94 @@ pub struct Post3dSpec {
     /// Maximum physical Bokeh DoF blur radius in pixels at 720p reference height.
     #[serde(default = "default_max_dof_blur")]
     pub max_dof_blur_px: f32,
+
+    // --- M6: One-line Cinema Look Preset ---
+    /// Built-in filmic color grading & optical filter look preset (`neutral`, `nordic_winter`, `kodak_2383`, etc.).
+    #[serde(default)]
+    pub look: CinemaLookPreset,
+    /// Blend intensity of the selected `look` preset [0.0..1.5] (default 1.0).
+    #[serde(default = "default_one")]
+    pub look_strength: f32,
+
+    // --- M6: Cinema Color Grading Suite ---
+    /// White balance color temperature shift [-1.0 cool blue .. +1.0 warm golden].
+    #[serde(default)]
+    pub temperature: f32,
+    /// White balance green-magenta tint shift [-1.0 green .. +1.0 magenta].
+    #[serde(default)]
+    pub tint: f32,
+    /// Smart vibrance boost [-1.0..1.0] (lifts muted hues without clipping neon/windows).
+    #[serde(default)]
+    pub vibrance: f32,
+    /// Filmic matte black toe lift [0.0..0.14] (faded 35mm print blacks).
+    #[serde(default)]
+    pub black_lift: f32,
+    /// Local midtone clarity / micro-contrast [-0.6 dreamy soft .. +1.0 crisp punch].
+    #[serde(default)]
+    pub clarity: f32,
+    /// Split-toning shadow color tint (linear RGB).
+    #[serde(default = "default_pure_white")]
+    pub shadow_tint: [f32; 3],
+    /// Split-toning shadow strength [0.0..1.0].
+    #[serde(default)]
+    pub shadow_tint_strength: f32,
+    /// Split-toning highlight color tint (linear RGB).
+    #[serde(default = "default_pure_white")]
+    pub highlight_tint: [f32; 3],
+    /// Split-toning highlight strength [0.0..1.0].
+    #[serde(default)]
+    pub highlight_tint_strength: f32,
+    /// 3-Way Color Wheel Lift (additive shadow offset, default `[0, 0, 0]`).
+    #[serde(default)]
+    pub lift: [f32; 3],
+    /// 3-Way Color Wheel Gamma (midtone power multiplier, default `[1, 1, 1]`).
+    #[serde(default = "default_pure_white")]
+    pub gamma: [f32; 3],
+    /// 3-Way Color Wheel Gain (highlight multiplier, default `[1, 1, 1]`).
+    #[serde(default = "default_pure_white")]
+    pub gain: [f32; 3],
+
+    // --- M6: Physical Optical Cinema Lens Filters ---
+    /// 35mm celluloid red-orange film halation aura around intense highlights [0.0..1.5].
+    #[serde(default)]
+    pub halation_intensity: f32,
+    /// Tiffen Black Pro-Mist soft optical diffusion veil [0.0..1.0].
+    #[serde(default)]
+    pub promist_intensity: f32,
+    /// Anamorphic horizontal lens flare streak intensity across bright lights [0.0..1.5].
+    #[serde(default)]
+    pub anamorphic_flare: f32,
+    /// Anamorphic streak tint color (default cool cinema cyan `[0.42, 0.72, 1.0]`).
+    #[serde(default = "default_anamorphic_tint")]
+    pub anamorphic_tint: [f32; 3],
+    /// Radial optical lens distortion [-0.25 pincushion .. +0.25 barrel] with edge auto-zoom.
+    #[serde(default)]
+    pub lens_distortion: f32,
+    /// Organic luminance-weighted 35mm photographic film grain [0.0..1.0] (default 0.0).
+    #[serde(default)]
+    pub film_grain: f32,
+    /// Tinted vignette edge color (default pure black `[0, 0, 0]`).
+    #[serde(default)]
+    pub vignette_color: [f32; 3],
+
+    // --- M6: Depth-Based Aerial Perspective Atmosphere ---
+    /// Distance-graded atmospheric tint density [0.0..1.0] driven by exact scene depth.
+    #[serde(default)]
+    pub aerial_density: f32,
+    /// Distance in meters where aerial perspective begins blending (default 10.0m).
+    #[serde(default = "default_aerial_start")]
+    pub aerial_start_m: f32,
+    /// Atmospheric aerial perspective color tint (linear RGB).
+    #[serde(default = "default_aerial_tint")]
+    pub aerial_tint: [f32; 3],
+
+    // --- M6: Custom Industry `.cube` 3D LUT Import ---
+    /// Optional path to a standard Adobe/DaVinci `.cube` 3D LUT file (relative to script dir).
+    #[serde(default)]
+    pub lut_path: Option<PathBuf>,
+    /// 3D LUT blend strength [0.0..1.0] (default 1.0 when `lut_path` is set).
+    #[serde(default = "default_one")]
+    pub lut_intensity: f32,
 }
 
 impl Default for Post3dSpec {
@@ -764,6 +896,32 @@ impl Default for Post3dSpec {
             gtao_intensity: default_gtao_intensity(),
             ssr_intensity: default_ssr_intensity(),
             max_dof_blur_px: default_max_dof_blur(),
+            look: CinemaLookPreset::Neutral,
+            look_strength: 1.0,
+            temperature: 0.0,
+            tint: 0.0,
+            vibrance: 0.0,
+            black_lift: 0.0,
+            clarity: 0.0,
+            shadow_tint: default_pure_white(),
+            shadow_tint_strength: 0.0,
+            highlight_tint: default_pure_white(),
+            highlight_tint_strength: 0.0,
+            lift: [0.0, 0.0, 0.0],
+            gamma: default_pure_white(),
+            gain: default_pure_white(),
+            halation_intensity: 0.0,
+            promist_intensity: 0.0,
+            anamorphic_flare: 0.0,
+            anamorphic_tint: default_anamorphic_tint(),
+            lens_distortion: 0.0,
+            film_grain: 0.0,
+            vignette_color: [0.0, 0.0, 0.0],
+            aerial_density: 0.0,
+            aerial_start_m: default_aerial_start(),
+            aerial_tint: default_aerial_tint(),
+            lut_path: None,
+            lut_intensity: 1.0,
         }
     }
 }
@@ -795,6 +953,9 @@ pub struct Scene3dLayerSpec {
     pub objects: Vec<Object3dSpec>,
     #[serde(default)]
     pub post: Post3dSpec,
+    /// M6: Optional target post-processing / mood filter spec at clip end (enables smooth look transitions across long takes).
+    #[serde(default)]
+    pub post_end: Option<Post3dSpec>,
     #[serde(default)]
     pub pathtrace: Pathtrace3dSpec,
     /// M5: Declarative GPU 3D venue & atmospheric VFX emitters.
@@ -823,6 +984,7 @@ impl Default for Scene3dLayerSpec {
             world_objects: Vec::new(),
             objects: Vec::new(),
             post: Post3dSpec::default(),
+            post_end: None,
             pathtrace: Pathtrace3dSpec::default(),
             vfx: Vec::new(),
             time_offset_sec: 0.0,
@@ -1083,4 +1245,16 @@ fn default_mist_opacity() -> f32 {
 }
 fn default_mist_drift() -> f32 {
     0.35
+}
+fn default_pure_white() -> [f32; 3] {
+    [1.0, 1.0, 1.0]
+}
+fn default_anamorphic_tint() -> [f32; 3] {
+    [0.42, 0.74, 1.0]
+}
+fn default_aerial_start() -> f32 {
+    10.0
+}
+fn default_aerial_tint() -> [f32; 3] {
+    [0.24, 0.38, 0.56]
 }

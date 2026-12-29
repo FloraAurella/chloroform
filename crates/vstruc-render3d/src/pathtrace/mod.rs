@@ -11,7 +11,7 @@ use crate::context::GpuContext;
 use crate::math::{evaluate_camera, evaluate_object_transform};
 use crate::pathtrace::atlas::{pack_pt_material_atlas, PackedPtAtlas};
 use crate::pathtrace::bvh::{append_mesh_triangles, build_sah_bvh, GpuBvhNode, GpuPtTri};
-use crate::post::{PostProcessor, PostTargets};
+use crate::post::{PostProcessor, PostRenderInput, PostTargets};
 use crate::scene::{
     compute_lightning_flash, select_active_lights, PreparedScene, PreparedWorld,
 };
@@ -1130,10 +1130,19 @@ impl RenderBackend for PathTraceBackend {
         self.post.encode_post_and_copy(
             device,
             &mut post_enc,
-            &targets.final_hdr_view,
             &targets.post_targets,
-            cam.exposure_ev,
-            &scene.spec.post,
+            PostRenderInput {
+                hdr_view: &targets.final_hdr_view,
+                depth_r32_view: &targets.linear_depth_view,
+                is_linear_depth: true,
+                cam: &cam,
+                post: &scene.spec.post,
+                post_end: scene.spec.post_end.as_ref(),
+                progress: req.progress,
+                time_sec: req.time_sec,
+                seed: scene.spec.seed,
+                lut: scene.lut_3d.as_ref(),
+            },
         );
         queue.submit(Some(post_enc.finish()));
         self.post.readback_rgba(device, &targets.post_targets)

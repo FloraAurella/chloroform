@@ -142,6 +142,9 @@ pub struct Cinema3dShot {
     /// Shot post-processing (inherits from `world.post` when omitted).
     #[serde(default)]
     pub post: Option<Post3dSpec>,
+    /// M6: Optional end-of-shot post-processing / mood filter spec for smooth dynamic look transitions.
+    #[serde(default)]
+    pub post_end: Option<Post3dSpec>,
     /// Optional per-shot M4 path tracing configuration override.
     #[serde(default)]
     pub pathtrace: Option<Pathtrace3dSpec>,

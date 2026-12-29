@@ -170,15 +170,20 @@ fn fs_ssr(in: VsOut) -> @location(0) vec4<f32> {
     let fresnel = 0.14 + 0.86 * pow(1.0 - ndotv, 4.0);
     let conf = clamp(edge_fade * rough_fade * dir_fade * fresnel * u.fx_params.y, 0.0, 0.92);
 
-    // Subtle 5-tap blur proportional to roughness so semi-wet surfaces have soft stretched reflections
-    let spread = roughness * 6.0 * u.res_params.zw;
-    var refl = textureSampleLevel(hdr_tex, lin_sampler, hit_uv, 0.0).rgb * 0.4;
-    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(spread.x, spread.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.15;
-    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(-spread.x, spread.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.15;
-    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(spread.x, -spread.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.15;
-    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(-spread.x, -spread.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.15;
+    // Milestone 7: Roughness-aware Anisotropic Vertically-Elongated Wet Reflection Filter!
+    // Real wet asphalt & rain-slicked streets stretch neon reflections vertically along grazing view angles.
+    let is_floor = select(0.0, 1.0, n_raw.y > 0.65);
+    let spread_x = (0.5 + roughness * 5.0) * u.res_params.z;
+    let spread_y = (0.5 + roughness * mix(5.5, 16.5, is_floor)) * u.res_params.w;
+    var refl = textureSampleLevel(hdr_tex, lin_sampler, hit_uv, 0.0).rgb * 0.28;
+    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(0.0,  spread_y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.16;
+    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(0.0, -spread_y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.16;
+    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(0.0,  spread_y * 2.1), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.10;
+    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(0.0, -spread_y * 2.1), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.10;
+    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>( spread_x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.10;
+    refl += textureSampleLevel(hdr_tex, lin_sampler, clamp(hit_uv + vec2<f32>(-spread_x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb * 0.10;
 
-    return vec4<f32>(min(refl, vec3<f32>(6.0)), conf);
+    return vec4<f32>(min(refl, vec3<f32>(6.5)), conf);
 }
 
 // 5x5 depth- & roughness-aware bilateral denoiser eliminating single-pixel SSR hit/miss confetti!

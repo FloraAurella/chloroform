@@ -94,6 +94,31 @@ fn rand2(state: ptr<function, u32>) -> vec2<f32> {
     return vec2<f32>(pcg_next(state), pcg_next(state));
 }
 
+fn pt_hash31(p: vec3<f32>) -> f32 {
+    let q = fract(p * 0.1031);
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+fn pt_noise3(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(
+            mix(pt_hash31(i + vec3<f32>(0.0, 0.0, 0.0)), pt_hash31(i + vec3<f32>(1.0, 0.0, 0.0)), w.x),
+            mix(pt_hash31(i + vec3<f32>(0.0, 1.0, 0.0)), pt_hash31(i + vec3<f32>(1.0, 1.0, 0.0)), w.x),
+            w.y,
+        ),
+        mix(
+            mix(pt_hash31(i + vec3<f32>(0.0, 0.0, 1.0)), pt_hash31(i + vec3<f32>(1.0, 0.0, 1.0)), w.x),
+            mix(pt_hash31(i + vec3<f32>(0.0, 1.0, 1.0)), pt_hash31(i + vec3<f32>(1.0, 1.0, 1.0)), w.x),
+            w.y,
+        ),
+        w.z,
+    );
+}
+
 // Orthonormal basis from unit normal (Duff et al. 2017)
 fn build_onb(n: vec3<f32>) -> mat3x3<f32> {
     let s = select(-1.0, 1.0, n.z >= 0.0);
@@ -555,6 +580,19 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
             let transmission = clamp(mat.pbr_params.w, 0.0, 1.0);
             let clearcoat = clamp(mat.coat_params.x, 0.0, 1.0);
             let cc_rough = clamp(mat.coat_params.y, 0.02, 0.5);
+
+            // Milestone 7: Subtle world-space micro-surface roughness & weathering breakup in PathTrace
+            // (eliminates sterile CG uniformity on solid-color metals, lacquers, and masonry!)
+            if (transmission < 0.2 && (emissive.r + emissive.g + emissive.b) < 0.05) {
+                let macro_v = pt_noise3(hit_p * 0.45 + vec3<f32>(1.7, 0.3, 2.9));
+                let micro_v = pt_noise3(hit_p * 3.1 + vec3<f32>(4.1, 7.3, 1.9));
+                roughness = clamp(
+                    roughness + ((macro_v - 0.5) * 0.11 + (micro_v - 0.5) * 0.06) * smoothstep(0.03, 0.14, roughness),
+                    0.02,
+                    0.98,
+                );
+                albedo *= 1.0 + (macro_v - 0.5) * 0.08 + (micro_v - 0.5) * 0.04;
+            }
 
             if (bounce == 0u && s == 0u && sample_offset == 0u) {
                 first_albedo = albedo;

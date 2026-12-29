@@ -1,0 +1,125 @@
+kind: cinema3d
+title: "冬夜雪城 · M6 电影环境氛围渲染与光学滤镜对比"
+width: 1920
+height: 1080
+fps: 30
+seed: 20261229
+backend: raster_pbr
+quality: standard
+continuous_time: true
+letterbox: false
+
+# 100% 复用已缓存的 Three.js 雪城世界，零引擎源码改动，纯 YAML 切换 4 种电影级光学氛围滤镜！
+worlds:
+  frostspire_square:
+    builder: ./snow_city_three.scene.mjs
+    dynamic_shadow_radius: 36.0
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.88
+      fog_density: 0.010
+      fog_height_falloff: 0.18
+      fog_color: [0.07, 0.10, 0.17]
+      volumetric_intensity: 0.54
+      volumetric_anisotropy: 0.64
+      starfield_intensity: 0.95
+      aurora_intensity: 0.65
+
+shots:
+  # Shot 1: Nordic Winter (北欧冬夜冷冽蓝调 + 冰青深度空气透视 + 轻度黑柔) -> 动态平滑渐变至 Kodak 2383 暖金胶片！
+  - id: s01_nordic_to_kodak
+    world: frostspire_square
+    duration: 12.0
+    post:
+      look: nordic_winter
+      look_strength: 1.0
+    post_end:
+      look: kodak_2383
+      look_strength: 1.05
+    camera:
+      focal_length_mm: 24.0
+      exposure_ev: 0.28
+      keyframes:
+        - at: 0.0
+          pos: [0.8, 8.6, 21.8]
+          target: [0.0, 9.2, -12.0]
+        - at: 0.55
+          pos: [0.0, 2.5, 4.8]
+          target: [0.0, 3.2, -12.5]
+        - at: 1.0
+          pos: [0.0, 2.35, -7.8]
+          target: [0.0, 2.5, -24.0]
+    beats:
+      - at_sec: 0.3
+        duration: 5.2
+        subtitle: "【Nordic Winter】冷靛蓝暗部 · 深度空气透视 · 黑柔微光"
+      - at_sec: 6.2
+        duration: 5.5
+        subtitle: "【动态渐变 → Kodak 2383】暖金高光 · 35mm 红橙 Halation 光晕"
+
+  # Shot 2: Blade Runner 赛博青橙 + 街灯水平变形宽银幕拉丝炫光 (Anamorphic Streak)！
+  - id: s02_blade_runner
+    world: frostspire_square
+    duration: 5.0
+    post:
+      look: blade_runner
+      look_strength: 1.05
+    camera:
+      focal_length_mm: 22.0
+      exposure_ev: 0.24
+      keyframes:
+        - at: 0.0
+          pos: [-4.2, 2.35, 12.6]
+          target: [0.3, 7.6, -10.0]
+        - at: 1.0
+          pos: [-3.4, 2.40, 12.2]
+          target: [0.2, 7.5, -10.0]
+    subtitle: "【Blade Runner】青橙分离色调 · 宽银幕 Anamorphic 水平拉丝炫光"
+
+  # Shot 3: Wong Kar-Wai 王家卫霓虹夜雨胶片 (翡翠暗部 + 浓郁 Pro-Mist + 35mm Halation + 胶片颗粒)
+  - id: s03_wong_kar_wai
+    world: frostspire_square
+    duration: 5.0
+    post:
+      look: wong_kar_wai
+      look_strength: 1.0
+    camera:
+      focal_length_mm: 24.0
+      exposure_ev: 0.28
+      keyframes:
+        - at: 0.0
+          pos: [4.2, 2.35, 12.6]
+          target: [-0.3, 7.6, -10.0]
+        - at: 1.0
+          pos: [3.4, 2.40, 12.2]
+          target: [-0.2, 7.5, -10.0]
+    subtitle: "【Wong Kar-Wai】翡翠绿暗部 · Black Pro-Mist 黑柔漫射 · 胶片颗粒"
+
+  # Shot 4: PathTrace 路径追踪冰晶特写 + Kodak 2383 35mm 胶片滤镜融合！
+  - id: s04_pathtrace_kodak
+    world: frostspire_square
+    backend: pathtrace
+    duration: 5.0
+    pathtrace:
+      spp: 28
+      max_bounces: 6
+      firefly_clamp: 12.0
+      denoise: true
+    post:
+      look: kodak_2383
+      look_strength: 1.0
+      anamorphic_flare: 0.35
+      anamorphic_tint: [1.0, 0.72, 0.38]
+    camera:
+      focal_length_mm: 30.0
+      exposure_ev: 0.25
+      aperture_fstop: 2.8
+      auto_focus_target: true
+      keyframes:
+        - at: 0.0
+          pos: [4.9, 2.65, 7.4]
+          target: [0.0, 2.35, 1.8]
+        - at: 1.0
+          pos: [4.2, 2.55, 7.7]
+          target: [0.0, 2.32, 1.8]
+    subtitle: "【PathTrace + Kodak 2383】冰晶折射 · 35mm 红橙光晕 · 暖金拉丝炫光"

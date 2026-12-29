@@ -370,6 +370,18 @@ pub fn validate_timeline(timeline: &Timeline, base_dir: Option<&Path>) -> Valida
                             });
                         }
                     }
+                    if let Some(lut) = &scene.post.lut_path {
+                        let resolved = resolve_path(lut, base_dir);
+                        if !resolved.exists() {
+                            errors.push(Diagnostic {
+                                severity: DiagnosticSeverity::Error,
+                                code: "MISSING_3D_LUT".into(),
+                                clip_id: Some(clip.id.clone()),
+                                message: format!("3D LUT .cube file not found: {}", resolved.display()),
+                                hint: Some("Provide a valid Adobe/DaVinci .cube 3D LUT file or remove lut_path.".into()),
+                            });
+                        }
+                    }
                     if scene.camera.near <= 0.0 || scene.camera.far <= scene.camera.near {
                         errors.push(Diagnostic {
                             severity: DiagnosticSeverity::Error,

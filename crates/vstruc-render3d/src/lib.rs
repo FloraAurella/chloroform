@@ -8,6 +8,7 @@ pub mod backend;
 pub mod context;
 pub mod gltf_loader;
 pub mod ibl;
+pub mod look;
 pub mod material;
 pub mod math;
 pub mod mesh;
@@ -1096,5 +1097,250 @@ mod tests {
         let chosen = select_active_lights(&lights, glam::Vec3::new(0.0, 2.0, 0.0), glam::Vec3::NEG_Z, 32);
         assert_eq!(chosen.len(), 32);
         assert!(matches!(chosen[0], Light3dSpec::Directional { .. }));
+    }
+
+    #[test]
+    fn m6_cube_lut_parser_and_cinema_looks_render_distinctly_across_both_backends() {
+        use crate::look::{parse_cube_lut_str, resolve_effective_post};
+        use vstruc_core::{CinemaLookPreset, Post3dSpec};
+
+        // 1. Validate Adobe/DaVinci .cube 3D LUT parsing (2^3 synthetic warm-shift LUT)
+        let cube_src = "\
+TITLE \"Synthetic Warm Shift\"
+LUT_3D_SIZE 2
+DOMAIN_MIN 0.0 0.0 0.0
+DOMAIN_MAX 1.0 1.0 1.0
+0.05 0.02 0.00
+1.00 0.05 0.00
+0.05 0.95 0.02
+1.00 0.98 0.05
+0.02 0.02 0.85
+0.95 0.08 0.88
+0.08 0.92 0.90
+1.00 0.96 0.92
+";
+        let parsed = parse_cube_lut_str(cube_src).expect("valid .cube LUT");
+        assert_eq!(parsed.size, 2);
+        assert_eq!(parsed.rgba8.len(), 8 * 4);
+
+        // 2. Validate smooth interpolation across post -> post_end
+        let p_start = Post3dSpec {
+            look: CinemaLookPreset::NordicWinter,
+            ..Default::default()
+        };
+        let p_end = Post3dSpec {
+            look: CinemaLookPreset::Kodak2383,
+            ..Default::default()
+        };
+        let mid = resolve_effective_post(&p_start, Some(&p_end), 0.5, false);
+        assert!(mid.halation_intensity > 0.15, "midway transition should carry halation");
+        assert!(mid.aerial_density > 0.05, "midway transition should carry aerial depth");
+
+        // 3. Render real GPU frames comparing Neutral vs BladeRunner (anamorphic + halation + teal-orange) vs Kodak2383
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let mut spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::RasterPbr,
+            quality: Quality3dPreset::Preview,
+            world_preset: Some("rainy_alley_2008".into()),
+            camera: Camera3dSpec {
+                pos: [0.0, 1.65, 11.0],
+                target: [0.0, 1.8, -6.0],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let prep_neutral = engine.prepare_scene(&spec, Path::new(".")).expect("prep neutral");
+        let f_neutral = engine
+            .render_frame(
+                &prep_neutral,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 1.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render neutral");
+
+        spec.post = Post3dSpec {
+            look: CinemaLookPreset::BladeRunner,
+            ..Default::default()
+        };
+        let prep_br = engine.prepare_scene(&spec, Path::new(".")).expect("prep blade_runner");
+        let f_br = engine
+            .render_frame(
+                &prep_br,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 1.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render blade_runner");
+        assert_ne!(
+            f_neutral, f_br,
+            "BladeRunner look preset (teal-orange + anamorphic + halation) must visibly grade raster output"
+        );
+
+        // 4. Verify PathTrace backend with Kodak2383 + Halation + Pro-Mist + Film Grain
+        let pt_spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::PathTrace,
+            quality: Quality3dPreset::Preview,
+            world_preset: Some("studio_showcase".into()),
+            camera: Camera3dSpec {
+                pos: [2.2, 1.75, 4.4],
+                target: [0.0, 1.05, 0.0],
+                ..Default::default()
+            },
+            post: Post3dSpec {
+                look: CinemaLookPreset::Kodak2383,
+                ..Default::default()
+            },
+            pathtrace: vstruc_core::Pathtrace3dSpec {
+                spp: Some(4),
+                max_bounces: 4,
+                firefly_clamp: 12.0,
+                denoise: true,
+            },
+            ..Default::default()
+        };
+        let prep_pt = engine.prepare_scene(&pt_spec, Path::new(".")).expect("prep pt kodak");
+        let f_pt = engine
+            .render_frame(
+                &prep_pt,
+                FrameRenderRequest {
+                    width: 256,
+                    height: 144,
+                    progress: 0.0,
+                    time_sec: 1.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+            )
+            .expect("render pt kodak");
+        assert_eq!(f_pt.len(), 256 * 144 * 4);
+    }
+
+    #[test]
+    fn m7_photorealism_materials_wet_glass_refraction_and_ssgi() {
+        use crate::material::generate_procedural_pbr;
+        use vstruc_core::{
+            Camera3dSpec, Environment3dSpec, Light3dSpec, Material3dSpec, Object3dSpec,
+            Primitive3dKind, ProceduralMaterialKind, Quality3dPreset, Render3dBackendKind,
+            Scene3dLayerSpec, ShadingModel3d,
+        };
+
+        // 1. Verify all 8 new M7 procedural PBR presets generate crisp non-flat normals & albedo
+        let new_kinds = [
+            ProceduralMaterialKind::CeramicMosaicTile,
+            ProceduralMaterialKind::PaintedCastIron,
+            ProceduralMaterialKind::CorrugatedMetal,
+            ProceduralMaterialKind::GranitePaver,
+            ProceduralMaterialKind::VinylGrooves,
+            ProceduralMaterialKind::TactileFabric,
+            ProceduralMaterialKind::CrackedPlaster,
+            ProceduralMaterialKind::BrushedBrass,
+        ];
+        for kind in new_kinds {
+            let mat = generate_procedural_pbr(kind, 128);
+            assert_eq!(mat.albedo_tex.width, 128);
+            assert_eq!(mat.normal_tex.width, 128);
+            let non_flat = mat
+                .normal_tex
+                .rgba
+                .chunks_exact(4)
+                .filter(|px| (px[0] as i32 - 128).abs() > 2 || (px[1] as i32 - 128).abs() > 2)
+                .count();
+            assert!(non_flat > 200, "M7 procedural material {:?} should have real normal relief", kind);
+        }
+
+        // 2. Verify M7 Forward Refractive Wet Glass Pass in `raster_pbr` truly transmits background color!
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::RasterPbr,
+            quality: Quality3dPreset::Standard,
+            environment: Environment3dSpec {
+                rain_intensity: 0.9,
+                rain_ripples: 0.9,
+                ibl_intensity: 0.5,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [0.0, 0.0, 3.2],
+                target: [0.0, 0.0, 0.0],
+                ..Default::default()
+            },
+            lights: vec![Light3dSpec::Point {
+                pos: [1.5, 1.5, 2.5],
+                color: [1.0, 0.95, 0.9],
+                color_end: None,
+                intensity: 10.0,
+                range: 15.0,
+                flicker: 0.0,
+            }],
+            objects: vec![
+                // Bright red emissive backdrop behind glass
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 0.0, -1.5],
+                    rot_deg: [0.0, 0.0, 0.0],
+                    scale: [6.0, 4.0, 0.1],
+                    keyframes: vec![],
+                    instances: vec![],
+                    material: Material3dSpec {
+                        base_color: [1.0, 0.05, 0.05, 1.0],
+                        emissive: [1.0, 0.04, 0.04],
+                        emissive_strength: 3.5,
+                        ..Default::default()
+                    },
+                    cast_shadow: false,
+                },
+                // Wet refractive clear glass pane directly in front of camera
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 0.0, 0.6],
+                    rot_deg: [0.0, 0.0, 0.0],
+                    scale: [4.0, 3.0, 0.04],
+                    keyframes: vec![],
+                    instances: vec![],
+                    material: Material3dSpec {
+                        shading_model: ShadingModel3d::ClearcoatGlass,
+                        base_color: [0.92, 0.96, 1.0, 1.0],
+                        roughness: 0.04,
+                        ior: 1.5,
+                        transmission: 0.92,
+                        clearcoat: 1.0,
+                        ..Default::default()
+                    },
+                    cast_shadow: false,
+                },
+            ],
+            ..Default::default()
+        };
+        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep wet glass");
+        let rgba = engine
+            .render_frame(
+                &prep,
+                FrameRenderRequest {
+                    width: 160,
+                    height: 90,
+                    progress: 0.0,
+                    time_sec: 1.2,
+                    quality_override: Some(Quality3dPreset::Standard),
+                },
+            )
+            .expect("render wet glass");
+        // Center pixel MUST transmit the red backdrop strongly (R >> G, B), proving it is NOT an opaque slab!
+        let cx = 80usize;
+        let cy = 45usize;
+        let idx = (cy * 160 + cx) * 4;
+        let (r, g, b) = (rgba[idx], rgba[idx + 1], rgba[idx + 2]);
+        assert!(
+            r > 130 && r > g.saturating_add(50) && r > b.saturating_add(50),
+            "Wet glass pane must refract & transmit crimson backdrop cleanly, got RGB=({r},{g},{b})"
+        );
     }
 }

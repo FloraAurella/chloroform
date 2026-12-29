@@ -11,6 +11,7 @@ struct FrameUniforms {
     spot_light_vp: mat4x4<f32>,
     shadow_params: vec4<f32>,
     extra_params: vec4<f32>,      // x = ripples, y = starfield_intensity, z = aurora_intensity, w = lightning_flash
+    extra_params2: vec4<f32>,     // x = rain_intensity, y = screen_w, z = screen_h, w = micro_detail
 }
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;

@@ -91,6 +91,7 @@ pub fn compile_cinema3d_script(script: &Cinema3dScript) -> Result<Timeline> {
             world_objects,
             objects,
             post,
+            post_end: shot.post_end.clone(),
             pathtrace: shot
                 .pathtrace
                 .clone()
@@ -365,6 +366,7 @@ mod tests {
                 objects: Vec::new(),
                 add_objects: Vec::new(),
                 post: None,
+                post_end: None,
                 pathtrace: None,
                 vfx: Vec::new(),
                 replace_vfx: false,

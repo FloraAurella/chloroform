@@ -43,9 +43,13 @@ pub struct ScreenFxTargets {
     pub ssr_blur_view: wgpu::TextureView,
     pub _vol_half_tex: wgpu::Texture,
     pub vol_half_view: wgpu::TextureView,
-    pub _composite_hdr_tex: wgpu::Texture,
+    pub _ssgi_half_tex: wgpu::Texture,
+    pub ssgi_half_view: wgpu::TextureView,
+    pub _ssgi_blur_tex: wgpu::Texture,
+    pub ssgi_blur_view: wgpu::TextureView,
+    pub composite_hdr_tex: wgpu::Texture,
     pub composite_hdr_view: wgpu::TextureView,
-    pub _dof_hdr_tex: wgpu::Texture,
+    pub dof_hdr_tex: wgpu::Texture,
     pub dof_hdr_view: wgpu::TextureView,
 }
 
@@ -64,7 +68,8 @@ impl ScreenFxTargets {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             let v = t.create_view(&Default::default());
@@ -91,6 +96,18 @@ impl ScreenFxTargets {
             make_rt("m2-ssr-blur", width, height, wgpu::TextureFormat::Rgba16Float);
         let (vol_half_tex, vol_half_view) = make_rt(
             "m2-volumetric-half",
+            (width / 2).max(2),
+            (height / 2).max(2),
+            wgpu::TextureFormat::Rgba16Float,
+        );
+        let (ssgi_half_tex, ssgi_half_view) = make_rt(
+            "m7-ssgi-half",
+            (width / 2).max(2),
+            (height / 2).max(2),
+            wgpu::TextureFormat::Rgba16Float,
+        );
+        let (ssgi_blur_tex, ssgi_blur_view) = make_rt(
+            "m7-ssgi-blur",
             (width / 2).max(2),
             (height / 2).max(2),
             wgpu::TextureFormat::Rgba16Float,
@@ -123,9 +140,13 @@ impl ScreenFxTargets {
             ssr_blur_view,
             _vol_half_tex: vol_half_tex,
             vol_half_view,
-            _composite_hdr_tex: composite_hdr_tex,
+            _ssgi_half_tex: ssgi_half_tex,
+            ssgi_half_view,
+            _ssgi_blur_tex: ssgi_blur_tex,
+            ssgi_blur_view,
+            composite_hdr_tex,
             composite_hdr_view,
-            _dof_hdr_tex: dof_hdr_tex,
+            dof_hdr_tex,
             dof_hdr_view,
         }
     }
@@ -143,6 +164,8 @@ pub struct ScreenFxPipeline {
     ssr_bgl: wgpu::BindGroupLayout,
     ssr_pipe: wgpu::RenderPipeline,
     ssr_blur_pipe: wgpu::RenderPipeline,
+    ssgi_pipe: wgpu::RenderPipeline,
+    ssgi_blur_pipe: wgpu::RenderPipeline,
     vol_bgl: wgpu::BindGroupLayout,
     vol_pipe: wgpu::RenderPipeline,
     comp_pipe: wgpu::RenderPipeline,
@@ -169,6 +192,10 @@ impl ScreenFxPipeline {
         let ssr_sh = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("m2-ssr-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/ssr.wgsl").into()),
+        });
+        let ssgi_sh = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("m7-ssgi-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/ssgi.wgsl").into()),
         });
         let vol_sh = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("m2-volumetric-shader"),
@@ -334,6 +361,20 @@ impl ScreenFxPipeline {
             "fs_ssr_blur",
             wgpu::TextureFormat::Rgba16Float,
         );
+        let ssgi_pipe = make_fs(
+            "m7-ssgi",
+            &ssr_layout,
+            &ssgi_sh,
+            "fs_ssgi",
+            wgpu::TextureFormat::Rgba16Float,
+        );
+        let ssgi_blur_pipe = make_fs(
+            "m7-ssgi-blur",
+            &ssr_layout,
+            &ssgi_sh,
+            "fs_ssgi_blur",
+            wgpu::TextureFormat::Rgba16Float,
+        );
 
         // 4. Volumetric + Composite Layout & Pipelines
         let vol_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -350,6 +391,7 @@ impl ScreenFxPipeline {
                 tex_f_entry(8),
                 tex_f_entry(9),
                 sampler_entry(10),
+                tex_f_entry(11),
             ],
         });
         let vol_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -455,6 +497,8 @@ impl ScreenFxPipeline {
             ssr_bgl,
             ssr_pipe,
             ssr_blur_pipe,
+            ssgi_pipe,
+            ssgi_blur_pipe,
             vol_bgl,
             vol_pipe,
             comp_pipe,
@@ -483,7 +527,7 @@ impl ScreenFxPipeline {
         spot_shadow_view: &wgpu::TextureView,
         shadow_sampler: &wgpu::Sampler,
         targets: &'a ScreenFxTargets,
-    ) -> &'a wgpu::TextureView {
+    ) -> (&'a wgpu::Texture, &'a wgpu::TextureView) {
         queue.write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(uniforms));
 
         // 1. Resolve Depth32Float -> R32Float
@@ -643,6 +687,48 @@ impl ScreenFxPipeline {
             &targets.ssr_blur_view,
         );
 
+        // 3c. Milestone 7 Half-Res Screen-Space Global Illumination (SSGI) + Bilateral Denoise
+        run_fs_pass(
+            encoder,
+            "m7-ssgi",
+            &self.ssgi_pipe,
+            &ssr_bg,
+            &targets.ssgi_half_view,
+        );
+        let ssgi_blur_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("m7-ssgi-blur-bg"),
+            layout: &self.ssr_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&targets.ssgi_half_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&targets.depth_r32_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(normal_rough_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.lin_sampler),
+                },
+            ],
+        });
+        run_fs_pass(
+            encoder,
+            "m7-ssgi-blur",
+            &self.ssgi_blur_pipe,
+            &ssgi_blur_bg,
+            &targets.ssgi_blur_view,
+        );
+
         // 4. Half-Res Shadow-Sampled Volumetric Fog & God Rays
         let vol_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("m2-vol-bg"),
@@ -692,6 +778,10 @@ impl ScreenFxPipeline {
                     binding: 10,
                     resource: wgpu::BindingResource::Sampler(&self.lin_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::TextureView(&self.dummy_rgba16_view),
+                },
             ],
         });
         run_fs_pass(
@@ -702,7 +792,7 @@ impl ScreenFxPipeline {
             &targets.vol_half_view,
         );
 
-        // 5. Full-Res Composite (HDR * GTAO + SSR + Volumetric)
+        // 5. Full-Res Composite (HDR * Multi-Bounce GTAO * Contact Shadows + SSGI + SSR + Volumetric)
         let comp_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("m2-comp-bg"),
             layout: &self.vol_bgl,
@@ -751,6 +841,10 @@ impl ScreenFxPipeline {
                     binding: 10,
                     resource: wgpu::BindingResource::Sampler(&self.lin_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::TextureView(&targets.ssgi_blur_view),
+                },
             ],
         });
         run_fs_pass(
@@ -786,9 +880,9 @@ impl ScreenFxPipeline {
                 ],
             });
             run_fs_pass(encoder, "m2-dof", &self.dof_pipe, &dof_bg, &targets.dof_hdr_view);
-            &targets.dof_hdr_view
+            (&targets.dof_hdr_tex, &targets.dof_hdr_view)
         } else {
-            &targets.composite_hdr_view
+            (&targets.composite_hdr_tex, &targets.composite_hdr_view)
         }
     }
 }

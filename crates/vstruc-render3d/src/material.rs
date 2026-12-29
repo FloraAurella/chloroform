@@ -256,6 +256,40 @@ fn tile_fbm(u: f32, v: f32, base_period: i32, octaves: u32, seed: u32) -> f32 {
     sum / norm.max(1e-5)
 }
 
+/// Tileable Worley / Voronoi cellular noise returning `(f1_dist, f2_minus_f1_edge, cell_hash)`.
+/// Gives stone aggregate, asphalt cracks, chipped plaster, and weathered masonry razor-crisp photoreal detail.
+fn tile_voronoi(u: f32, v: f32, period: i32, seed: u32) -> (f32, f32, f32) {
+    let p = period.max(1);
+    let gx = u * p as f32;
+    let gy = v * p as f32;
+    let ix = gx.floor() as i32;
+    let iy = gy.floor() as i32;
+    let mut f1 = 9.0f32;
+    let mut f2 = 9.0f32;
+    let mut cid = 0.0f32;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let cx = ix + dx;
+            let cy = iy + dy;
+            let wx = cx.rem_euclid(p);
+            let wy = cy.rem_euclid(p);
+            let jx = hash2(wx, wy, seed);
+            let jy = hash2(wx, wy, seed.wrapping_add(313));
+            let px = cx as f32 + 0.12 + jx * 0.76;
+            let py = cy as f32 + 0.12 + jy * 0.76;
+            let d = ((gx - px) * (gx - px) + (gy - py) * (gy - py)).sqrt();
+            if d < f1 {
+                f2 = f1;
+                f1 = d;
+                cid = hash2(wx, wy, seed.wrapping_add(733));
+            } else if d < f2 {
+                f2 = d;
+            }
+        }
+    }
+    (f1, (f2 - f1).max(0.0), cid)
+}
+
 fn height_to_normal_map_rect(heights: &[f32], w: u32, h: u32, strength: f32) -> CpuTexture {
     let sw = w as usize;
     let sh = h as usize;
@@ -315,6 +349,14 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
         ProceduralMaterialKind::TerrazzoStone => 9,
         ProceduralMaterialKind::WovenLinen => 10,
         ProceduralMaterialKind::PackedSnow => 11,
+        ProceduralMaterialKind::CeramicMosaicTile => 12,
+        ProceduralMaterialKind::PaintedCastIron => 13,
+        ProceduralMaterialKind::CorrugatedMetal => 14,
+        ProceduralMaterialKind::GranitePaver => 15,
+        ProceduralMaterialKind::VinylGrooves => 16,
+        ProceduralMaterialKind::TactileFabric => 17,
+        ProceduralMaterialKind::CrackedPlaster => 18,
+        ProceduralMaterialKind::BrushedBrass => 19,
     };
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock() {
@@ -336,50 +378,72 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
             let idx = (y * s + x) * 4;
             match kind {
                 ProceduralMaterialKind::WetAsphalt => {
-                    normal_strength = 1.25;
+                    normal_strength = 2.6;
                     let puddle_field = tile_fbm(u, v, 3, 4, 11);
-                    let grit = tile_fbm(u, v, 32, 3, 29);
-                    let fine = tile_value_noise(u, v, 96, 53);
-                    // Smoothstep puddle mask: wider rain-slicked sheets with mirror-smooth puddles for vivid SSR
-                    let puddle = ((0.57 - puddle_field) / 0.17).clamp(0.0, 1.0);
+                    let grit = tile_fbm(u, v, 28, 4, 29);
+                    let (_, crack_edge, _) = tile_voronoi(u + grit * 0.035, v + grit * 0.035, 4, 41);
+                    let crack = (1.0 - (crack_edge / 0.048).clamp(0.0, 1.0)).powf(2.2);
+                    let (agg_f1, _, agg_id) = tile_voronoi(u, v, 48, 67);
+                    let pebble = (1.0 - (agg_f1 / 0.52).clamp(0.0, 1.0)).powf(1.4);
+                    let micro_sparkle = if agg_id > 0.86 && agg_f1 < 0.24 { 1.0 } else { 0.0 };
+
+                    // Organic puddle basins with sharp wet-ring transition
+                    let puddle = ((0.54 - puddle_field + crack * 0.10) / 0.15).clamp(0.0, 1.0);
                     let puddle_smooth = puddle * puddle * (3.0 - 2.0 * puddle);
 
-                    let dry_base = 0.042 + grit * 0.036 + fine * 0.018;
-                    let wet_darken = 1.0 - puddle_smooth * 0.58;
-                    let r = dry_base * wet_darken * 0.96;
-                    let g = dry_base * wet_darken * 1.00;
-                    let b = dry_base * wet_darken * 1.08;
+                    // Realistic charcoal-basalt aggregate (NOT pitch black so aggregate catches grazing streetlight!)
+                    let dry_base = 0.075 + grit * 0.045 + pebble * 0.032 + micro_sparkle * 0.04 - crack * 0.045;
+                    let wet_darken = 1.0 - puddle_smooth * 0.52;
+                    let r = (dry_base * wet_darken * 0.96).max(0.015);
+                    let g = (dry_base * wet_darken * 0.99).max(0.016);
+                    let b = (dry_base * wet_darken * 1.06).max(0.018);
 
-                    let rough = (0.36 - grit * 0.08) * (1.0 - puddle_smooth) + 0.025 * puddle_smooth;
-                    let ao = 0.80 + grit * 0.20;
-                    height[y * s + x] = (grit * 0.50 + fine * 0.50) * (1.0 - puddle_smooth * 0.97);
+                    let rough = ((0.44 - grit * 0.08 - micro_sparkle * 0.20 + crack * 0.25)
+                        * (1.0 - puddle_smooth)
+                        + 0.022 * puddle_smooth)
+                        .clamp(0.02, 0.92);
+                    let ao = (0.76 + pebble * 0.24 - crack * 0.48).clamp(0.24, 1.0);
+                    height[y * s + x] =
+                        (grit * 0.35 + pebble * 0.55 - crack * 0.72) * (1.0 - puddle_smooth * 0.95);
 
                     albedo[idx] = to_srgb_u8(r);
                     albedo[idx + 1] = to_srgb_u8(g);
                     albedo[idx + 2] = to_srgb_u8(b);
                     albedo[idx + 3] = 255;
 
-                    orm[idx] = (ao.clamp(0.0, 1.0) * 255.0) as u8;
-                    orm[idx + 1] = (rough.clamp(0.03, 1.0) * 255.0) as u8;
-                    orm[idx + 2] = 0; // non-metal
+                    orm[idx] = (ao * 255.0) as u8;
+                    orm[idx + 1] = (rough * 255.0) as u8;
+                    orm[idx + 2] = 0;
                     orm[idx + 3] = 255;
                 }
                 ProceduralMaterialKind::WeatheredConcrete => {
-                    normal_strength = 0.72;
+                    normal_strength = 1.85;
                     let macro_n = tile_fbm(u, v, 4, 4, 101);
-                    let streaks = tile_fbm(u * 2.0, v * 0.25, 6, 3, 131);
-                    let pores = tile_value_noise(u, v, 72, 173);
-                    let seam_y = ((v * 4.0).fract() - 0.5).abs();
-                    let seam = if seam_y > 0.488 { 0.28 } else { 0.0 };
+                    let streaks = tile_fbm(u * 3.0, v * 0.32, 6, 4, 131);
+                    let pores = tile_fbm(u, v, 44, 3, 173);
+                    let (_, crack_e, _) = tile_voronoi(u + macro_n * 0.03, v + macro_n * 0.03, 5, 191);
+                    let hairline = (1.0 - (crack_e / 0.028).clamp(0.0, 1.0)).powf(2.5) * 0.45;
 
-                    let grime = (1.0 - streaks * 0.32).clamp(0.58, 1.0);
-                    let base = (0.20 + macro_n * 0.10 + pores * 0.025 - seam * 0.08) * grime;
-                    let r = base * 0.96;
-                    let g = base * 0.99;
-                    let b = base * 1.03;
-                    let rough = (0.76 + (1.0 - macro_n) * 0.16 + seam * 0.10).clamp(0.48, 0.96);
-                    let ao = (0.78 + macro_n * 0.22 - seam * 0.35).clamp(0.35, 1.0);
-                    height[y * s + x] = macro_n * 0.25 + pores * 0.55 - seam * 0.8;
+                    // Architectural concrete formwork panel joints + recessed tie-rod bolt holes
+                    let seam_x = ((u * 2.0).fract() - 0.5).abs();
+                    let seam_y = ((v * 4.0).fract() - 0.5).abs();
+                    let seam = if seam_y > 0.486 || seam_x > 0.492 { 0.42 } else { 0.0 };
+                    let hole_u = ((u * 4.0).fract() - 0.5).abs();
+                    let hole_v = ((v * 4.0).fract() - 0.5).abs();
+                    let tie_hole = if (hole_u * hole_u + hole_v * hole_v).sqrt() < 0.038 { 0.65 } else { 0.0 };
+
+                    // Vertical rain-streak grime darkening under ledges
+                    let rain_stain = ((streaks - 0.42) * 1.45).clamp(0.0, 1.0);
+                    let grime = (1.0 - rain_stain * 0.42).clamp(0.48, 1.0);
+                    let base = (0.26 + macro_n * 0.11 + pores * 0.045 - seam * 0.09 - tie_hole * 0.12 - hairline * 0.08)
+                        * grime;
+                    let r = (base * 0.96).max(0.03);
+                    let g = (base * 0.985).max(0.03);
+                    let b = (base * 1.02).max(0.03);
+                    // Rain streaks are slightly damper & glossier than dry powdery concrete!
+                    let rough = (0.78 - rain_stain * 0.32 + (1.0 - macro_n) * 0.14 + seam * 0.12).clamp(0.28, 0.96);
+                    let ao = (0.76 + macro_n * 0.24 - seam * 0.42 - tie_hole * 0.52 - hairline * 0.35).clamp(0.20, 1.0);
+                    height[y * s + x] = macro_n * 0.28 + pores * 0.42 - seam * 0.72 - tie_hole * 0.85 - hairline * 0.5;
 
                     albedo[idx] = to_srgb_u8(r);
                     albedo[idx + 1] = to_srgb_u8(g);
@@ -392,33 +456,45 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
                     orm[idx + 3] = 255;
                 }
                 ProceduralMaterialKind::RedBrick => {
-                    normal_strength = 3.2;
-                    let rows = 8.0;
-                    let cols = 4.0;
-                    let row = (v * rows).floor() as i32;
-                    let u_off = u + if row % 2 == 0 { 0.0 } else { 0.5 / cols };
+                    normal_strength = 4.2;
+                    let rows = 10.0;
+                    let cols = 5.0;
+                    let warp = tile_fbm(u, v, 16, 3, 209) * 0.008;
+                    let row = ((v + warp) * rows).floor() as i32;
+                    let u_off = u + warp + if row % 2 == 0 { 0.0 } else { 0.5 / cols };
                     let col = (u_off * cols).floor() as i32;
                     let fx = (u_off * cols).fract();
-                    let fy = (v * rows).fract();
-                    let mortar = fx < 0.06 || fy < 0.10;
-                    let brick_var = hash2(col.rem_euclid(4), row.rem_euclid(8), 211);
-                    let grain = tile_fbm(u, v, 24, 3, 223);
+                    let fy = ((v + warp) * rows).fract();
+                    let edge_x = fx.min(1.0 - fx);
+                    let edge_y = fy.min(1.0 - fy);
+                    let mortar = edge_x < 0.038 || edge_y < 0.068;
+                    let bevel = ((edge_x - 0.038) / 0.055).clamp(0.0, 1.0)
+                        * ((edge_y - 0.068) / 0.085).clamp(0.0, 1.0);
+
+                    let brick_var = hash2(col.rem_euclid(5), row.rem_euclid(10), 211);
+                    let brick_var2 = hash2(col.rem_euclid(5), row.rem_euclid(10), 251);
+                    let grain = tile_fbm(u, v, 32, 4, 223);
+                    let rain_streak = tile_fbm(u * 2.5, v * 0.35, 6, 3, 277);
+                    let damp = ((rain_streak - 0.45) * 1.5).clamp(0.0, 1.0);
 
                     let (r, g, b, rough, h, ao) = if mortar {
-                        let m = 0.18 + grain * 0.06;
-                        (m, m * 0.98, m * 0.94, 0.94, 0.15 + grain * 0.1, 0.58)
+                        let m = (0.20 + grain * 0.07) * (1.0 - damp * 0.35);
+                        (m, m * 0.96, m * 0.91, 0.92 - damp * 0.28, 0.10 + grain * 0.12, 0.44)
                     } else {
-                        let br = 0.22 + brick_var * 0.12 + grain * 0.05;
-                        let bg = 0.08 + brick_var * 0.04 + grain * 0.025;
-                        let bb = 0.055 + grain * 0.02;
-                        (br, bg, bb, 0.78 + grain * 0.12, 0.78 + grain * 0.2, 0.92)
+                        let kiln = 0.72 + brick_var * 0.52;
+                        let soot = 1.0 - (brick_var2 * 0.25 + damp * 0.32);
+                        let br = (0.26 * kiln + grain * 0.06) * soot;
+                        let bg = (0.095 * kiln + grain * 0.03) * soot;
+                        let bb = (0.062 * kiln + grain * 0.022) * soot;
+                        let rgh = (0.76 + grain * 0.14 - damp * 0.38).clamp(0.24, 0.94);
+                        (br, bg, bb, rgh, 0.36 + bevel * 0.54 + grain * 0.14, 0.68 + bevel * 0.30)
                     };
                     height[y * s + x] = h;
-                    albedo[idx] = to_srgb_u8(r);
-                    albedo[idx + 1] = to_srgb_u8(g);
-                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx] = to_srgb_u8(r.clamp(0.02, 0.95));
+                    albedo[idx + 1] = to_srgb_u8(g.clamp(0.02, 0.95));
+                    albedo[idx + 2] = to_srgb_u8(b.clamp(0.02, 0.95));
                     albedo[idx + 3] = 255;
-                    orm[idx] = (ao * 255.0) as u8;
+                    orm[idx] = (ao.clamp(0.2, 1.0) * 255.0) as u8;
                     orm[idx + 1] = (rough * 255.0) as u8;
                     orm[idx + 2] = 0;
                     orm[idx + 3] = 255;
@@ -633,6 +709,201 @@ pub fn generate_procedural_pbr(kind: ProceduralMaterialKind, size: u32) -> CpuMa
                     orm[idx] = (ao * 255.0) as u8;
                     orm[idx + 1] = (rough * 255.0) as u8;
                     orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::CeramicMosaicTile => {
+                    normal_strength = 3.0;
+                    let cols = 12.0;
+                    let rows = 24.0;
+                    let col = (u * cols).floor() as i32;
+                    let row = (v * rows).floor() as i32;
+                    let fx = (u * cols).fract();
+                    let fy = (v * rows).fract();
+                    let edge_x = fx.min(1.0 - fx);
+                    let edge_y = fy.min(1.0 - fy);
+                    let grout = edge_x < 0.065 || edge_y < 0.09;
+                    let bevel = ((edge_x - 0.065) / 0.08).clamp(0.0, 1.0)
+                        * ((edge_y - 0.09) / 0.11).clamp(0.0, 1.0);
+                    let tid = hash2(col.rem_euclid(12), row.rem_euclid(24), 2401);
+                    let streak = tile_fbm(u * 2.5, v * 0.3, 6, 4, 2417);
+                    let grime = (1.0 - ((streak - 0.38) * 1.4).clamp(0.0, 1.0) * 0.45).clamp(0.45, 1.0);
+
+                    if grout {
+                        let gcol = 0.09 + streak * 0.05;
+                        height[y * s + x] = 0.12;
+                        albedo[idx] = to_srgb_u8(gcol);
+                        albedo[idx + 1] = to_srgb_u8(gcol * 1.02);
+                        albedo[idx + 2] = to_srgb_u8(gcol * 1.04);
+                        albedo[idx + 3] = 255;
+                        orm[idx] = 128;
+                        orm[idx + 1] = 228;
+                        orm[idx + 2] = 0;
+                        orm[idx + 3] = 255;
+                    } else {
+                        let base = (0.58 + tid * 0.14) * grime;
+                        height[y * s + x] = 0.45 + bevel * 0.50 + (tid - 0.5) * 0.08;
+                        albedo[idx] = to_srgb_u8((base * 0.96).clamp(0.05, 0.95));
+                        albedo[idx + 1] = to_srgb_u8((base * 0.99).clamp(0.05, 0.95));
+                        albedo[idx + 2] = to_srgb_u8((base * 1.01).clamp(0.05, 0.95));
+                        albedo[idx + 3] = 255;
+                        orm[idx] = ((0.76 + bevel * 0.24) * 255.0) as u8;
+                        orm[idx + 1] = ((0.14 + (1.0 - grime) * 0.26 + (1.0 - bevel) * 0.14) * 255.0) as u8;
+                        orm[idx + 2] = 0;
+                        orm[idx + 3] = 255;
+                    }
+                }
+                ProceduralMaterialKind::PaintedCastIron => {
+                    normal_strength = 1.65;
+                    // Tactile hammered sand-cast orange-peel dimples + subtle brushed wear & microscopic oxide pits
+                    let peel = tile_fbm(u, v, 36, 4, 2503);
+                    let macro_wear = tile_fbm(u, v, 5, 3, 2521);
+                    let (pit_d, _, pit_id) = tile_voronoi(u, v, 28, 2539);
+                    let pit = if pit_id > 0.90 && pit_d < 0.22 { 1.0 - pit_d / 0.22 } else { 0.0 };
+
+                    let tone = 0.86 + macro_wear * 0.18 - pit * 0.35;
+                    height[y * s + x] = 0.55 + peel * 0.36 - pit * 0.45;
+                    albedo[idx] = to_srgb_u8((tone * 0.98).clamp(0.08, 1.0));
+                    albedo[idx + 1] = to_srgb_u8((tone * 0.97).clamp(0.08, 1.0));
+                    albedo[idx + 2] = to_srgb_u8((tone * 0.96).clamp(0.08, 1.0));
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.88 - pit * 0.32) * 255.0) as u8;
+                    orm[idx + 1] = ((0.20 + macro_wear * 0.16 + pit * 0.45) * 255.0) as u8;
+                    orm[idx + 2] = ((0.22 + pit * 0.35) * 255.0) as u8;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::CorrugatedMetal => {
+                    normal_strength = 3.8;
+                    // Horizontal roll-up shutter corrugations + oil drip grime + metallic brushed ribs
+                    let wave = (v * 18.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let ridge = wave.powf(0.8);
+                    let streak = tile_fbm(u * 3.0, v * 0.5, 6, 4, 2609);
+                    let scratch = tile_fbm(u * 20.0, v * 2.0, 12, 3, 2621);
+                    let valley_grime = (1.0 - ridge) * (0.35 + streak * 0.45);
+                    let base = (0.48 + ridge * 0.24 + scratch * 0.06 - valley_grime * 0.26).clamp(0.08, 0.92);
+
+                    height[y * s + x] = ridge * 0.85 + scratch * 0.10;
+                    albedo[idx] = to_srgb_u8(base * 0.97);
+                    albedo[idx + 1] = to_srgb_u8(base * 0.99);
+                    albedo[idx + 2] = to_srgb_u8(base * 1.02);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.55 + ridge * 0.45) * 255.0) as u8;
+                    orm[idx + 1] = ((0.24 + valley_grime * 0.50 + scratch * 0.10) * 255.0) as u8;
+                    orm[idx + 2] = ((0.86 - valley_grime * 0.45) * 255.0) as u8;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::GranitePaver => {
+                    normal_strength = 3.2;
+                    let cols = 6.0;
+                    let rows = 6.0;
+                    let row = (v * rows).floor() as i32;
+                    let u_off = u + if row % 2 == 0 { 0.0 } else { 0.5 / cols };
+                    let col = (u_off * cols).floor() as i32;
+                    let fx = (u_off * cols).fract();
+                    let fy = (v * rows).fract();
+                    let ex = fx.min(1.0 - fx);
+                    let ey = fy.min(1.0 - fy);
+                    let joint = ex < 0.028 || ey < 0.028;
+                    let bevel = ((ex - 0.028) / 0.045).clamp(0.0, 1.0)
+                        * ((ey - 0.028) / 0.045).clamp(0.0, 1.0);
+                    let pid = hash2(col.rem_euclid(6), row.rem_euclid(6), 2707);
+                    let mineral = tile_fbm(u, v, 36, 4, 2719);
+                    let speck = hash2((u * 256.0) as i32, (v * 256.0) as i32, 2731);
+                    let damp = tile_fbm(u, v, 4, 3, 2749);
+
+                    if joint {
+                        height[y * s + x] = 0.08;
+                        albedo[idx] = to_srgb_u8(0.07);
+                        albedo[idx + 1] = to_srgb_u8(0.075);
+                        albedo[idx + 2] = to_srgb_u8(0.08);
+                        albedo[idx + 3] = 255;
+                        orm[idx] = 110;
+                        orm[idx + 1] = 225;
+                        orm[idx + 2] = 0;
+                        orm[idx + 3] = 255;
+                    } else {
+                        let mica = if speck > 0.92 { 0.14 } else if speck < 0.12 { -0.08 } else { 0.0 };
+                        let base = (0.30 + pid * 0.10 + mineral * 0.09 + mica) * (0.78 + damp * 0.25);
+                        height[y * s + x] = 0.35 + bevel * 0.55 + mineral * 0.10;
+                        albedo[idx] = to_srgb_u8((base * 0.96).clamp(0.04, 0.95));
+                        albedo[idx + 1] = to_srgb_u8((base * 0.99).clamp(0.04, 0.95));
+                        albedo[idx + 2] = to_srgb_u8((base * 1.04).clamp(0.04, 0.95));
+                        albedo[idx + 3] = 255;
+                        orm[idx] = ((0.64 + bevel * 0.34) * 255.0) as u8;
+                        orm[idx + 1] = ((0.22 + (1.0 - damp) * 0.32 - if speck > 0.92 { 0.12 } else { 0.0 }).clamp(0.08, 0.86) * 255.0) as u8;
+                        orm[idx + 2] = 0;
+                        orm[idx + 3] = 255;
+                    }
+                }
+                ProceduralMaterialKind::VinylGrooves => {
+                    normal_strength = 1.9;
+                    let dx = u - 0.5;
+                    let dy = v - 0.5;
+                    let r_dist = (dx * dx + dy * dy).sqrt();
+                    let grooves = (r_dist * 260.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let track_gap = ((r_dist * 18.0).fract() < 0.045) as i32 as f32;
+                    let micro = tile_value_noise(u, v, 96, 2803);
+                    let base = 0.025 + grooves * 0.016 + track_gap * 0.012 + micro * 0.005;
+                    height[y * s + x] = grooves * (1.0 - track_gap * 0.85);
+                    albedo[idx] = to_srgb_u8(base);
+                    albedo[idx + 1] = to_srgb_u8(base * 1.01);
+                    albedo[idx + 2] = to_srgb_u8(base * 1.04);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = 235;
+                    orm[idx + 1] = ((0.09 + grooves * 0.12 - track_gap * 0.04).clamp(0.04, 0.30) * 255.0) as u8;
+                    orm[idx + 2] = 28;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::TactileFabric => {
+                    normal_strength = 1.25;
+                    let warp = (u * 92.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let weft = (v * 92.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+                    let basket = warp * 0.55 + weft * 0.45;
+                    let fold = tile_fbm(u, v, 4, 3, 2903);
+                    let k = 0.82 + basket * 0.16 + (fold - 0.5) * 0.14;
+                    height[y * s + x] = basket * 0.55 + fold * 0.45;
+                    albedo[idx] = to_srgb_u8((k * 0.96).clamp(0.1, 1.0));
+                    albedo[idx + 1] = to_srgb_u8((k * 0.96).clamp(0.1, 1.0));
+                    albedo[idx + 2] = to_srgb_u8((k * 0.96).clamp(0.1, 1.0));
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.76 + basket * 0.24) * 255.0) as u8;
+                    orm[idx + 1] = ((0.64 + (1.0 - basket) * 0.22 + (1.0 - fold) * 0.10).clamp(0.35, 0.95) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::CrackedPlaster => {
+                    normal_strength = 2.2;
+                    let blotch = tile_fbm(u, v, 5, 4, 3001);
+                    let fine = tile_fbm(u, v, 36, 3, 3019);
+                    let (_, edge, _) = tile_voronoi(u + blotch * 0.04, v + blotch * 0.04, 7, 3037);
+                    let crack = (1.0 - (edge / 0.036).clamp(0.0, 1.0)).powf(2.4);
+                    let base = (0.56 + blotch * 0.14 + fine * 0.04 - crack * 0.26).clamp(0.08, 0.95);
+                    height[y * s + x] = 0.65 + blotch * 0.22 + fine * 0.12 - crack * 0.72;
+                    albedo[idx] = to_srgb_u8(base);
+                    albedo[idx + 1] = to_srgb_u8(base * 0.97);
+                    albedo[idx + 2] = to_srgb_u8(base * 0.92);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.84 + fine * 0.16 - crack * 0.52).clamp(0.22, 1.0) * 255.0) as u8;
+                    orm[idx + 1] = ((0.68 + (1.0 - blotch) * 0.18 + crack * 0.20).clamp(0.42, 0.96) * 255.0) as u8;
+                    orm[idx + 2] = 0;
+                    orm[idx + 3] = 255;
+                }
+                ProceduralMaterialKind::BrushedBrass => {
+                    normal_strength = 0.65;
+                    let brush = tile_fbm(u * 0.4, v * 34.0, 10, 4, 3109);
+                    let patina = tile_fbm(u, v, 5, 3, 3121);
+                    let scratch = tile_fbm(u * 18.0, v * 4.0, 12, 2, 3137);
+                    let dark_pat = ((patina - 0.56) * 1.8).clamp(0.0, 1.0);
+                    let r = (0.82 + brush * 0.10 - dark_pat * 0.34).clamp(0.2, 1.0);
+                    let g = (0.62 + brush * 0.08 - dark_pat * 0.28).clamp(0.15, 0.95);
+                    let b = (0.28 + brush * 0.05 - dark_pat * 0.14).clamp(0.06, 0.65);
+                    height[y * s + x] = brush * 0.65 + scratch * 0.25 - dark_pat * 0.2;
+                    albedo[idx] = to_srgb_u8(r);
+                    albedo[idx + 1] = to_srgb_u8(g);
+                    albedo[idx + 2] = to_srgb_u8(b);
+                    albedo[idx + 3] = 255;
+                    orm[idx] = ((0.90 - dark_pat * 0.20) * 255.0) as u8;
+                    orm[idx + 1] = ((0.16 + brush * 0.12 + dark_pat * 0.36).clamp(0.10, 0.72) * 255.0) as u8;
+                    orm[idx + 2] = ((0.94 - dark_pat * 0.22) * 255.0) as u8;
                     orm[idx + 3] = 255;
                 }
             }

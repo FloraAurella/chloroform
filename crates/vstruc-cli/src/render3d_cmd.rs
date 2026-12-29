@@ -89,6 +89,7 @@ struct Render3dInfoReport {
     backends: Vec<&'static str>,
     world_presets: Vec<&'static str>,
     procedural_materials: Vec<&'static str>,
+    cinema_looks: Vec<&'static str>,
 }
 
 pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
@@ -113,6 +114,18 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
                     "woven_linen",
                     "packed_snow",
                 ],
+                cinema_looks: vec![
+                    "neutral",
+                    "nordic_winter",
+                    "kodak_2383",
+                    "fuji_eterna",
+                    "blade_runner",
+                    "wong_kar_wai",
+                    "golden_nostalgia",
+                    "moonlit_noir",
+                    "dreamy_anime",
+                    "eerie_liminal",
+                ],
             };
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -128,6 +141,7 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
                 println!("  Renderers   : {}", report.backends.join(", "));
                 println!("  Worlds      : {}", report.world_presets.join(", "));
                 println!("  Materials   : {}", report.procedural_materials.join(", "));
+                println!("  Mood Looks  : {}", report.cinema_looks.join(", "));
             }
             Ok(())
         }
