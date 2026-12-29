@@ -15,6 +15,7 @@ struct ScreenFxUniforms {
     fx_params: vec4<f32>,
     dof_params: vec4<f32>,       // x = focal_mm, y = aperture_fstop, z = focus_dist_m, w = max_blur_px
     clip_planes: vec4<f32>,
+    wind_flow: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: ScreenFxUniforms;

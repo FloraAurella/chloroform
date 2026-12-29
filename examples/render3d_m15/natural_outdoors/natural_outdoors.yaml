@@ -1,0 +1,70 @@
+kind: cinema3d
+title: "M15 Acceptance Scene C — Natural Outdoors (Overcast Highland River Valley 10s Walkthrough)"
+width: 1280
+height: 720
+fps: 30
+seed: 15301
+backend: raster_pbr
+quality: standard
+
+worlds:
+  m15_highland_valley:
+    builder: natural_outdoors.scene.mjs
+    texture_quality: standard
+
+shots:
+  - id: s01_highland_stream_walkthrough
+    world: m15_highland_valley
+    duration: 10.0
+    environment:
+      sky: rainy_overcast
+      ibl_intensity: 0.64
+      sun_elevation_deg: 26.0
+      sun_azimuth_deg: 132.0
+      fog_density: 0.0042
+      fog_height_falloff: 0.18
+      fog_color: [0.22, 0.27, 0.32]
+      volumetric_intensity: 0.06
+      volumetric_anisotropy: 0.52
+      wind_direction: [0.78, 0.0, 0.62]
+      wind_speed: 4.6
+      wind_gust: 0.48
+      water_current: [0.18, 1.35]
+      fog_flow_speed: 0.35
+    camera:
+      focal_length_mm: 30.0
+      sensor_height_mm: 24.0
+      exposure_ev: -0.15
+      stabilizer_damping: 0.48
+      handheld_shake: 0.06
+      shutter_angle_deg: 180.0
+      motion_blur_samples: 8
+      keyframes:
+        - at: 0.0
+          pos: [2.8, 2.85, 18.5]
+          target: [3.2, 1.35, 3.5]
+        - at: 0.33
+          pos: [3.3, 2.65, 7.8]
+          target: [1.4, 1.30, -6.5]
+        - at: 0.67
+          pos: [0.4, 2.75, -2.5]
+          target: [-4.2, 1.45, -18.5]
+        - at: 1.0
+          pos: [-2.8, 3.05, -12.5]
+          target: [-10.5, 1.85, -31.0]
+    lights:
+      # Soft overcast high-cloud sun break sculpting valley relief, boulders, and spruce boughs
+      - type: directional
+        direction: [-0.68, -0.44, -0.58]
+        lux: 46.0
+        temperature_k: 6200
+        angular_diameter_deg: 2.6
+        cast_shadow: true
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.05
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.85
+      ssr_intensity: 0.88

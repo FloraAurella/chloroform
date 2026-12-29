@@ -127,14 +127,110 @@ export function applyBoxUV(geometry, uvPerMeter = 1.0) {
   return g;
 }
 
+function normalizeSurfaceLayers(layers) {
+  if (!layers || typeof layers !== "object") return null;
+  const mapKey = {
+    macroScale: "macro_scale",
+    macroAlbedoVar: "macro_albedo_var",
+    macroRoughnessVar: "macro_roughness_var",
+    microScale: "micro_scale",
+    microNormalStrength: "micro_normal_strength",
+    microRoughnessVar: "micro_roughness_var",
+    microFadeDistance: "micro_fade_distance",
+    wearStrength: "wear_strength",
+    wearEdgeBias: "wear_edge_bias",
+    wearColor: "wear_color",
+    wearRoughness: "wear_roughness",
+    wearMetallic: "wear_metallic",
+    dirtStrength: "dirt_strength",
+    dirtColor: "dirt_color",
+    dirtRoughness: "dirt_roughness",
+    dustUpStrength: "dust_up_strength",
+    wallFootHeight: "wall_foot_height",
+    wallFootStrength: "wall_foot_strength",
+    cavityDirtStrength: "cavity_dirt_strength",
+    wetness: "wetness",
+    rainExposure: "rain_exposure",
+    puddleStrength: "puddle_strength",
+    puddleLevel: "puddle_level",
+    porosity: "porosity",
+  };
+  const out = {};
+  for (const [k, v] of Object.entries(layers)) {
+    if (v === undefined || v === null) continue;
+    const snake = mapKey[k] || k;
+    out[snake] = v;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * M12: Converts a blackbody color temperature in Kelvin [1500..20000] to normalized linear sRGB
+ * (6500K D65 ≈ [1, 1, 1], matching `vstruc-render3d::lighting::kelvin_to_linear_rgb`).
+ */
+export function kelvinToRgb(kelvin) {
+  const rawSrgb = (k) => {
+    const t = Math.max(1500, Math.min(20000, k)) / 100;
+    const r = t <= 66 ? 1.0 : Math.max(0, Math.min(1, (329.69873 * Math.pow(t - 60, -0.13320476)) / 255));
+    const g =
+      t <= 66
+        ? Math.max(0, Math.min(1, (99.4708 * Math.log(t) - 161.11957) / 255))
+        : Math.max(0, Math.min(1, (288.12216 * Math.pow(t - 60, -0.07551485)) / 255));
+    const b =
+      t >= 66
+        ? 1.0
+        : t <= 19
+          ? 0.0
+          : Math.max(0, Math.min(1, (138.51773 * Math.log(t - 10) - 305.0448) / 255));
+    return [r, g, b];
+  };
+  const toLin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const s = rawSrgb(kelvin);
+  const d = rawSrgb(6500);
+  const lin = [
+    toLin(s[0]) / Math.max(toLin(d[0]), 1e-4),
+    toLin(s[1]) / Math.max(toLin(d[1]), 1e-4),
+    toLin(s[2]) / Math.max(toLin(d[2]), 1e-4),
+  ];
+  const lum = Math.max(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2], 1e-4);
+  return [lin[0] / lum, lin[1] / lum, lin[2] / lum];
+}
+
+/**
+ * M12: Normalizes a declarative physical light specification (camelCase or snake_case)
+ * into a Rust `Light3dSpec`-compatible object supporting `lumens`, `candela`, `lux`, `nits`,
+ * `temperature_k`, `radius`, `angular_diameter_deg`, `ies_profile`, `cast_shadow`, and `shadow_priority`.
+ */
+export function physicalLight(spec = {}) {
+  const keyMap = {
+    temperatureK: "temperature_k",
+    castShadow: "cast_shadow",
+    iesProfile: "ies_profile",
+    angularDiameterDeg: "angular_diameter_deg",
+    shadowPriority: "shadow_priority",
+    innerConeDeg: "inner_cone_deg",
+    outerConeDeg: "outer_cone_deg",
+    colorEnd: "color_end",
+  };
+  const out = {};
+  for (const [k, v] of Object.entries(spec)) {
+    if (v === undefined || v === null) continue;
+    out[keyMap[k] || k] = v;
+  }
+  return out;
+}
+
 /**
  * Creates a Three.js PBR material wired directly to Chloroform's native Rust `wgpu` engine
- * (`userData.chl` hooks into 1024px procedural PBR textures + clearcoat/glass/foliage shaders!).
+ * (`userData.chl` hooks into 1024px procedural PBR textures, M11 7-layer surfaces, & clearcoat/glass shaders!).
  */
 export function engineMaterial({
   name = "mat",
   procedural = null,
   shadingModel = null,
+  surfacePreset = null,
+  layers = null,
+  alphaCutoff = 0.0,
   color = [1.0, 1.0, 1.0],
   roughness = 0.55,
   metallic = 0.0,
@@ -166,6 +262,9 @@ export function engineMaterial({
     side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   };
   if (map) params.map = map;
+  if (alphaCutoff > 0.0) {
+    params.alphaTest = alphaCutoff;
+  }
   if (isPhys) {
     params.ior = ior;
     params.transmission = transmission;
@@ -176,6 +275,10 @@ export function engineMaterial({
   const chl = {};
   if (procedural) chl.procedural = procedural;
   if (shadingModel) chl.shading_model = shadingModel;
+  if (surfacePreset) chl.surface_preset = surfacePreset;
+  const normLayers = normalizeSurfaceLayers(layers);
+  if (normLayers) chl.layers = normLayers;
+  if (alphaCutoff > 0.0) chl.alpha_cutoff = alphaCutoff;
   if (uvScale !== 1.0) chl.uv_scale = uvScale;
   if (clearcoat > 0.0) {
     chl.clearcoat = clearcoat;
@@ -323,8 +426,11 @@ export function createSceneContext({
   const lights = [];
   const vfx = [];
   const cameras = {};
+  const shots = [];
+  const film = {};
   const anchors = {};
   const externalObjects = [];
+  const instancedPrototypes = [];
   const assetDependencies = [];
   const depSeen = new Set();
   const budget = new geo.GeometryBudgetTracker();
@@ -449,6 +555,9 @@ export function createSceneContext({
         uvScale = 1.0,
         clearcoat = 0.0,
         clearcoatRoughness = 0.08,
+        surfacePreset = null,
+        layers = null,
+        alphaCutoff = 0.0,
         doubleSided = false,
       } = {}
     ) {
@@ -483,6 +592,9 @@ export function createSceneContext({
         uvScale,
         clearcoat,
         clearcoatRoughness,
+        surfacePreset,
+        layers,
+        alphaCutoff,
         doubleSided,
       });
       const chl = {
@@ -524,8 +636,11 @@ export function createSceneContext({
     lights,
     vfx,
     cameras,
+    shots,
+    film,
     anchors,
     externalObjects,
+    instancedPrototypes,
     assetDependencies,
     get environmentHdri() {
       return environmentHdri;
@@ -547,9 +662,12 @@ export function createSceneContext({
       return obj;
     },
     addLight(lightSpec) {
-      lights.push(lightSpec);
-      return lightSpec;
+      const normalized = physicalLight(lightSpec);
+      lights.push(normalized);
+      return normalized;
     },
+    kelvinToRgb,
+    physicalLight,
     addVfx(vfxSpec) {
       vfx.push(vfxSpec);
       return vfxSpec;
@@ -558,10 +676,85 @@ export function createSceneContext({
       cameras[name] = camSpec;
       return camSpec;
     },
+    setFilm(spec = {}) {
+      Object.assign(film, spec);
+      return film;
+    },
+    addShot(shot) {
+      if (!shot || typeof shot.id !== "string" || !shot.id.trim()) {
+        throw new Error("ctx.addShot requires a non-empty string id");
+      }
+      shots.push({ duration: 4, ...shot });
+      return shots[shots.length - 1];
+    },
     addAnchor(name, pos) {
       anchors[name] = pos;
       return pos;
     },
+    /** M14: Mounts a native `Object3dSpec` (e.g. hardware-instanced primitive/parametric/glTF with LOD & wind_sway). */
+    addObject(objSpec) {
+      externalObjects.push(objSpec);
+      return objSpec;
+    },
+    /**
+     * M15+: Exports any custom Three.js Mesh/Group prototype to a cached sub-GLB and mounts it
+     * as a native hardware GPU-instanced `gltf` object with spatial chunk culling, LOD distances,
+     * and coherent `wind_sway`!
+     */
+    addInstancedMesh(
+      meshOrGroup,
+      {
+        name = null,
+        pos = null,
+        rot_deg = null,
+        scale = null,
+        keyframes = null,
+        instances = [],
+        windSway: swaySpec = null,
+        wind_sway = null,
+        castShadow = true,
+        cast_shadow = null,
+        minDistanceM = null,
+        min_distance_m = null,
+        maxDistanceM = null,
+        max_distance_m = null,
+        minScreenPx = null,
+        min_screen_px = null,
+      } = {}
+    ) {
+      const idx = instancedPrototypes.length;
+      const protoName = (name || meshOrGroup?.name || `inst_proto_${idx}`)
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .slice(0, 40);
+      const protoScene = new THREE.Scene();
+      protoScene.name = protoName;
+      protoScene.add(meshOrGroup);
+      const objSpec = {
+        type: "gltf",
+        path: "", // Filled by exportInstancedPrototypes / build-scene.mjs
+        instances,
+        cast_shadow: cast_shadow ?? castShadow,
+      };
+      if (pos) objSpec.pos = pos;
+      if (rot_deg) objSpec.rot_deg = rot_deg;
+      if (scale) objSpec.scale = scale;
+      if (Array.isArray(keyframes) && keyframes.length > 0) objSpec.keyframes = keyframes;
+      const effSway = wind_sway ?? swaySpec;
+      if (effSway) objSpec.wind_sway = effSway;
+      const effMinD = min_distance_m ?? minDistanceM;
+      if (effMinD != null) objSpec.min_distance_m = effMinD;
+      const effMaxD = max_distance_m ?? maxDistanceM;
+      if (effMaxD != null) objSpec.max_distance_m = effMaxD;
+      const effMinPx = min_screen_px ?? minScreenPx;
+      if (effMinPx != null) objSpec.min_screen_px = effMinPx;
+
+      instancedPrototypes.push({ index: idx, name: protoName, scene: protoScene, objSpec });
+      externalObjects.push(objSpec);
+      return objSpec;
+    },
+    windSway,
+    physicalCamera,
+    generateInstanceTransforms: terrain.generateInstanceTransforms,
     engineMaterial,
     makeDataTexture,
     applyBoxUV,
@@ -659,4 +852,91 @@ export async function exportSceneToGlb(
       maxTextureSize: effMaxTex,
     },
   };
+}
+
+/**
+ * M15+: Exports all prototypes registered via `ctx.addInstancedMesh(...)` into cached `.inst_<idx>.glb`
+ * files alongside `outGlb`, populating each `objSpec.path` for Rust hardware GPU instancing.
+ */
+export async function exportInstancedPrototypes(
+  ctx,
+  outGlbPath,
+  { textureQuality = "standard", maxTextureSize = null } = {}
+) {
+  const protos = ctx?.instancedPrototypes || [];
+  if (!protos.length) return [];
+  const baseNoExt = outGlbPath.replace(/\.glb$/i, "");
+  const exported = [];
+  for (const proto of protos) {
+    const protoGlb = path.resolve(`${baseNoExt}.inst_${proto.index}_${proto.name}.glb`);
+    const { glb, stats } = await exportSceneToGlb(proto.scene, {
+      textureQuality,
+      maxTextureSize,
+    });
+    fs.writeFileSync(protoGlb, glb);
+    proto.objSpec.path = protoGlb;
+    exported.push({ name: proto.name, path: protoGlb, bytes: glb.byteLength, stats });
+  }
+  return exported;
+}
+
+/** M14: Normalizes wind-sway parameters into Rust `WindSway3dSpec` snake_case fields. */
+export function windSway({
+  amplitudeM = 0.08,
+  amplitude_m = null,
+  frequencyHz = 1.2,
+  frequency_hz = null,
+  stiffness = 1.0,
+  heightExponent = 1.6,
+  height_exponent = null,
+} = {}) {
+  return {
+    amplitude_m: amplitude_m ?? amplitudeM,
+    frequency_hz: frequency_hz ?? frequencyHz,
+    stiffness,
+    height_exponent: height_exponent ?? heightExponent,
+  };
+}
+
+/** M14: Normalizes physical cinema camera fields (sensor size, stabilizer damping, shutter motion blur). */
+export function physicalCamera({
+  focalLengthMm = 35.0,
+  focal_length_mm = null,
+  sensorHeightMm = 24.0,
+  sensor_height_mm = null,
+  exposureEv = 0.0,
+  exposure_ev = null,
+  shutterAngleDeg = 180.0,
+  shutter_angle_deg = null,
+  motionBlurSamples = 8,
+  motion_blur_samples = null,
+  stabilizerDamping = 0.0,
+  stabilizer_damping = null,
+  handheldShake = 0.0,
+  handheld_shake = null,
+  apertureFstop = null,
+  aperture_fstop = null,
+  focusDistance = null,
+  focus_distance = null,
+  keyframes = [],
+  pos = [0, 1.6, 5],
+  target = [0, 1.2, 0],
+} = {}) {
+  const out = {
+    focal_length_mm: focal_length_mm ?? focalLengthMm,
+    sensor_height_mm: sensor_height_mm ?? sensorHeightMm,
+    exposure_ev: exposure_ev ?? exposureEv,
+    shutter_angle_deg: shutter_angle_deg ?? shutterAngleDeg,
+    motion_blur_samples: motion_blur_samples ?? motionBlurSamples,
+    stabilizer_damping: stabilizer_damping ?? stabilizerDamping,
+    handheld_shake: handheld_shake ?? handheldShake,
+    pos,
+    target,
+    keyframes,
+  };
+  const ap = aperture_fstop ?? apertureFstop;
+  if (ap != null) out.aperture_fstop = ap;
+  const fd = focus_distance ?? focusDistance;
+  if (fd != null) out.focus_distance = fd;
+  return out;
 }

@@ -5,23 +5,19 @@
 //! - `diagnose`: M8 quality benchmark, resource/texture/IBL/timing reports & first-batch AOV extraction
 //! - `inspect-assets`: M9 pre-render offline asset catalog validation (`assets/catalog.yaml`)
 
-use crate::scene_builder::{
-    build_three_scene_with_options, resolve_cinema3d_builders, BuildSceneOptions,
-};
-use anyhow::{bail, Context, Result};
+use crate::scene_builder::{build_three_scene_with_options, BuildSceneOptions};
+use anyhow::{bail, Result};
 use clap::{Subcommand, ValueEnum};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use vstruc_core::{
-    resolve_timeline, Layer, Quality3dPreset, Render3dBackendKind, Timeline,
-};
-use vstruc_pack_cinema3d::{compile_cinema3d_script, Cinema3dScript};
+use vstruc_core::{resolve_timeline, Layer, Quality3dPreset, Render3dBackendKind};
 use vstruc_render::{build_preview_contact_sheet, save_preview_frame_png, PreviewFrame};
 use vstruc_render3d::{
-    inspect_asset_catalog, normalize_diagnostic_timestamps, parse_aov_list, probe_gpu_adapter,
+    compute_rgba_parity_metric, inspect_asset_catalog, normalize_diagnostic_timestamps,
+    parse_aov_list, probe_gpu_adapter, summarize_timings, AovKind, BackendParityMetric,
     FrameDiagnosticRequest, FrameRenderRequest, FrameTimingReport, Render3dEngine,
-    SceneResourceReport,
+    SceneResourceReport, TimingSummaryStats,
 };
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -149,6 +145,12 @@ pub enum Render3dAction {
         /// Optional cache directory for Three.js scene builder artifacts.
         #[arg(long)]
         cache_dir: Option<PathBuf>,
+        /// M12: Also run high-SPP neutral PathTrace reference and emit `compare_report.json` + side-by-side `compare_sheet.png`.
+        #[arg(long)]
+        compare_pathtrace: bool,
+        /// M12: SPP override for the PathTrace reference pass when `--compare-pathtrace` is enabled.
+        #[arg(long, default_value_t = 48)]
+        compare_spp: u32,
         #[arg(long)]
         json: bool,
     },
@@ -202,6 +204,13 @@ struct DiagnoseMasterReport {
     resources_json: PathBuf,
     timings_json: PathBuf,
     preview_sheet: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compare_report_json: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compare_sheet: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    parity_metrics: Vec<BackendParityMetric>,
+    timing_summary: TimingSummaryStats,
     frames: Vec<DiagnoseFrameRecord>,
     warnings: Vec<String>,
 }
@@ -255,7 +264,10 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 println!("Chloroform Native 3D Engine (vstruc-render3d)");
-                println!("  GPU Adapter : {} ({})", report.adapter.name, report.adapter.device_type);
+                println!(
+                    "  GPU Adapter : {} ({})",
+                    report.adapter.name, report.adapter.device_type
+                );
                 println!("  GPU Backend : {}", report.adapter.backend);
                 println!(
                     "  Max Texture : {}x{}",
@@ -294,8 +306,14 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
                     "Native 3D Benchmark (`{}` · backend={})",
                     report.preset, report.backend
                 );
-                println!("  GPU Adapter : {} ({})", report.adapter.name, report.adapter.backend);
-                println!("  Resolution  : {}x{} ({} frames)", report.width, report.height, report.frames);
+                println!(
+                    "  GPU Adapter : {} ({})",
+                    report.adapter.name, report.adapter.backend
+                );
+                println!(
+                    "  Resolution  : {}x{} ({} frames)",
+                    report.width, report.height, report.frames
+                );
                 println!("  Prepare/IBL : {} ms", report.prepare_ms);
                 println!(
                     "  Throughput  : {:.2} ms/frame ({:.1} fps | {:.2}x realtime @ 30fps)",
@@ -379,6 +397,8 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
             aov,
             out,
             cache_dir,
+            compare_pathtrace,
+            compare_spp,
             json,
         } => handle_diagnose(
             &script,
@@ -390,6 +410,8 @@ pub fn handle_render3d_command(action: Render3dAction) -> Result<()> {
             &aov,
             &out,
             cache_dir.as_deref(),
+            compare_pathtrace,
+            compare_spp,
             json,
         ),
         Render3dAction::InspectAssets {
@@ -448,6 +470,8 @@ fn handle_diagnose(
     aov_csv: &str,
     out_dir: &Path,
     cache_dir_override: Option<&Path>,
+    compare_pathtrace: bool,
+    compare_spp: u32,
     json: bool,
 ) -> Result<()> {
     let aovs = parse_aov_list(aov_csv)?;
@@ -464,30 +488,22 @@ fn handle_diagnose(
     let base_dir = abs_script.parent().unwrap_or_else(|| Path::new("."));
     let cache_dir = cache_dir_override
         .map(PathBuf::from)
-        .unwrap_or_else(|| base_dir.join(".chl-cache"));
-
-    // Reuse existing Cinema3D compilation & Three.js builder pipeline
-    let raw = std::fs::read_to_string(&abs_script)
-        .with_context(|| format!("Failed reading {}", abs_script.display()))?;
-    let val: serde_yaml::Value = serde_yaml::from_str(&raw)
-        .with_context(|| format!("Invalid YAML/JSON in {}", abs_script.display()))?;
-
-    let timeline: Timeline = if val
-        .get("kind")
-        .and_then(|k| k.as_str())
-        .is_some_and(|k| k.eq_ignore_ascii_case("cinema3d"))
-    {
-        let mut c3d: Cinema3dScript = serde_yaml::from_value(val)
-            .with_context(|| format!("Failed parsing Cinema3dScript {}", abs_script.display()))?;
-        if let Some(q) = quality_override {
-            c3d.quality = q;
+        .unwrap_or_else(|| base_dir.join(".vstruc-cache"));
+    let (mut timeline, loaded_base_dir) =
+        crate::load_timeline(&abs_script, Some(&cache_dir), false, false, None)?;
+    let base_dir = loaded_base_dir.as_path();
+    for clip in &mut timeline.clips {
+        for layer in &mut clip.layers {
+            if let Layer::Scene3d { scene, .. } = layer {
+                if let Some(q) = quality_override {
+                    scene.quality = q;
+                }
+                if let Some(backend) = backend_override {
+                    scene.backend = backend;
+                }
+            }
         }
-        resolve_cinema3d_builders(&mut c3d, base_dir, &cache_dir)?;
-        compile_cinema3d_script(&c3d)?
-    } else {
-        serde_yaml::from_value(val)
-            .with_context(|| format!("Failed parsing Timeline {}", abs_script.display()))?
-    };
+    }
 
     let resolved = resolve_timeline(timeline, &HashMap::new());
     let render_w = width_override.unwrap_or(resolved.timeline.spec.width);
@@ -531,7 +547,10 @@ fn handle_diagnose(
     let mut timing_reports: Vec<FrameTimingReport> = Vec::new();
     let mut frame_records: Vec<DiagnoseFrameRecord> = Vec::new();
     let mut sheet_tiles: Vec<PreviewFrame> = Vec::new();
+    let mut compare_tiles: Vec<PreviewFrame> = Vec::new();
+    let mut parity_metrics: Vec<BackendParityMetric> = Vec::new();
     let mut all_warnings: Vec<String> = Vec::new();
+    let mut cached_clip: Option<(String, vstruc_render3d::PreparedScene)> = None;
 
     for (sample_idx, &ts) in timestamps.iter().enumerate() {
         // Locate matching clip at timestamp `ts`
@@ -572,12 +591,21 @@ fn handle_diagnose(
         };
         let world_time = scene_spec.time_offset_sec + local_t;
 
-        let prepared = engine.prepare_scene(&scene_spec, base_dir)?;
-        let res_rep = prepared.resource_report(&scene_stem, Some(rc.clip.id.clone()));
-        for w in &res_rep.warnings {
-            all_warnings.push(format!("[{}] {w}", rc.clip.id));
+        let clip_changed = cached_clip
+            .as_ref()
+            .map(|(id, _)| id != &rc.clip.id)
+            .unwrap_or(true);
+        if clip_changed {
+            engine.reset_pathtrace_history();
+            let prep = engine.prepare_scene(&scene_spec, base_dir)?;
+            let res_rep = prep.resource_report(&scene_stem, Some(rc.clip.id.clone()));
+            for w in &res_rep.warnings {
+                all_warnings.push(format!("[{}] {w}", rc.clip.id));
+            }
+            resource_reports.push(res_rep);
+            cached_clip = Some((rc.clip.id.clone(), prep));
         }
-        resource_reports.push(res_rep);
+        let prepared = &cached_clip.as_ref().unwrap().1;
 
         let diag_out = engine.render_frame_diagnosed(
             &prepared,
@@ -616,7 +644,11 @@ fn handle_diagnose(
             Ok(())
         };
 
+        let mut primary_neutral_rgba: Option<Vec<u8>> = None;
         if let Some(rgba) = diag_out.beauty_neutral {
+            if compare_pathtrace {
+                primary_neutral_rgba = Some(rgba.clone());
+            }
             save_and_tile("beauty_neutral", rgba)?;
         }
         if let Some(rgba) = diag_out.beauty_post {
@@ -624,6 +656,100 @@ fn handle_diagnose(
         }
         for (kind, rgba) in diag_out.aovs {
             save_and_tile(kind.as_str(), rgba)?;
+        }
+
+        // M12 §8.4: Optional neutral RasterPbr vs high-SPP PathTrace physical reference comparison
+        if compare_pathtrace {
+            let mut raster_neutral = primary_neutral_rgba;
+            if scene_spec.backend != Render3dBackendKind::RasterPbr || raster_neutral.is_none() {
+                let mut r_spec = scene_spec.clone();
+                r_spec.backend = Render3dBackendKind::RasterPbr;
+                let r_prep = engine.prepare_scene(&r_spec, base_dir)?;
+                let r_out = engine.render_frame_diagnosed(
+                    &r_prep,
+                    FrameRenderRequest {
+                        width: render_w,
+                        height: render_h,
+                        progress,
+                        time_sec: world_time,
+                        quality_override: Some(r_spec.quality),
+                    },
+                    &FrameDiagnosticRequest {
+                        aovs: vec![AovKind::Beauty],
+                        include_neutral_beauty: true,
+                        include_post_beauty: false,
+                    },
+                )?;
+                raster_neutral = r_out.beauty_neutral;
+            }
+            let mut pt_spec = scene_spec.clone();
+            pt_spec.backend = Render3dBackendKind::PathTrace;
+            pt_spec.pathtrace.spp = Some(compare_spp.clamp(8, 256));
+            let pt_prep = engine.prepare_scene(&pt_spec, base_dir)?;
+            let pt_out = engine.render_frame_diagnosed(
+                &pt_prep,
+                FrameRenderRequest {
+                    width: render_w,
+                    height: render_h,
+                    progress,
+                    time_sec: world_time,
+                    quality_override: Some(pt_spec.quality),
+                },
+                &FrameDiagnosticRequest {
+                    aovs: vec![AovKind::Beauty],
+                    include_neutral_beauty: true,
+                    include_post_beauty: false,
+                },
+            )?;
+            if let (Some(r_rgba), Some(pt_rgba)) = (raster_neutral, pt_out.beauty_neutral) {
+                let metric = compute_rgba_parity_metric(
+                    &rc.clip.id,
+                    ts,
+                    render_w,
+                    render_h,
+                    compare_spp.clamp(8, 256),
+                    &r_rgba,
+                    &pt_rgba,
+                );
+                let r_png = frames_dir.join(format!("{prefix}_compare_raster.png"));
+                let p_png = frames_dir.join(format!("{prefix}_compare_pathtrace.png"));
+                let r_pf = PreviewFrame {
+                    clip_idx: sample_idx,
+                    clip_id: format!("{} · Raster Neutral", rc.clip.id),
+                    global_frame: sample_idx as u32,
+                    local_frame: 0,
+                    timestamp_sec: ts,
+                    clip_start_sec: rc.start_sec,
+                    clip_end_sec: rc.start_sec + rc.duration_sec,
+                    clip_duration_sec: rc.duration_sec,
+                    width: render_w,
+                    height: render_h,
+                    rgba: r_rgba,
+                };
+                let p_pf = PreviewFrame {
+                    clip_idx: sample_idx,
+                    clip_id: format!(
+                        "{} · PathTrace {}spp (RMSE={:.3})",
+                        rc.clip.id, metric.pathtrace_spp, metric.rgb_rmse
+                    ),
+                    global_frame: sample_idx as u32,
+                    local_frame: 1,
+                    timestamp_sec: ts,
+                    clip_start_sec: rc.start_sec,
+                    clip_end_sec: rc.start_sec + rc.duration_sec,
+                    clip_duration_sec: rc.duration_sec,
+                    width: render_w,
+                    height: render_h,
+                    rgba: pt_rgba,
+                };
+                save_preview_frame_png(&r_pf, &r_png)?;
+                save_preview_frame_png(&p_pf, &p_png)?;
+                files.insert("compare_raster".into(), r_png);
+                files.insert("compare_pathtrace".into(), p_png);
+                compare_tiles.push(r_pf);
+                compare_tiles.push(p_pf);
+                parity_metrics.push(metric);
+            }
         }
 
         timing_reports.push(diag_out.timing.clone());
@@ -677,6 +803,27 @@ fn handle_diagnose(
         None
     };
 
+    let (compare_report_json, compare_sheet) = if !parity_metrics.is_empty() {
+        let cmp_json = out_dir.join("compare_report.json");
+        std::fs::write(&cmp_json, serde_json::to_string_pretty(&parity_metrics)?)?;
+        let cmp_png = out_dir.join("compare_sheet.png");
+        let tile_w = render_w.min(640);
+        build_preview_contact_sheet(
+            &compare_tiles,
+            &format!("M12 Raster vs PathTrace — {scene_stem}"),
+            resolved.total_duration_sec,
+            resolved.clips.len(),
+            2,
+            tile_w,
+            None,
+            &cmp_png,
+        )?;
+        (Some(cmp_json), Some(cmp_png))
+    } else {
+        (None, None)
+    };
+
+    let timing_summary = summarize_timings(&timing_reports, engine.world_cache_hits());
     let master = DiagnoseMasterReport {
         script: abs_script,
         out_dir: out_dir.to_path_buf(),
@@ -688,6 +835,10 @@ fn handle_diagnose(
         resources_json,
         timings_json,
         preview_sheet,
+        compare_report_json,
+        compare_sheet,
+        parity_metrics,
+        timing_summary,
         frames: frame_records,
         warnings: all_warnings,
     };
@@ -706,6 +857,18 @@ fn handle_diagnose(
         if let Some(sp) = &master.preview_sheet {
             println!("  Sheet     : {}", sp.display());
         }
+        println!(
+            "  Summary   : mean={:.1}ms p50={:.1}ms p95={:.1}ms cold_prep={:.1}ms peak_rss={:.1}MB cache_hits={} draws={:.1} vis_inst={:.1} culled={:.1}",
+            master.timing_summary.frame_mean_ms,
+            master.timing_summary.frame_p50_ms,
+            master.timing_summary.frame_p95_ms,
+            master.timing_summary.cold_prepare_ms,
+            master.timing_summary.peak_rss_mb,
+            master.timing_summary.world_cache_hits,
+            master.timing_summary.avg_draw_calls,
+            master.timing_summary.avg_instances_visible,
+            master.timing_summary.avg_culled_total,
+        );
         for f in &master.frames {
             println!(
                 "  [#{:02} {} @ {:.2}s] backend={} quality={} | prep={:.1}ms submit={:.1}ms gpu_wait={:.1}ms sfx={:.1}ms dn={:.1}ms post={:.1}ms rb={:.1}ms total={:.1}ms",

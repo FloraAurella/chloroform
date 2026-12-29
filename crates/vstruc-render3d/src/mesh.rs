@@ -5,7 +5,8 @@ use glam::{Vec2, Vec3, Vec4};
 use std::f32::consts::{PI, TAU};
 
 /// Standard vertex format shared across procedural meshes and glTF 2.0 assets.
-/// Includes skeletal joint indices & weights so rigged characters work natively on GPU.
+/// Includes skeletal joint indices & weights plus M11 per-vertex surface masks:
+/// `color = [convex_curvature, concave_cavity, spatial_mask, mask_weight]`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct Vertex3d {
@@ -16,6 +17,8 @@ pub struct Vertex3d {
     pub uv: [f32; 2],
     pub joints: [u32; 4],
     pub weights: [f32; 4],
+    /// M11: R = convex edge curvature, G = concave cavity/crease, B = spatial/rain mask, A = mask weight.
+    pub color: [f32; 4],
 }
 
 impl Vertex3d {
@@ -51,6 +54,11 @@ impl Vertex3d {
                 shader_location: 5,
                 format: wgpu::VertexFormat::Float32x4,
             },
+            wgpu::VertexAttribute {
+                offset: 80,
+                shader_location: 6,
+                format: wgpu::VertexFormat::Float32x4,
+            },
         ];
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex3d>() as wgpu::BufferAddress,
@@ -67,6 +75,7 @@ impl Vertex3d {
             uv: uv.to_array(),
             joints: [0, 0, 0, 0],
             weights: [1.0, 0.0, 0.0, 0.0],
+            color: [0.0, 0.0, 1.0, 1.0],
         }
     }
 }
@@ -91,7 +100,12 @@ pub struct CpuMesh {
 }
 
 impl CpuMesh {
-    pub fn from_parts(name: impl Into<String>, vertices: Vec<Vertex3d>, indices: Vec<u32>) -> Self {
+    pub fn from_parts(
+        name: impl Into<String>,
+        mut vertices: Vec<Vertex3d>,
+        indices: Vec<u32>,
+    ) -> Self {
+        bake_vertex_curvature_and_cavity(&mut vertices, &indices);
         let (aabb_min, aabb_max) = compute_aabb(&vertices);
         Self {
             name: name.into(),
@@ -101,6 +115,107 @@ impl CpuMesh {
             aabb_min,
             aabb_max,
         }
+    }
+}
+
+/// M11: Automatically bakes scale-invariant geometric convex edge curvature (`color[0]`) and
+/// concave crease/cavity (`color[1]`) into `Vertex3d.color` while preserving `color[2]` (spatial mask)
+/// and `color[3]` (mask weight). Works seamlessly on both welded smooth meshes and hard-edged UV-split meshes.
+pub fn bake_vertex_curvature_and_cavity(vertices: &mut [Vertex3d], indices: &[u32]) {
+    use std::collections::HashMap;
+    if vertices.is_empty() || indices.len() < 3 {
+        return;
+    }
+
+    // 1. Weld coincident geometric vertices across UV/hard-edge splits (1 mm spatial grid)
+    let mut pos_map: HashMap<(i64, i64, i64), usize> = HashMap::with_capacity(vertices.len());
+    let mut vert_cluster = vec![0usize; vertices.len()];
+    let mut cluster_pos: Vec<Vec3> = Vec::new();
+
+    for (vi, v) in vertices.iter().enumerate() {
+        let p = Vec3::from_array(v.position);
+        let key = (
+            (p.x * 1000.0).round() as i64,
+            (p.y * 1000.0).round() as i64,
+            (p.z * 1000.0).round() as i64,
+        );
+        let cid = *pos_map.entry(key).or_insert_with(|| {
+            let id = cluster_pos.len();
+            cluster_pos.push(p);
+            id
+        });
+        vert_cluster[vi] = cid;
+    }
+
+    let c_count = cluster_pos.len();
+    let mut cluster_nrm = vec![Vec3::ZERO; c_count];
+    let mut cluster_dir_sum = vec![Vec3::ZERO; c_count];
+    let mut cluster_dir_cnt = vec![0.0f32; c_count];
+
+    // 2. Accumulate area-weighted outward cluster normals and normalized neighbor edge directions
+    for tri in indices.chunks_exact(3) {
+        let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+        if i0 >= vertices.len() || i1 >= vertices.len() || i2 >= vertices.len() {
+            continue;
+        }
+        let c0 = vert_cluster[i0];
+        let c1 = vert_cluster[i1];
+        let c2 = vert_cluster[i2];
+        if c0 == c1 || c1 == c2 || c2 == c0 {
+            continue;
+        }
+        let p0 = cluster_pos[c0];
+        let p1 = cluster_pos[c1];
+        let p2 = cluster_pos[c2];
+        let fnrm = (p1 - p0).cross(p2 - p0);
+        if fnrm.length_squared() < 1e-12 {
+            continue;
+        }
+        // Normalize face normal contribution slightly blended with area so thin bevels and large faces both register cleanly
+        let n_dir = fnrm.normalize();
+        let w_area = fnrm.length().sqrt().max(1e-4);
+        let wn = n_dir * w_area;
+        cluster_nrm[c0] += wn;
+        cluster_nrm[c1] += wn;
+        cluster_nrm[c2] += wn;
+
+        let edges = [(c0, c1), (c1, c2), (c2, c0)];
+        for (a, b) in edges {
+            let d = (cluster_pos[b] - cluster_pos[a]).normalize_or_zero();
+            if d.length_squared() > 0.5 {
+                cluster_dir_sum[a] += d;
+                cluster_dir_cnt[a] += 1.0;
+                cluster_dir_sum[b] -= d;
+                cluster_dir_cnt[b] += 1.0;
+            }
+        }
+    }
+
+    // 3. Signed projection of mean neighbor direction onto outward cluster normal:
+    //    - Convex edge/bevel/corner: neighbors lie behind N => dot(mean_dir, N) < 0 => R (convex)
+    //    - Concave inner crease/groove: neighbors lie in front of N => dot(mean_dir, N) > 0 => G (cavity)
+    //    - Flat interior face: neighbors lie in tangent plane => dot ≈ 0 => R = 0, G = 0
+    let mut cluster_convex = vec![0.0f32; c_count];
+    let mut cluster_cavity = vec![0.0f32; c_count];
+
+    for c in 0..c_count {
+        if cluster_dir_cnt[c] <= 0.5 || cluster_nrm[c].length_squared() < 1e-10 {
+            continue;
+        }
+        let n = cluster_nrm[c].normalize();
+        let mean_dir = cluster_dir_sum[c] / cluster_dir_cnt[c];
+        let signed = mean_dir.dot(n);
+        // Smooth deadzone suppresses gentle large-radius curvature while capturing both crisp & multi-segment beveled edges/creases
+        let convex_t = ((-signed - 0.06) / 0.34).clamp(0.0, 1.0);
+        let cavity_t = ((signed - 0.06) / 0.34).clamp(0.0, 1.0);
+        cluster_convex[c] = convex_t * convex_t * (3.0 - 2.0 * convex_t);
+        cluster_cavity[c] = cavity_t * cavity_t * (3.0 - 2.0 * cavity_t);
+    }
+
+    for (vi, v) in vertices.iter_mut().enumerate() {
+        let c = vert_cluster[vi];
+        v.color[0] = cluster_convex[c];
+        v.color[1] = cluster_cavity[c];
     }
 }
 

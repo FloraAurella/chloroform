@@ -16,6 +16,7 @@ struct ScreenFxUniforms {
     fx_params: vec4<f32>,        // x = gtao_intensity, y = ssr_intensity, z = has_dir_shadow, w = has_spot_shadow
     dof_params: vec4<f32>,
     clip_planes: vec4<f32>,
+    wind_flow: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: ScreenFxUniforms;
@@ -76,7 +77,7 @@ fn fs_ssr(in: VsOut) -> @location(0) vec4<f32> {
     }
     let nr = textureSampleLevel(normal_rough_tex, lin_sampler, in.uv, 0.0);
     let roughness = nr.a;
-    if (dot(nr.xyz, nr.xyz) < 0.1 || roughness > 0.48) {
+    if (dot(nr.xyz, nr.xyz) < 0.1 || roughness > 0.56) {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);
     }
 
@@ -96,13 +97,14 @@ fn fs_ssr(in: VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);
     }
 
-    let max_steps = select(44u, 22u, u.clip_planes.z < 0.5);
+    let max_steps = select(52u, 24u, u.clip_planes.z < 0.5);
     let jitter = ign(in.pos.xy);
-    let origin = wp + n * 0.05;
+    let cam_dist = length(u.cam_pos_time.xyz - wp);
+    let origin = wp + n * clamp(cam_dist * 0.008, 0.015, 0.055);
 
     var prev_t = 0.0;
-    var t = 0.12 + jitter * 0.08;
-    var step_len = 0.20;
+    var step_len = clamp(cam_dist * 0.024, 0.05, 0.20);
+    var t = step_len * (0.6 + jitter * 0.5);
     var hit = false;
     var hit_uv = vec2<f32>(0.0);
 
@@ -123,7 +125,7 @@ fn fs_ssr(in: VsOut) -> @location(0) vec4<f32> {
             let ray_z = -(u.view * vec4<f32>(p, 1.0)).z;
             let scene_z = view_z_from_depth(suv, scene_d);
             let dz = ray_z - scene_z;
-            let thickness = max(0.55, step_len * 3.2);
+            let thickness = max(0.28, step_len * 2.6);
             if (dz > 0.01 && dz < thickness) {
                 // 5-step binary refinement for razor-sharp reflection hit
                 var lo = prev_t;
@@ -165,10 +167,10 @@ fn fs_ssr(in: VsOut) -> @location(0) vec4<f32> {
     let edge_x = min(hit_uv.x, 1.0 - hit_uv.x);
     let edge_y = min(hit_uv.y, 1.0 - hit_uv.y);
     let edge_fade = smoothstep(0.0, 0.12, edge_x) * smoothstep(0.0, 0.12, edge_y);
-    let rough_fade = 1.0 - smoothstep(0.06, 0.46, roughness);
+    let rough_fade = 1.0 - smoothstep(0.06, 0.54, roughness);
     let ndotv = max(dot(n, v), 0.001);
-    let fresnel = 0.14 + 0.86 * pow(1.0 - ndotv, 4.0);
-    let conf = clamp(edge_fade * rough_fade * dir_fade * fresnel * u.fx_params.y, 0.0, 0.92);
+    let fresnel = 0.20 + 0.80 * pow(1.0 - ndotv, 4.0);
+    let conf = clamp(edge_fade * rough_fade * dir_fade * fresnel * u.fx_params.y, 0.0, 0.94);
 
     // Milestone 7: Roughness-aware Anisotropic Vertically-Elongated Wet Reflection Filter!
     // Real wet asphalt & rain-slicked streets stretch neon reflections vertically along grazing view angles.
@@ -195,7 +197,7 @@ fn fs_ssr_blur(in: VsOut) -> @location(0) vec4<f32> {
     }
     let center_z = view_z_from_depth(in.uv, center_d);
     let center_nr = textureSampleLevel(normal_rough_tex, lin_sampler, in.uv, 0.0);
-    if (center_nr.a > 0.50) {
+    if (center_nr.a > 0.58) {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);
     }
     let texel = u.res_params.zw * 1.35;

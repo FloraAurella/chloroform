@@ -7,11 +7,25 @@ use crate::diagnostics::IblReport;
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+use std::f32::consts::PI;
 use std::path::Path;
 use std::time::Instant;
 use vstruc_core::{Environment3dSpec, Quality3dPreset, SkyPreset3d};
+use wgpu::util::DeviceExt;
 
 const BRDF_SIZE: u32 = 128;
+pub const ENV_CDF_W: usize = 64;
+pub const ENV_CDF_H: usize = 32;
+
+/// M13: 64×32 equirectangular environment importance-sampling CDF & UV-density PDF table
+/// (~16.5 KB GPU storage buffer) shared with PathTrace for HDRI / sky MIS.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct EnvCdfGpu {
+    pub marginal_cdf: [f32; ENV_CDF_H],
+    pub cond_cdf: [f32; ENV_CDF_W * ENV_CDF_H],
+    pub cell_pdf_uv: [f32; ENV_CDF_W * ENV_CDF_H],
+}
 
 /// M9.7: Quality-scaled IBL cubemap / irradiance / prefilter targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +74,8 @@ pub struct BakedIbl {
     pub prefilter_view: wgpu::TextureView,
     pub brdf_lut_view: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
+    /// M13: 64×32 equirectangular luminance importance-sampling CDF for PathTrace MIS.
+    pub env_cdf_buf: wgpu::Buffer,
     pub report: IblReport,
     _env_tex: wgpu::Texture,
     _irr_tex: wgpu::Texture,
@@ -277,14 +293,14 @@ impl IblBaker {
         let eff_quality = env.hdri_quality.unwrap_or(quality);
         let cfg = IblQualityConfig::from_preset(eff_quality);
 
-        let (hdri_tex_opt, use_hdri, src_path, src_w, src_h, src_fmt, fallback_reason) =
+        let (hdri_tex_opt, hdri_cdf_opt, use_hdri, src_path, src_w, src_h, src_fmt, fallback_reason) =
             if let Some(path) = &env.hdri_path {
                 let resolved = if path.is_absolute() {
                     path.clone()
                 } else {
                     base_dir.join(path)
                 };
-                let (tex, w, h, fmt) = load_hdr_equirect_texture(device, queue, &resolved)?;
+                let (tex, cdf, w, h, fmt) = load_hdr_equirect_texture(device, queue, &resolved)?;
                 let note = if w > cfg.env_size * 4 {
                     Some(format!(
                         "equirectangular {}x{} sampled into {}px cubemap (quality={:?})",
@@ -295,6 +311,7 @@ impl IblBaker {
                 };
                 (
                     Some(tex),
+                    Some(cdf),
                     1.0f32,
                     Some(resolved.display().to_string()),
                     w,
@@ -304,6 +321,7 @@ impl IblBaker {
                 )
             } else {
                 (
+                    None,
                     None,
                     0.0f32,
                     None,
@@ -504,12 +522,21 @@ impl IblBaker {
             fallback_reason,
         };
 
+        let env_cdf = hdri_cdf_opt
+            .unwrap_or_else(|| build_procedural_sky_cdf(env.sky, sun_dir));
+        let env_cdf_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("m13-ibl-env-cdf"),
+            contents: bytemuck::bytes_of(&env_cdf),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+
         Ok(BakedIbl {
             env_cube_view,
             irradiance_view,
             prefilter_view,
             brdf_lut_view,
             sampler,
+            env_cdf_buf,
             report,
             _env_tex: env_tex,
             _irr_tex: irr_tex,
@@ -583,7 +610,7 @@ fn load_hdr_equirect_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     path: &Path,
-) -> Result<(wgpu::Texture, u32, u32, String)> {
+) -> Result<(wgpu::Texture, EnvCdfGpu, u32, u32, String)> {
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
@@ -597,6 +624,7 @@ fn load_hdr_equirect_texture(
         .with_context(|| format!("Failed to decode HDRI environment map {}", path.display()))?
         .into_rgb32f();
     let (w, h) = img.dimensions();
+    let cdf = build_env_cdf_from_rgb32f(&img);
     let mut f16_bytes = Vec::with_capacity((w * h * 8) as usize);
     for px in img.pixels() {
         for c in [px[0], px[1], px[2], 1.0f32] {
@@ -636,7 +664,179 @@ fn load_hdr_equirect_texture(
             depth_or_array_layers: 1,
         },
     );
-    Ok((tex, w, h, fmt_name))
+    Ok((tex, cdf, w, h, fmt_name))
+}
+
+/// Builds a normalized 64×32 equirectangular importance-sampling CDF from a raw `weights[y * W + x]` grid.
+pub fn build_env_cdf_from_weights(raw_luma: &[f32; ENV_CDF_W * ENV_CDF_H]) -> EnvCdfGpu {
+    let mut row_sums = [0.0f32; ENV_CDF_H];
+    let mut weights = [0.0f32; ENV_CDF_W * ENV_CDF_H];
+    let mut total_w = 0.0f32;
+
+    for y in 0..ENV_CDF_H {
+        let v = (y as f32 + 0.5) / ENV_CDF_H as f32;
+        let sin_polar = (v * PI).sin().max(1e-4);
+        let mut rsum = 0.0f32;
+        for x in 0..ENV_CDF_W {
+            let l = raw_luma[y * ENV_CDF_W + x].max(0.0).min(64.0);
+            // Tiny floor ensures every direction has non-zero PDF for unbiased MIS!
+            let w = (l + 0.015) * sin_polar;
+            weights[y * ENV_CDF_W + x] = w;
+            rsum += w;
+        }
+        row_sums[y] = rsum;
+        total_w += rsum;
+    }
+
+    let inv_total = 1.0 / total_w.max(1e-8);
+    let mut marginal_cdf = [0.0f32; ENV_CDF_H];
+    let mut cond_cdf = [0.0f32; ENV_CDF_W * ENV_CDF_H];
+    let mut cell_pdf_uv = [0.0f32; ENV_CDF_W * ENV_CDF_H];
+
+    let mut m_acc = 0.0f32;
+    let cell_area_inv = (ENV_CDF_W * ENV_CDF_H) as f32;
+    for y in 0..ENV_CDF_H {
+        m_acc += row_sums[y] * inv_total;
+        marginal_cdf[y] = if y + 1 == ENV_CDF_H { 1.0 } else { m_acc.min(1.0) };
+        let inv_row = 1.0 / row_sums[y].max(1e-8);
+        let mut c_acc = 0.0f32;
+        for x in 0..ENV_CDF_W {
+            let idx = y * ENV_CDF_W + x;
+            c_acc += weights[idx] * inv_row;
+            cond_cdf[idx] = if x + 1 == ENV_CDF_W { 1.0 } else { c_acc.min(1.0) };
+            cell_pdf_uv[idx] = weights[idx] * inv_total * cell_area_inv;
+        }
+    }
+
+    EnvCdfGpu {
+        marginal_cdf,
+        cond_cdf,
+        cell_pdf_uv,
+    }
+}
+
+fn build_env_cdf_from_rgb32f(img: &image::Rgb32FImage) -> EnvCdfGpu {
+    let (w, h) = img.dimensions();
+    let mut grid = [0.0f32; ENV_CDF_W * ENV_CDF_H];
+    let mut counts = [0u32; ENV_CDF_W * ENV_CDF_H];
+    // Stride-sample large HDRIs while visiting every cell accurately
+    let step_x = (w / (ENV_CDF_W as u32 * 4)).max(1);
+    let step_y = (h / (ENV_CDF_H as u32 * 4)).max(1);
+    let mut py = 0u32;
+    while py < h {
+        let cy = ((py as usize * ENV_CDF_H) / h.max(1) as usize).min(ENV_CDF_H - 1);
+        let mut px = 0u32;
+        while px < w {
+            let cx = ((px as usize * ENV_CDF_W) / w.max(1) as usize).min(ENV_CDF_W - 1);
+            let p = img.get_pixel(px, py);
+            let r = if p[0].is_finite() { p[0].max(0.0) } else { 0.0 };
+            let g = if p[1].is_finite() { p[1].max(0.0) } else { 0.0 };
+            let b = if p[2].is_finite() { p[2].max(0.0) } else { 0.0 };
+            let luma = (0.2126 * r + 0.7152 * g + 0.0722 * b).min(64.0);
+            let idx = cy * ENV_CDF_W + cx;
+            grid[idx] += luma;
+            counts[idx] += 1;
+            px += step_x;
+        }
+        py += step_y;
+    }
+    for i in 0..grid.len() {
+        if counts[i] > 0 {
+            grid[i] /= counts[i] as f32;
+        }
+    }
+    build_env_cdf_from_weights(&grid)
+}
+
+pub fn build_procedural_sky_cdf(preset: SkyPreset3d, sun_dir: Vec3) -> EnvCdfGpu {
+    let sun = sun_dir.normalize_or(Vec3::Y);
+    let mut grid = [0.0f32; ENV_CDF_W * ENV_CDF_H];
+    for y in 0..ENV_CDF_H {
+        let v = (y as f32 + 0.5) / ENV_CDF_H as f32;
+        let polar = v * PI;
+        let sp = polar.sin();
+        let cp = polar.cos();
+        for x in 0..ENV_CDF_W {
+            let u = (x as f32 + 0.5) / ENV_CDF_W as f32;
+            let phi = (u - 0.5) * 2.0 * PI;
+            let d = Vec3::new(sp * phi.cos(), cp, sp * phi.sin());
+            let cos_sun = d.dot(sun).max(0.0);
+            let up = d.y.max(0.0);
+            let luma = match preset {
+                SkyPreset3d::ClearDay => {
+                    if d.y >= 0.0 {
+                        0.42 + 0.35 * (1.0 - up) + 0.4 * cos_sun.powf(8.0) + 6.5 * cos_sun.powf(128.0)
+                    } else {
+                        0.08
+                    }
+                }
+                SkyPreset3d::GoldenHour => {
+                    if d.y >= 0.0 {
+                        0.18 + 0.65 * (1.0 - up).powf(2.5) + 5.5 * cos_sun.powf(64.0)
+                    } else {
+                        0.06
+                    }
+                }
+                SkyPreset3d::RainyOvercast => {
+                    if d.y >= 0.0 {
+                        0.30 + 0.25 * (1.0 - up) + 0.25 * cos_sun.powf(4.0)
+                    } else {
+                        0.05
+                    }
+                }
+                SkyPreset3d::StudioNeutral => {
+                    let key_dir = Vec3::new(0.45, 0.72, 0.52).normalize();
+                    let rim_dir = Vec3::new(-0.62, 0.55, -0.56).normalize();
+                    let k = ((d.dot(key_dir) - 0.80) / 0.14).clamp(0.0, 1.0);
+                    let r = ((d.dot(rim_dir) - 0.82) / 0.12).clamp(0.0, 1.0);
+                    if d.y >= 0.0 {
+                        0.35 + 2.2 * k + 1.5 * r
+                    } else {
+                        0.08
+                    }
+                }
+                SkyPreset3d::NightOvercast => {
+                    if d.y >= 0.0 {
+                        0.04 + 0.06 * (1.0 - up).powf(2.0) + 0.12 * cos_sun.powf(16.0)
+                    } else {
+                        0.015
+                    }
+                }
+            };
+            grid[y * ENV_CDF_W + x] = luma;
+        }
+    }
+    build_env_cdf_from_weights(&grid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_cdf_is_normalized_and_concentrates_pdf_on_bright_sources() {
+        let mut grid = [0.05f32; ENV_CDF_W * ENV_CDF_H];
+        // Bright sun hotspot at (x=16, y=8)
+        let hot_idx = 8 * ENV_CDF_W + 16;
+        let dark_idx = 24 * ENV_CDF_W + 48;
+        grid[hot_idx] = 40.0;
+
+        let cdf = build_env_cdf_from_weights(&grid);
+        assert!((cdf.marginal_cdf[ENV_CDF_H - 1] - 1.0).abs() < 1e-5);
+        for y in 0..ENV_CDF_H {
+            assert!((cdf.cond_cdf[y * ENV_CDF_W + (ENV_CDF_W - 1)] - 1.0).abs() < 1e-5);
+        }
+        // Integral of pdf_uv over [0,1]^2 must equal 1.0
+        let cell_area = 1.0 / (ENV_CDF_W * ENV_CDF_H) as f32;
+        let integral: f32 = cdf.cell_pdf_uv.iter().sum::<f32>() * cell_area;
+        assert!((integral - 1.0).abs() < 1e-4, "CDF UV integral = {integral}");
+        assert!(
+            cdf.cell_pdf_uv[hot_idx] > cdf.cell_pdf_uv[dark_idx] * 50.0,
+            "hotspot PDF must dominate dark region: hot={}, dark={}",
+            cdf.cell_pdf_uv[hot_idx],
+            cdf.cell_pdf_uv[dark_idx]
+        );
+    }
 }
 
 /// IEEE 754 float32 -> float16 bit conversion (pure Rust, zero extra crates).

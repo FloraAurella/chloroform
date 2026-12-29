@@ -1,0 +1,80 @@
+kind: cinema3d
+title: "M11 Acceptance — Neutral Daylight Six-Material Surface Layers & Decal Parity"
+width: 1280
+height: 720
+fps: 24
+seed: 20261111
+backend: raster_pbr
+quality: standard
+asset_catalog: ../../assets/catalog.yaml
+
+worlds:
+  m11_neutral_street:
+    builder: m11_surface_layers.scene.mjs
+    environment:
+      # Pure neutral daylight (zero fog, zero rain streaks — testing material truth!)
+      sky: clear_day
+      hdri_path: ../../assets/hdri/studio_daylight_2k.hdr
+      ibl_intensity: 0.90
+      sun_elevation_deg: 34.0
+      sun_azimuth_deg: 48.0
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+      rain_intensity: 0.0
+      rain_ripples: 0.0
+    post:
+      # Strictly neutral AgX: ZERO LUT, ZERO halation, ZERO Pro-Mist, ZERO bloom, ZERO grain!
+      look: neutral
+      tone_map: agx
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      film_grain: 0.0
+      halation_intensity: 0.0
+      pro_mist: 0.0
+      sharpen: 0.0
+      aerial_perspective: 0.0
+      gtao_intensity: 0.60
+      ssr_intensity: 0.50
+      ssgi_intensity: 0.25
+
+shots:
+  # 1. Mid Hero Establishing: All 6 materials + decals + anti-tiling check
+  - id: s01_mid_hero_all6
+    world: m11_neutral_street
+    duration: 3.0
+    camera:
+      focal_length_mm: 36.0
+      exposure_ev: -0.15
+      pos: [0.4, 1.85, 3.35]
+      target: [0.1, 1.15, -3.1]
+
+  # 2. Near Close-Up A: Painted & rusted metal cabinet + hazard sticker decal + aged wood + thick glass
+  - id: s02_near_metal_wood_glass
+    world: m11_neutral_street
+    duration: 3.0
+    camera:
+      focal_length_mm: 44.0
+      exposure_ev: -0.15
+      pos: [-1.05, 1.32, -0.05]
+      target: [-1.15, 0.98, -2.55]
+
+  # 3. Near Close-Up B: Concrete wall-foot & crack decal + draped linen folds + wet asphalt puddles & crosswalk decal
+  - id: s03_near_concrete_fabric_asphalt
+    world: m11_neutral_street
+    duration: 3.0
+    camera:
+      focal_length_mm: 42.0
+      exposure_ev: -0.15
+      pos: [2.75, 1.32, 1.75]
+      target: [3.65, 0.88, -3.1]
+
+  # 4. Far Elevated Street View: Anti-tiling macro breakup & far zero-shimmer check
+  - id: s04_far_street_antitiling
+    world: m11_neutral_street
+    duration: 3.0
+    camera:
+      focal_length_mm: 38.0
+      exposure_ev: -0.15
+      pos: [-5.8, 3.85, 5.4]
+      target: [7.8, 1.1, -1.6]

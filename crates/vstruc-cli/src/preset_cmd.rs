@@ -4,11 +4,11 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use vstruc_core::{
     discover_installed_presets, export_preset_bundle, import_preset_bundle,
-    init_project_asset_library, AssetKind, AssetLibraryResolver, AssetToBundle,
-    PresetInstallScope, PresetKind, PresetPackageManifest, PRESET_SCHEMA_VERSION,
+    init_project_asset_library, AssetKind, AssetLibraryResolver, AssetToBundle, PresetInstallScope,
+    PresetKind, PresetPackageManifest, PRESET_SCHEMA_VERSION,
 };
-use vstruc_pack_analog::templates::default_template_search_dirs;
 use vstruc_pack_analog::resolve_template;
+use vstruc_pack_analog::templates::default_template_search_dirs;
 
 #[derive(Subcommand, Debug)]
 pub enum PresetAction {

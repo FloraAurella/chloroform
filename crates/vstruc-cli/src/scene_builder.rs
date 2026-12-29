@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use vstruc_core::{
-    sha256_file_hex, Environment3dSpec, Light3dSpec, Object3dSpec, Quality3dPreset,
+    sha256_file_hex, Camera3dSpec, Environment3dSpec, Light3dSpec, Object3dSpec, Quality3dPreset,
     SceneVfx3dSpec,
 };
-use vstruc_pack_cinema3d::Cinema3dScript;
+use vstruc_pack_cinema3d::{Cinema3dScript, Cinema3dWorld};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportedTextureStat {
@@ -97,6 +97,45 @@ pub struct SceneBuilderManifest {
     pub vfx: Vec<SceneVfx3dSpec>,
     #[serde(default)]
     pub anchors: BTreeMap<String, [f32; 3]>,
+    #[serde(default)]
+    pub cameras: BTreeMap<String, Camera3dSpec>,
+    #[serde(default)]
+    pub film: Option<SceneBuilderFilm>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SceneBuilderFilm {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub fps: Option<u32>,
+    #[serde(default)]
+    pub backend: Option<vstruc_core::Render3dBackendKind>,
+    #[serde(default)]
+    pub quality: Option<Quality3dPreset>,
+    #[serde(default)]
+    pub shots: Vec<SceneBuilderShot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SceneBuilderShot {
+    pub id: String,
+    #[serde(default = "default_shot_duration")]
+    pub duration: f32,
+    #[serde(default)]
+    pub camera: Option<Camera3dSpec>,
+    #[serde(default, alias = "cameraName")]
+    pub camera_name: Option<String>,
+    #[serde(flatten)]
+    pub options: BTreeMap<String, serde_json::Value>,
+}
+
+fn default_shot_duration() -> f32 {
+    4.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -206,8 +245,12 @@ fn compute_builder_hash(
     if let Some(mx) = opts.max_texture_size {
         hasher.update(mx.to_le_bytes());
     }
-    let script_bytes = std::fs::read(script_path)
-        .with_context(|| format!("Failed reading scene builder script {}", script_path.display()))?;
+    let script_bytes = std::fs::read(script_path).with_context(|| {
+        format!(
+            "Failed reading scene builder script {}",
+            script_path.display()
+        )
+    })?;
     hasher.update(&script_bytes);
 
     if let Some(cat_p) = resolved_catalog {
@@ -493,52 +536,196 @@ pub fn resolve_cinema3d_builders(
                 )
             })?;
 
-        // Prepend compiled .glb geometry + any external asset GLB objects mounted via `ctx.assets.model`
-        let gltf_obj = Object3dSpec::Gltf {
-            path: built.glb_path.clone(),
-            pos: [0.0, 0.0, 0.0],
-            rot_deg: [0.0, 0.0, 0.0],
-            scale: [1.0, 1.0, 1.0],
-            keyframes: Vec::new(),
-            animation: None,
-            blendshapes: Vec::new(),
-            material_overrides: BTreeMap::new(),
-            cast_shadow: true,
-        };
-        let mut mounted = Vec::with_capacity(1 + built.manifest.objects.len() + world.objects.len());
-        mounted.push(gltf_obj);
-        mounted.extend(built.manifest.objects);
-        mounted.extend(world.objects.drain(..));
-        world.objects = mounted;
-
-        // Wire catalog HDRI if set via `ctx.assets.hdri(...)` and not explicitly overridden in YAML
-        if let Some(hdr_path) = built.manifest.environment_hdri {
-            let env = world
-                .environment
-                .get_or_insert_with(Environment3dSpec::default);
-            if env.hdri_path.is_none() {
-                env.hdri_path = Some(hdr_path);
-            }
-        }
-
-        // Merge manifest lights & VFX before YAML-declared lights/VFX so both compose cleanly
-        if !built.manifest.lights.is_empty() {
-            let mut merged_lights = built.manifest.lights;
-            merged_lights.extend(world.lights.drain(..));
-            world.lights = merged_lights;
-        }
-        if !built.manifest.vfx.is_empty() {
-            let mut merged_vfx = built.manifest.vfx;
-            merged_vfx.extend(world.vfx.drain(..));
-            world.vfx = merged_vfx;
-        }
+        mount_build_result(world, built);
     }
     Ok(())
+}
+
+pub fn compile_scene_builder(script_path: &Path, cache_dir: &Path) -> Result<Cinema3dScript> {
+    let abs_script = if script_path.is_absolute() {
+        script_path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(script_path)
+    };
+    let opts = BuildSceneOptions::default();
+    let built = build_three_scene_with_options(&abs_script, &cache_dir.join("scenes"), &opts)
+        .with_context(|| format!("Failed building scene script {}", abs_script.display()))?;
+    let manifest = built.manifest.clone();
+    let film = manifest.film.clone().unwrap_or_default();
+    let mut world = Cinema3dWorld::default();
+    mount_build_result(&mut world, built);
+
+    let shots = if film.shots.is_empty() {
+        let camera = manifest.cameras.get("main").cloned().or_else(|| {
+            built_camera_from_bounds(
+                &manifest.stats.bounds_min,
+                &manifest.stats.bounds_max,
+                film.width.unwrap_or(1280),
+                film.height.unwrap_or(720),
+            )
+        }).ok_or_else(|| anyhow::anyhow!(
+            "Scene {} has no 'main' camera and no usable GLB bounds for automatic framing; register a camera with ctx.addCamera('main', ...)",
+            abs_script.display()))?;
+        vec![serde_json::json!({"id":"shot_01", "duration":4.0, "camera":camera})]
+    } else {
+        let mut ids = std::collections::BTreeSet::new();
+        film.shots.iter().map(|shot| {
+            anyhow::ensure!(ids.insert(shot.id.clone()), "Scene {} has duplicate shot id '{}'", abs_script.display(), shot.id);
+            anyhow::ensure!(shot.duration.is_finite() && shot.duration > 0.0,
+                "Scene {} shot '{}' has invalid duration {}", abs_script.display(), shot.id, shot.duration);
+            let camera = if let Some(camera) = &shot.camera {
+                camera.clone()
+            } else if let Some(name) = &shot.camera_name {
+                manifest.cameras.get(name).cloned().with_context(|| format!(
+                    "Scene {} shot '{}' references missing camera '{}'", abs_script.display(), shot.id, name))?
+            } else {
+                manifest.cameras.get("main").cloned().ok_or_else(|| anyhow::anyhow!(
+                    "Scene {} shot '{}' needs camera or camera_name (or register a 'main' camera)", abs_script.display(), shot.id))?
+            };
+            let mut value = serde_json::json!({"id":shot.id, "duration":shot.duration, "camera":camera});
+            if let Some(map) = value.as_object_mut() {
+                map.extend(shot.options.clone());
+            }
+            Ok(value)
+        }).collect::<Result<Vec<_>>>()?
+    };
+    let value = serde_json::json!({
+        "kind":"cinema3d",
+        "title":film.title.unwrap_or_else(|| abs_script.file_stem().and_then(|s| s.to_str()).unwrap_or("3D Scene").to_string()),
+        "width":film.width.unwrap_or(1280),
+        "height":film.height.unwrap_or(720),
+        "fps":film.fps.unwrap_or(30),
+        "backend":film.backend.unwrap_or_default(),
+        "quality":film.quality.unwrap_or_default(),
+        "worlds":{"scene":{"objects":world.objects,"environment":world.environment,"lights":world.lights,"vfx":world.vfx}},
+        "shots":shots.into_iter().map(|mut shot| { shot["world"] = serde_json::json!("scene"); shot }).collect::<Vec<_>>()
+    });
+    let script: Cinema3dScript = serde_json::from_value(value)
+        .context("Failed converting scene builder manifest into Cinema3D script")?;
+    if script.shots.is_empty() {
+        anyhow::bail!("Scene {} produced no shots", abs_script.display());
+    }
+    Ok(script)
+}
+
+fn built_camera_from_bounds(
+    min: &[f32; 3],
+    max: &[f32; 3],
+    width: u32,
+    height: u32,
+) -> Option<Camera3dSpec> {
+    if !min.iter().chain(max.iter()).all(|v| v.is_finite()) {
+        return None;
+    }
+    let center = [
+        (min[0] + max[0]) * 0.5,
+        (min[1] + max[1]) * 0.5,
+        (min[2] + max[2]) * 0.5,
+    ];
+    let radius = (0..3)
+        .map(|i| (max[i] - min[i]).abs())
+        .fold(0.0_f32, f32::max)
+        * 0.5;
+    if radius < 0.01 {
+        return None;
+    }
+    let fov = 50.0_f32.to_radians();
+    let aspect = width.max(1) as f32 / height.max(1) as f32;
+    let distance = radius / (fov * 0.5).tan() * (1.0 + 1.0 / aspect.max(0.1)) * 0.65;
+    let mut camera = Camera3dSpec::default();
+    camera.pos = [
+        center[0] + distance * 0.75,
+        center[1] + radius * 0.55,
+        center[2] + distance,
+    ];
+    camera.target = center;
+    Some(camera)
+}
+
+fn mount_build_result(world: &mut Cinema3dWorld, built: BuildSceneResult) {
+    let gltf_obj = Object3dSpec::Gltf {
+        path: built.glb_path,
+        pos: [0.0, 0.0, 0.0],
+        rot_deg: [0.0, 0.0, 0.0],
+        scale: [1.0, 1.0, 1.0],
+        keyframes: Vec::new(),
+        instances: Vec::new(),
+        animation: None,
+        blendshapes: Vec::new(),
+        material_overrides: BTreeMap::new(),
+        cast_shadow: true,
+        world_opts: Default::default(),
+    };
+    let mut mounted = Vec::with_capacity(1 + built.manifest.objects.len() + world.objects.len());
+    mounted.push(gltf_obj);
+    mounted.extend(built.manifest.objects);
+    mounted.extend(world.objects.drain(..));
+    world.objects = mounted;
+
+    if let Some(hdr_path) = built.manifest.environment_hdri {
+        let hdr_path = if hdr_path.is_absolute() {
+            hdr_path
+        } else {
+            built
+                .manifest
+                .source
+                .parent()
+                .unwrap_or_else(|| Path::new("."))
+                .join(hdr_path)
+        };
+        let env = world
+            .environment
+            .get_or_insert_with(Environment3dSpec::default);
+        if env.hdri_path.is_none() {
+            env.hdri_path = Some(hdr_path);
+        }
+    }
+    if !built.manifest.lights.is_empty() {
+        let mut merged_lights = built.manifest.lights;
+        merged_lights.extend(world.lights.drain(..));
+        world.lights = merged_lights;
+    }
+    if !built.manifest.vfx.is_empty() {
+        let mut merged_vfx = built.manifest.vfx;
+        merged_vfx.extend(world.vfx.drain(..));
+        world.vfx = merged_vfx;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_camera_frames_valid_bounds_and_rejects_degenerate_bounds() {
+        let camera = built_camera_from_bounds(&[-2.0, -1.0, -4.0], &[2.0, 3.0, 4.0], 1280, 720)
+            .expect("valid bounds should produce a camera");
+        assert_eq!(camera.target, [0.0, 1.0, 0.0]);
+        assert!(camera.pos[2] > camera.target[2]);
+        assert!(built_camera_from_bounds(&[0.0; 3], &[0.0; 3], 1280, 720).is_none());
+    }
+
+    #[test]
+    fn scene_manifest_accepts_optional_film_metadata() {
+        let old = serde_json::json!({
+            "version": 2, "source": "scene.mjs", "glb": "scene.glb",
+            "stats": {"meshes":1,"triangles":12,"materials":1,"boundsMin":[-1,-1,-1],"boundsMax":[1,1,1]}
+        });
+        let manifest: SceneBuilderManifest = serde_json::from_value(old).unwrap();
+        assert!(manifest.film.is_none());
+        assert!(manifest.cameras.is_empty());
+
+        let new = serde_json::json!({
+            "version": 2, "source": "scene.mjs", "glb": "scene.glb",
+            "stats": {"meshes":1,"triangles":12,"materials":1,"boundsMin":[-1,-1,-1],"boundsMax":[1,1,1]},
+            "cameras": {"main": {"pos":[0,2,5],"target":[0,1,0]}},
+            "film": {"width":1920,"height":1080,"fps":24,"shots":[{"id":"wide","cameraName":"main"}]}
+        });
+        let manifest: SceneBuilderManifest = serde_json::from_value(new).unwrap();
+        let film = manifest.film.unwrap();
+        assert_eq!(film.width, Some(1920));
+        assert_eq!(film.shots[0].camera_name.as_deref(), Some("main"));
+    }
 
     #[test]
     fn m9_external_asset_modification_invalidates_scene_builder_cache() {

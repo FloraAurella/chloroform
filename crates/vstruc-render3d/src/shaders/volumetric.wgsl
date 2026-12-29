@@ -19,6 +19,7 @@ struct ScreenFxUniforms {
     fx_params: vec4<f32>,         // x = gtao_intensity, y = ssr_intensity, z = has_dir_shadow, w = has_spot_shadow
     dof_params: vec4<f32>,
     clip_planes: vec4<f32>,
+    wind_flow: vec4<f32>, // M14: x = wind_dir.x, y = wind_dir.z, z = flow_speed, w = wind_gust
 }
 
 struct LightGpu {
@@ -26,17 +27,35 @@ struct LightGpu {
     dir_range: vec4<f32>,
     color_int: vec4<f32>,
     spot_params: vec4<f32>,
+    area_u: vec4<f32>,
+    area_v: vec4<f32>,
 }
 
 struct LightBuffer {
     lights: array<LightGpu, 32>,
 }
 
+struct ShadowDataUniform {
+    csm_vps: array<mat4x4<f32>, 3>,
+    csm_splits: vec4<f32>,
+    csm_texel_world: vec4<f32>,
+    local_vps: array<mat4x4<f32>, 8>,
+    local_params: array<vec4<f32>, 8>,
+    point_pos_near: array<vec4<f32>, 4>,
+    point_far_rad: array<vec4<f32>, 4>,
+    counts: vec4<f32>,
+    cam_fwd_pad: vec4<f32>,
+}
+
+struct IesLutBuffer {
+    profiles: array<array<vec4<f32>, 16>, 8>,
+}
+
 @group(0) @binding(0) var<uniform> u: ScreenFxUniforms;
 @group(0) @binding(1) var<uniform> light_buf: LightBuffer;
 @group(0) @binding(2) var depth_tex: texture_2d<f32>;
-@group(0) @binding(3) var dir_shadow_map: texture_depth_2d;
-@group(0) @binding(4) var spot_shadow_map: texture_depth_2d;
+@group(0) @binding(3) var dir_csm_map: texture_depth_2d_array;
+@group(0) @binding(4) var local_shadow_map: texture_depth_2d_array;
 @group(0) @binding(5) var shadow_sampler: sampler_comparison;
 @group(0) @binding(6) var hdr_tex: texture_2d<f32>;
 @group(0) @binding(7) var gtao_tex: texture_2d<f32>;
@@ -44,6 +63,11 @@ struct LightBuffer {
 @group(0) @binding(9) var vol_tex: texture_2d<f32>;
 @group(0) @binding(10) var lin_sampler: sampler;
 @group(0) @binding(11) var ssgi_tex: texture_2d<f32>;
+@group(0) @binding(12) var point_shadow_map: texture_depth_2d_array;
+@group(0) @binding(13) var<uniform> shadow_data: ShadowDataUniform;
+@group(0) @binding(14) var<uniform> ies_luts: IesLutBuffer;
+@group(0) @binding(15) var albedo_metallic_tex: texture_2d<f32>;
+@group(0) @binding(16) var normal_rough_tex: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -86,7 +110,22 @@ fn world_pos_from_depth(uv: vec2<f32>, d: f32) -> vec3<f32> {
     return wp.xyz / max(wp.w, 1e-6);
 }
 
-fn sample_shadow_point(smap: texture_depth_2d, lvp: mat4x4<f32>, p: vec3<f32>) -> f32 {
+fn sample_ies_vol(ies_slot: i32, cos_theta: f32) -> f32 {
+    if (ies_slot < 0 || ies_slot >= 8) {
+        return 1.0;
+    }
+    let theta = acos(clamp(cos_theta, -1.0, 1.0));
+    let fidx = clamp(theta / PI, 0.0, 1.0) * 63.0;
+    let i0 = u32(floor(fidx));
+    let i1 = min(i0 + 1u, 63u);
+    let frac = fidx - f32(i0);
+    let p = u32(ies_slot);
+    let v0 = ies_luts.profiles[p][i0 >> 2u][i0 & 3u];
+    let v1 = ies_luts.profiles[p][i1 >> 2u][i1 & 3u];
+    return mix(v0, v1, frac);
+}
+
+fn sample_shadow_layer_point(smap: texture_depth_2d_array, layer: i32, lvp: mat4x4<f32>, p: vec3<f32>) -> f32 {
     let clip = lvp * vec4<f32>(p, 1.0);
     let proj = clip.xyz / max(clip.w, 1e-5);
     let uv = vec2<f32>(proj.x * 0.5 + 0.5, 0.5 - proj.y * 0.5);
@@ -95,14 +134,53 @@ fn sample_shadow_point(smap: texture_depth_2d, lvp: mat4x4<f32>, p: vec3<f32>) -
         smap,
         shadow_sampler,
         clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)),
+        layer,
         clamp(proj.z - 0.002, 0.0, 1.0),
     );
     return select(1.0, vis, in_b);
 }
 
-// Gentle 3D animated mist density modulation
+fn sample_point_vol_shadow(ps: i32, p: vec3<f32>) -> f32 {
+    if (ps < 0 || ps >= 4) {
+        return 1.0;
+    }
+    let pn = shadow_data.point_pos_near[u32(ps)];
+    let fr = shadow_data.point_far_rad[u32(ps)];
+    if (fr.w < 0.5) {
+        return 1.0;
+    }
+    let v = p - pn.xyz;
+    let av = abs(v);
+    var face = 0; var xv = 0.0; var yv = 0.0; var zv = 0.0;
+    if (av.x >= av.y && av.x >= av.z) {
+        if (v.x >= 0.0) { face = 0; xv = v.z; yv = v.y; zv = v.x; }
+        else { face = 1; xv = -v.z; yv = v.y; zv = -v.x; }
+    } else if (av.y >= av.x && av.y >= av.z) {
+        if (v.y >= 0.0) { face = 2; xv = v.x; yv = v.z; zv = v.y; }
+        else { face = 3; xv = v.x; yv = -v.z; zv = -v.y; }
+    } else {
+        if (v.z >= 0.0) { face = 4; xv = -v.x; yv = v.y; zv = v.z; }
+        else { face = 5; xv = v.x; yv = v.y; zv = -v.z; }
+    }
+    if (zv <= pn.w || zv >= fr.x) {
+        return 1.0;
+    }
+    let uv = vec2<f32>((xv / zv) * 0.5 + 0.5, 0.5 - (yv / zv) * 0.5);
+    let depth = (fr.x / (fr.x - pn.w)) * (1.0 - pn.w / zv) - 0.002;
+    return textureSampleCompareLevel(
+        point_shadow_map,
+        shadow_sampler,
+        clamp(uv, vec2<f32>(0.001), vec2<f32>(0.999)),
+        ps * 6 + face,
+        clamp(depth, 0.0, 1.0),
+    );
+}
+
+// M14: 3D wind-driven animated mist density modulation
 fn mist_noise(p: vec3<f32>, t: f32) -> f32 {
-    let q = p * 0.24 + vec3<f32>(t * 0.08, -t * 0.05, t * 0.04);
+    let wf = u.wind_flow;
+    let drift_xz = vec2<f32>(wf.x, wf.y) * (wf.z * t) + vec2<f32>(t * 0.06, t * 0.03);
+    let q = p * 0.24 - vec3<f32>(drift_xz.x, t * 0.04, drift_xz.y);
     let s1 = sin(q.x * 1.7 + cos(q.z * 1.3)) * cos(q.y * 1.1 + sin(q.x * 0.9));
     let s2 = sin(q.z * 2.6 - q.x * 1.4) * 0.5;
     return 0.78 + 0.22 * clamp((s1 + s2) * 0.5 + 0.5, 0.0, 1.0);
@@ -144,13 +222,19 @@ fn fs_volumetric(in: VsOut) -> @location(0) vec4<f32> {
             let light = light_buf.lights[i];
             let kind = u32(light.pos_type.w + 0.5);
             let slot = i32(round(light.spot_params.z));
+            let ies_slot = i32(round(light.spot_params.w));
 
             if (kind == 0u) {
-                // Directional sun/moon god rays
+                // Directional sun/moon god rays (uses stabilized CSM cascades 0/1)
                 let l_dir = normalize(-light.dir_range.xyz);
                 var vis = 1.0;
-                if (slot == 0 && u.fx_params.z > 0.5) {
-                    vis = sample_shadow_point(dir_shadow_map, u.dir_light_vp, p);
+                if (slot == 0 && shadow_data.counts.x > 0.5) {
+                    let vz = max(dot(p - cam_pos, shadow_data.cam_fwd_pad.xyz), 0.0);
+                    let n_casc = i32(clamp(shadow_data.csm_splits.w, 1.0, 3.0));
+                    var c = n_casc - 1;
+                    if (vz < shadow_data.csm_splits.x) { c = 0; }
+                    else if (n_casc >= 2 && vz < shadow_data.csm_splits.y) { c = 1; }
+                    vis = sample_shadow_layer_point(dir_csm_map, c, shadow_data.csm_vps[u32(c)], p);
                 }
                 let phase = hg_phase(dot(ray_dir, l_dir), g);
                 step_light += light.color_int.rgb * light.color_int.w * 0.22 * phase * vis;
@@ -171,8 +255,28 @@ fn fs_volumetric(in: VsOut) -> @location(0) vec4<f32> {
                     let eps = max(light.spot_params.x - light.spot_params.y, 0.001);
                     let cone = clamp((theta - light.spot_params.y) / eps, 0.0, 1.0);
                     atten *= cone * cone;
-                    if (slot == 1 && u.fx_params.w > 0.5 && cone > 0.001) {
-                        atten *= sample_shadow_point(spot_shadow_map, u.spot_light_vp, p);
+                    if (ies_slot >= 0) {
+                        atten *= sample_ies_vol(ies_slot, theta);
+                    }
+                    if (slot >= 1 && slot <= 8 && cone > 0.001) {
+                        let lidx = slot - 1;
+                        atten *= sample_shadow_layer_point(local_shadow_map, lidx, shadow_data.local_vps[u32(lidx)], p);
+                    }
+                } else if (kind == 3u) {
+                    let ldir = normalize(light.dir_range.xyz);
+                    let cos_l = max(dot(-l_dir, ldir), 0.0);
+                    let area = max(light.area_u.w * light.area_v.w, 0.05);
+                    atten *= cos_l * area;
+                    if (slot >= 1 && slot <= 8 && cos_l > 0.001) {
+                        let lidx = slot - 1;
+                        atten *= sample_shadow_layer_point(local_shadow_map, lidx, shadow_data.local_vps[u32(lidx)], p);
+                    }
+                } else {
+                    if (ies_slot >= 0) {
+                        atten *= sample_ies_vol(ies_slot, dot(-l_dir, vec3<f32>(0.0, -1.0, 0.0)));
+                    }
+                    if (slot >= 100 && slot < 104) {
+                        atten *= sample_point_vol_shadow(slot - 100, p);
                     }
                 }
                 let phase = mix(0.25 / PI, hg_phase(dot(ray_dir, l_dir), g), 0.72);
@@ -207,7 +311,7 @@ fn view_z_from_depth(uv: vec2<f32>, d: f32) -> f32 {
 
 // Milestone 7: Centimeter-scale Screen-Space Contact Shadows along top 2 dominant lights!
 // Grounds every bench leg, phone booth base, Walkman, bollard, curb & turntable foot into the scene!
-fn eval_contact_shadow(uv: vec2<f32>, wp: vec3<f32>, pixel: vec2<f32>) -> f32 {
+fn eval_contact_shadow(uv: vec2<f32>, wp: vec3<f32>, wnrm: vec3<f32>, pixel: vec2<f32>) -> f32 {
     let count = min(u32(u.fog_vol_params.w + 0.5), MAX_LIGHTS);
     if (count == 0u) {
         return 1.0;
@@ -263,10 +367,14 @@ fn eval_contact_shadow(uv: vec2<f32>, wp: vec3<f32>, pixel: vec2<f32>) -> f32 {
             max_march = min(0.72, ld * 0.45);
         }
         var vis = 1.0;
-        let steps = 7u;
+        let steps = select(10u, 6u, u.clip_planes.z < 0.5);
+        let center_z = -(u.view * vec4<f32>(wp, 1.0)).z;
+        let thick_max = clamp(center_z * 0.036, 0.07, 0.26);
+        let dz_min = 0.020 + center_z * 0.006;
+        let start_wp = wp + wnrm * (0.018 + center_z * 0.004);
         for (var s = 1u; s <= steps; s++) {
-            let frac = (f32(s) - 0.3 + 0.45 * noise) / f32(steps);
-            let sp = wp + l_dir * (frac * max_march);
+            let frac = (f32(s) - 0.35 + 0.45 * noise) / f32(steps);
+            let sp = start_wp + l_dir * (frac * max_march);
             let clip = u.view_proj * vec4<f32>(sp, 1.0);
             if (clip.w <= 0.05) {
                 break;
@@ -281,9 +389,9 @@ fn eval_contact_shadow(uv: vec2<f32>, wp: vec3<f32>, pixel: vec2<f32>) -> f32 {
                 let ray_z = -(u.view * vec4<f32>(sp, 1.0)).z;
                 let scene_z = view_z_from_depth(suv, sd);
                 let dz = ray_z - scene_z;
-                if (dz > 0.018 && dz < 0.24) {
-                    let fade = 1.0 - frac * 0.65;
-                    vis = min(vis, 1.0 - 0.48 * fade);
+                if (dz > dz_min && dz < thick_max) {
+                    let fade = 1.0 - frac * 0.60;
+                    vis = min(vis, 1.0 - 0.56 * fade);
                 }
             }
         }
@@ -296,9 +404,13 @@ fn eval_contact_shadow(uv: vec2<f32>, wp: vec3<f32>, pixel: vec2<f32>) -> f32 {
 @fragment
 fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     var hdr = textureSampleLevel(hdr_tex, lin_sampler, in.uv, 0.0).rgb;
-    let ao = textureSampleLevel(gtao_tex, lin_sampler, in.uv, 0.0).r;
+    let gtao_rg = textureSampleLevel(gtao_tex, lin_sampler, in.uv, 0.0).rg;
+    let ao = gtao_rg.r;
+    let sky_vis = gtao_rg.g;
     let ssr = textureSampleLevel(ssr_tex, lin_sampler, in.uv, 0.0);
     let ssgi = textureSampleLevel(ssgi_tex, lin_sampler, in.uv, 0.0).rgb;
+    let alb_met = textureSampleLevel(albedo_metallic_tex, lin_sampler, in.uv, 0.0);
+    let nrm_rgh = textureSampleLevel(normal_rough_tex, lin_sampler, in.uv, 0.0);
     let d0 = load_depth_uv(in.uv);
 
     // Smooth 9-tap 3x3 tent upsample of half-res volumetric scattering (eliminates half-res IGN dither grain!)
@@ -314,26 +426,43 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     vol += textureSampleLevel(vol_tex, lin_sampler, clamp(in.uv + vec2<f32>(-ht.x, -ht.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
     vol /= 16.0;
 
-    // Apply Multi-Bounce Colored GTAO + Screen-Space Contact Shadows while preserving bright emissive lights
+    // Apply Multi-Bounce Colored GTAO + Indoor Sky-Visibility Modulation + Contact Shadows
     let lum = max(hdr.r, max(hdr.g, hdr.b));
     let emissive_protect = smoothstep(0.95, 2.6, lum);
     let colored_ao = mix(gtao_multi_bounce(ao, hdr), vec3<f32>(1.0), emissive_protect);
 
     var contact_vis = 1.0;
+    var indoor_sky_mod = 1.0;
     if (d0 < 0.9999 && emissive_protect < 0.85 && u.fx_params.x > 0.01) {
         let wp = world_pos_from_depth(in.uv, d0);
-        contact_vis = mix(eval_contact_shadow(in.uv, wp, in.pos.xy), 1.0, emissive_protect);
+        let wnrm = select(vec3<f32>(0.0, 1.0, 0.0), normalize(nrm_rgh.xyz), dot(nrm_rgh.xyz, nrm_rgh.xyz) > 0.05);
+        contact_vis = mix(eval_contact_shadow(in.uv, wp, wnrm, in.pos.xy), 1.0, emissive_protect);
+        // Geometry-driven indoor enclosure attenuation: softens over-bright outdoor sky IBL inside walled rooms
+        // while preserving sunlit direct pools (high lum) and open outdoor sky (sky_vis ~ 1.0).
+        let shadow_ambient_mask = 1.0 - smoothstep(0.45, 1.55, lum);
+        indoor_sky_mod = mix(1.0, mix(0.38, 1.0, sky_vis), shadow_ambient_mask * 0.88);
     }
 
-    hdr = hdr * colored_ao * contact_vis;
+    hdr = hdr * colored_ao * contact_vis * indoor_sky_mod;
 
-    // Add Milestone 7 Screen-Space Indirect Color Bounce (SSGI), softly modulated by AO
+    // Add Screen-Space Indirect Color Bounce (SSGI), softly modulated by AO (stronger inside rooms!)
     if (d0 < 0.9999) {
-        hdr += ssgi * mix(0.45, 1.0, ao) * (1.0 - emissive_protect * 0.7);
+        let bounce_boost = mix(1.48, 0.95, sky_vis);
+        hdr += ssgi * mix(0.45, 1.0, ao) * (1.0 - emissive_protect * 0.7) * bounce_boost;
     }
 
-    // Physically energy-conserving SSR reflection blend (no harsh additive confetti!)
-    hdr = mix(hdr, ssr.rgb, clamp(ssr.a * 0.82, 0.0, 0.86));
+    // M12 Physically F0-Tinted Metallic & Dielectric SSR Reflection Composite (preserves direct highlights!)
+    if (d0 < 0.9999 && ssr.a > 0.002) {
+        let metallic = clamp(alb_met.a, 0.0, 1.0);
+        let roughness = clamp(nrm_rgh.a, 0.02, 1.0);
+        let metal_tint = mix(vec3<f32>(1.0), clamp(alb_met.rgb, vec3<f32>(0.08), vec3<f32>(1.0)), metallic);
+        let tinted_ssr = ssr.rgb * metal_tint;
+        // Preserve crisp direct specular hotspots (> 1.8 HDR) while replacing indirect specular lobes cleanly
+        let spec_hotspot_keep = 1.0 - smoothstep(1.8, 4.5, lum) * 0.65;
+        let metal_refl_gain = mix(0.82, 0.94, metallic) * (1.0 - smoothstep(0.10, 0.56, roughness) * 0.35);
+        let w_ssr = clamp(ssr.a * metal_refl_gain * spec_hotspot_keep, 0.0, 0.90);
+        hdr = mix(hdr, tinted_ssr, w_ssr);
+    }
 
     // Add smooth volumetric light scattering
     hdr += vol;

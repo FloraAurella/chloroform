@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { createSceneContext, exportSceneToGlb } from "../src/index.mjs";
+import { createSceneContext, exportSceneToGlb, exportInstancedPrototypes } from "../src/index.mjs";
 
 function parseArgs(argv) {
   const opts = {
@@ -129,11 +129,17 @@ async function main() {
   });
   fs.writeFileSync(outGlb, glb);
 
+  const instancedExports = await exportInstancedPrototypes(ctx, outGlb, {
+    textureQuality: opts.textureQuality,
+    maxTextureSize: opts.maxTextureSize,
+  });
+
   const manifest = {
     version: 2,
     source: absInput,
     glb: outGlb,
     stats,
+    instanced_prototypes: instancedExports,
     export_options: exportOptions,
     asset_dependencies: ctx.assetDependencies,
     objects: ctx.externalObjects,
@@ -141,6 +147,7 @@ async function main() {
     lights: ctx.lights,
     vfx: ctx.vfx,
     cameras: ctx.cameras,
+    film: { ...ctx.film, shots: ctx.shots },
     anchors: ctx.anchors,
   };
   fs.writeFileSync(outManifest, JSON.stringify(manifest, null, 2));

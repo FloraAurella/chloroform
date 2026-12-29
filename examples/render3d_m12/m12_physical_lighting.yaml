@@ -1,0 +1,257 @@
+kind: cinema3d
+title: "M12 Acceptance Benchmark — Physical Lighting, Spatial Occlusion & Shadow Stability"
+width: 1280
+height: 720
+fps: 30
+seed: 12001
+backend: raster_pbr
+quality: standard
+
+worlds:
+  m12_phys_world:
+    builder: m12_physical_lighting.scene.mjs
+    texture_quality: standard
+
+shots:
+  # Shot 1: Point light wall occlusion (door CLOSED) + tabletop contact + brass cup + Snell glass carafe
+  - id: s01_point_occlusion_closed
+    world: m12_phys_world
+    duration: 2.0
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.06
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 30.0
+      exposure_ev: 0.15
+      pos: [0.05, 1.85, 4.9]
+      target: [-0.25, 1.02, -0.65]
+    lights:
+      - type: point
+        pos: [-1.95, 2.22, -0.55]
+        lumens: 1500
+        temperature_k: 2700
+        radius: 0.045
+        range: 14.0
+        cast_shadow: true
+    objects:
+      # Closed opaque door sealing doorway at x=0, z in [-1.67..-0.53]
+      - type: primitive
+        kind: box
+        pos: [0.0, 1.09, -1.10]
+        scale: [0.09, 2.18, 1.22]
+        cast_shadow: true
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.68, 0.56, 0.44, 1.0]
+          roughness: 0.55
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.85
+      ssr_intensity: 0.80
+
+  # Shot 2: Same point light & camera, door OPEN 78° -> natural warm light spill into right chamber!
+  - id: s02_point_door_open
+    world: m12_phys_world
+    duration: 2.0
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.06
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 30.0
+      exposure_ev: 0.15
+      pos: [0.05, 1.85, 4.9]
+      target: [-0.25, 1.02, -0.65]
+    lights:
+      - type: point
+        pos: [-1.95, 2.22, -0.55]
+        lumens: 1500
+        temperature_k: 2700
+        radius: 0.045
+        range: 14.0
+        cast_shadow: true
+    objects:
+      # Opened door swung 78° into the right chamber
+      - type: primitive
+        kind: box
+        pos: [0.56, 1.09, -1.56]
+        rot_deg: [0.0, -78.0, 0.0]
+        scale: [0.09, 2.18, 1.15]
+        cast_shadow: true
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.68, 0.56, 0.44, 1.0]
+          roughness: 0.55
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.85
+      ssr_intensity: 0.80
+
+  # Shot 3: Multi-local-light budget stress (11 lights: 1 Dir + 5 IES Spots + 3 Shadow Points + 2 AreaRects)
+  - id: s03_multi_light_ies_budget
+    world: m12_phys_world
+    duration: 2.0
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.08
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 28.0
+      exposure_ev: -0.25
+      pos: [-0.15, 1.78, 4.6]
+      target: [0.0, 1.15, -1.2]
+    lights:
+      - type: directional
+        direction: [-0.4, -0.8, -0.4]
+        lux: 6.0
+        temperature_k: 6200
+        cast_shadow: true
+      - type: spot
+        pos: [-3.2, 2.95, -2.5]
+        target: [-3.2, 1.0, -3.35]
+        lumens: 1100
+        temperature_k: 2800
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 24.0
+        outer_cone_deg: 56.0
+        ies_profile: wall_washer
+        cast_shadow: true
+      - type: spot
+        pos: [-1.4, 2.95, -2.5]
+        target: [-1.4, 1.0, -3.35]
+        lumens: 1100
+        temperature_k: 3400
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 22.0
+        outer_cone_deg: 52.0
+        ies_profile: downlight_narrow
+        cast_shadow: true
+      - type: spot
+        pos: [1.4, 2.95, -2.5]
+        target: [1.4, 1.0, -3.35]
+        lumens: 1100
+        temperature_k: 4500
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 24.0
+        outer_cone_deg: 56.0
+        ies_profile: wall_washer
+        cast_shadow: true
+      - type: spot
+        pos: [3.2, 2.95, -2.5]
+        target: [3.2, 1.0, -3.35]
+        lumens: 1000
+        temperature_k: 5800
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 26.0
+        outer_cone_deg: 60.0
+        ies_profile: downlight_wide
+        cast_shadow: true
+      - type: spot
+        pos: [0.0, 2.95, 1.2]
+        target: [0.0, 0.0, 0.0]
+        lumens: 900
+        temperature_k: 3200
+        radius: 0.06
+        range: 12.0
+        inner_cone_deg: 20.0
+        outer_cone_deg: 48.0
+        ies_profile: pendant_cone
+        cast_shadow: true
+      - type: point
+        pos: [-2.05, 2.15, -0.45]
+        lumens: 950
+        temperature_k: 2700
+        radius: 0.045
+        range: 12.0
+        cast_shadow: true
+      - type: point
+        pos: [1.85, 2.15, -0.45]
+        lumens: 950
+        temperature_k: 5200
+        radius: 0.045
+        range: 12.0
+        cast_shadow: true
+      - type: point
+        pos: [2.8, 1.6, 1.8]
+        lumens: 700
+        temperature_k: 3000
+        radius: 0.05
+        range: 10.0
+        cast_shadow: true
+      - type: area_rect
+        pos: [-3.9, 1.9, 0.2]
+        target: [-1.8, 0.9, -0.5]
+        width: 1.4
+        height: 1.2
+        lumens: 1400
+        temperature_k: 6500
+        cast_shadow: true
+      - type: area_rect
+        pos: [3.9, 1.9, 0.2]
+        target: [1.8, 0.9, -0.5]
+        width: 1.4
+        height: 1.2
+        lumens: 1200
+        temperature_k: 4200
+        cast_shadow: true
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.85
+      ssr_intensity: 0.78
+
+  # Shot 4: Exterior sunlit colonnade with moving/panning camera (world-locked 3-cascade CSM stability!)
+  - id: s04_csm_camera_pan_stability
+    world: m12_phys_world
+    duration: 2.0
+    environment:
+      sky: clear_day
+      ibl_intensity: 0.95
+      sun_elevation_deg: 36.0
+      sun_azimuth_deg: 42.0
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 35.0
+      exposure_ev: -0.15
+      keyframes:
+        - at: 0.0
+          pos: [18.5, 1.85, 5.8]
+          target: [22.0, 1.05, -0.5]
+        - at: 1.0
+          pos: [24.8, 2.05, 5.2]
+          target: [21.6, 0.95, -0.8]
+    lights:
+      - type: directional
+        direction: [-0.52, -0.68, -0.52]
+        lux: 48.0
+        temperature_k: 5500
+        angular_diameter_deg: 0.53
+        cast_shadow: true
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.82
+      ssr_intensity: 0.75

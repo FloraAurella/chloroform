@@ -22,6 +22,10 @@ struct BloomParamsGpu {
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct PostUniformsGpu {
     inv_proj: [[f32; 4]; 4],
+    inv_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    cam_pos_motion: [f32; 4], // xyz = cam_pos, w = shutter_scale (0 = off)
+    motion_cfg: [f32; 4],     // x = sample_count, y = max_blur_px, z = 0, w = 0
     params0: [f32; 4],
     params1: [f32; 4],
     wb_grade: [f32; 4],
@@ -44,6 +48,8 @@ pub struct PostRenderInput<'a> {
     pub depth_r32_view: &'a wgpu::TextureView,
     pub is_linear_depth: bool,
     pub cam: &'a EvaluatedCamera,
+    /// M14: Optional previous-frame `view_proj` for physical shutter-angle motion blur (`None` on cut/seek).
+    pub prev_view_proj: Option<glam::Mat4>,
     pub post: &'a Post3dSpec,
     pub post_end: Option<&'a Post3dSpec>,
     pub progress: f32,
@@ -524,8 +530,28 @@ impl PostProcessor {
             + (input.time_sec * 30.0).floor() * 0.713
             + (input.seed % 997) as f32;
 
+        let (prev_vp_mat, shutter_scale) = match input.prev_view_proj {
+            Some(pvp) if input.cam.shutter_angle_deg > 0.1 => {
+                (pvp, (input.cam.shutter_angle_deg / 360.0).clamp(0.0, 1.0))
+            }
+            _ => (input.cam.view_proj, 0.0),
+        };
         let u = PostUniformsGpu {
             inv_proj: input.cam.inv_proj.to_cols_array_2d(),
+            inv_view_proj: input.cam.inv_view_proj.to_cols_array_2d(),
+            prev_view_proj: prev_vp_mat.to_cols_array_2d(),
+            cam_pos_motion: [
+                input.cam.pos.x,
+                input.cam.pos.y,
+                input.cam.pos.z,
+                shutter_scale,
+            ],
+            motion_cfg: [
+                input.cam.motion_blur_samples.clamp(4, 16) as f32,
+                22.0,
+                0.0,
+                0.0,
+            ],
             params0: [
                 2.0f32.powf(input.cam.exposure_ev),
                 eff.bloom_intensity,

@@ -593,3 +593,434 @@ export function scatterOnSurface({
 
   return { group, placements };
 }
+
+/**
+ * M14: Generates deterministic YAML-ready `Instance3dSpec` transforms (`{ pos, rot_deg, scale }`)
+ * grounded on an optional `heightField` with Poisson spacing and exclusion zones — ideal for
+ * driving true hardware GPU instancing (`Object3dSpec.instances`) in large worlds.
+ */
+export function generateInstanceTransforms({
+  count = 120,
+  bounds = { minX: -20, maxX: 20, minZ: -20, maxZ: 20 },
+  minSpacing = 1.2,
+  seed = 14001,
+  surface = null,
+  sinkBias = 0.03,
+  scaleRange = [0.75, 1.35],
+  excludeZones = [],
+  alignToNormal = false,
+} = {}) {
+  let state = (seed >>> 0) || 1;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const rng = {
+    next,
+    range: (a, b) => a + (b - a) * next(),
+  };
+  const normalizedExcludes = (excludeZones || []).map((z) => {
+    if (typeof z === "function" || z.kind) return z;
+    return { kind: "circle", x: z.x ?? 0, z: z.z ?? 0, radius: z.radius ?? z.r ?? 1.0 };
+  });
+  const { placements } = scatterOnSurface({
+    rng,
+    surface,
+    bounds,
+    count,
+    minDist: minSpacing,
+    itemRadius: minSpacing * 0.4,
+    sinkBias,
+    scaleRange,
+    excludeZones: normalizedExcludes,
+    alignToNormal,
+    maxAttempts: Math.max(2400, count * 28),
+    createInstance: null,
+  });
+
+  const radToDeg = 180 / Math.PI;
+  return placements.map((pt) => {
+    let rx = 0;
+    let rz = 0;
+    if (alignToNormal && pt.normal) {
+      rx = Math.asin(Math.max(-0.5, Math.min(0.5, pt.normal.z))) * radToDeg;
+      rz = -Math.asin(Math.max(-0.5, Math.min(0.5, pt.normal.x))) * radToDeg;
+    }
+    return {
+      pos: [Number(pt.x.toFixed(3)), Number(pt.y.toFixed(3)), Number(pt.z.toFixed(3))],
+      rot_deg: [Number(rx.toFixed(2)), Number((pt.yaw * radToDeg).toFixed(2)), Number(rz.toFixed(2))],
+      scale: [Number(pt.scale.toFixed(3)), Number(pt.scale.toFixed(3)), Number(pt.scale.toFixed(3))],
+    };
+  });
+}
+
+function makeSeededRng(seed = 15001) {
+  let state = (seed >>> 0) || 1;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return { next, range: (a, b) => a + (b - a) * next() };
+}
+
+function mergeSimpleGeometries(geoms) {
+  let totalVerts = 0;
+  const prepared = [];
+  for (const raw of geoms) {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      const cnt = g.attributes.position.count;
+      g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
+    }
+    totalVerts += g.attributes.position.count;
+    prepared.push(g);
+  }
+  const posArr = new Float32Array(totalVerts * 3);
+  const nrmArr = new Float32Array(totalVerts * 3);
+  const uvArr = new Float32Array(totalVerts * 2);
+  let off = 0;
+  for (const g of prepared) {
+    const p = g.attributes.position;
+    const n = g.attributes.normal;
+    const u = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const vi = off + i;
+      posArr[vi * 3] = p.getX(i);
+      posArr[vi * 3 + 1] = p.getY(i);
+      posArr[vi * 3 + 2] = p.getZ(i);
+      nrmArr[vi * 3] = n.getX(i);
+      nrmArr[vi * 3 + 1] = n.getY(i);
+      nrmArr[vi * 3 + 2] = n.getZ(i);
+      uvArr[vi * 2] = u.getX(i);
+      uvArr[vi * 2 + 1] = u.getY(i);
+    }
+    off += p.count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(nrmArr, 3));
+  merged.setAttribute("uv", new THREE.BufferAttribute(uvArr, 2));
+  return merged;
+}
+
+/**
+ * Builds a single arched, serrated 3D conifer bough spray (folded multi-plane needle frond
+ * with organic droop and lateral twigs) extending along +Z in local space.
+ */
+function createConiferBoughFrond(length, width, droop, thickness, rng) {
+  const segs = 3;
+  const positions = [];
+  const uvs = [];
+  const pushTri = (a, b, c, ua, ub, uc) => {
+    positions.push(...a, ...b, ...c);
+    uvs.push(...ua, ...ub, ...uc);
+  };
+
+  // Build spine & left/right serrated lobes with an elevated central ridge for 3D volume
+  const spine = [];
+  const left = [];
+  const right = [];
+  const underside = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const z = t * length;
+    // Droop downward then slightly upturn at the tip like real spruce/fir boughs
+    const y = -droop * Math.sin(t * Math.PI * 0.85) + (t > 0.72 ? (t - 0.72) * droop * 0.45 : 0);
+    const wProfile = Math.sin(Math.pow(t, 0.72) * Math.PI) * (0.82 + 0.36 * rng.next());
+    const w = (i === segs ? 0.02 : width * Math.max(wProfile, 0.14));
+    const ridgeH = thickness * (1.0 - t * 0.78);
+    const skew = (rng.next() - 0.5) * width * 0.22 * t;
+    spine.push([skew, y + ridgeH, z]);
+    underside.push([skew, y - ridgeH * 0.55, z]);
+    left.push([skew - w, y - ridgeH * 0.25 + (rng.next() - 0.5) * 0.05, z + (rng.next() - 0.5) * 0.08 * length]);
+    right.push([skew + w, y - ridgeH * 0.25 + (rng.next() - 0.5) * 0.05, z + (rng.next() - 0.5) * 0.08 * length]);
+  }
+
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    // Upper left facet
+    pushTri(spine[i], left[i], left[i + 1], [0.5, t0], [0.0, t0], [0.0, t1]);
+    pushTri(spine[i], left[i + 1], spine[i + 1], [0.5, t0], [0.0, t1], [0.5, t1]);
+    // Upper right facet
+    pushTri(spine[i], spine[i + 1], right[i + 1], [0.5, t0], [0.5, t1], [1.0, t1]);
+    pushTri(spine[i], right[i + 1], right[i], [0.5, t0], [1.0, t1], [1.0, t0]);
+    // Shaded underside facets so boughs have solid volumetric thickness from low camera angles
+    pushTri(underside[i], left[i + 1], left[i], [0.5, t0], [0.0, t1], [0.0, t0]);
+    pushTri(underside[i], underside[i + 1], left[i + 1], [0.5, t0], [0.5, t1], [0.0, t1]);
+    pushTri(underside[i], right[i], right[i + 1], [0.5, t0], [1.0, t0], [1.0, t1]);
+    pushTri(underside[i], right[i + 1], underside[i + 1], [0.5, t0], [1.0, t1], [0.5, t1]);
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * M15+: Builds a genuinely asymmetric, multi-branching conifer (spruce / highland fir / pine)
+ * with slightly curved bark trunk and tiered whorls of drooping 3D needle-bough sprays —
+ * eliminating axisymmetric stacked-cone toy silhouettes. Returns a `THREE.Group` with only
+ * 2 merged meshes (`trunk` + `foliage`) ready for `ctx.addInstancedMesh(...)` GPU instancing!
+ */
+export function buildProceduralConifer({
+  seed = 15301,
+  height = 6.4,
+  baseRadius = 1.95,
+  tiers = 8,
+  trunkRadiusBottom = 0.23,
+  rootDepth = 0.65,
+  matTrunk = null,
+  matFoliage = null,
+  lod = "near",
+} = {}) {
+  const rng = makeSeededRng(seed);
+  const isFar = lod === "far";
+  const effTiers = isFar ? Math.max(4, Math.round(tiers * 0.6)) : tiers;
+
+  // 1. Gently curved, tapered organic trunk extending below y = 0 for steep-slope grounding
+  const trunkSegsY = isFar ? 4 : 7;
+  const trunkRadSegs = isFar ? 6 : 9;
+  const bendX = rng.range(-0.14, 0.14);
+  const bendZ = rng.range(-0.14, 0.14);
+  const trunkGeo = new THREE.CylinderGeometry(
+    trunkRadiusBottom * 0.12,
+    trunkRadiusBottom * 1.15,
+    height * 0.90 + rootDepth,
+    trunkRadSegs,
+    trunkSegsY,
+    false
+  );
+  trunkGeo.translate(0, (height * 0.90 - rootDepth) * 0.5, 0);
+  const tPos = trunkGeo.attributes.position;
+  for (let i = 0; i < tPos.count; i++) {
+    const y = tPos.getY(i);
+    const hNorm = Math.max(0, y / height);
+    const flare = y < 0.35 ? 1.0 + Math.max(0, (0.35 - y) / 1.0) * 0.28 : 1.0;
+    const x = tPos.getX(i) * flare + bendX * hNorm * hNorm;
+    const z = tPos.getZ(i) * flare + bendZ * hNorm * hNorm;
+    tPos.setXYZ(i, x, y, z);
+  }
+  trunkGeo.computeVertexNormals();
+
+  // 2. Irregular radial whorls of drooping 3D boughs + secondary angled foliage sprays
+  const boughGeos = [];
+  const startY = height * 0.17;
+  const endY = height * 0.95;
+
+  for (let ti = 0; ti < effTiers; ti++) {
+    const frac = ti / Math.max(effTiers - 1, 1);
+    const tierY = startY + (endY - startY) * frac;
+    const coneEnv = Math.pow(1.0 - frac * 0.88, 0.82);
+    const boughsInTier = isFar
+      ? Math.max(3, Math.round(4.5 - frac * 1.8))
+      : Math.max(4, Math.round(6.8 - frac * 2.6));
+    const baseAngle = ti * 2.39996 + rng.range(-0.35, 0.35); // golden-angle spiral offset
+
+    const cx = bendX * (tierY / height) * (tierY / height);
+    const cz = bendZ * (tierY / height) * (tierY / height);
+
+    for (let bi = 0; bi < boughsInTier; bi++) {
+      const ang = baseAngle + (bi / boughsInTier) * Math.PI * 2 + rng.range(-0.28, 0.28);
+      const bLen = baseRadius * coneEnv * rng.range(0.74, 1.24);
+      const bWidth = bLen * rng.range(0.32, 0.48);
+      const droop = bLen * rng.range(0.18, 0.34) * (1.15 - frac * 0.55);
+      const thick = Math.max(0.08, bLen * 0.13);
+
+      const g = createConiferBoughFrond(bLen, bWidth, droop, thick, rng);
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(
+          rng.range(-0.18, 0.22) - frac * 0.28, // upper tiers angle slightly upward
+          ang,
+          rng.range(-0.26, 0.26),
+          "YXZ"
+        )
+      );
+      const pos = new THREE.Vector3(
+        cx + Math.sin(ang) * 0.06,
+        tierY + rng.range(-0.16, 0.16),
+        cz + Math.cos(ang) * 0.06
+      );
+      m.compose(pos, q, new THREE.Vector3(1, 1, 1));
+      g.applyMatrix4(m);
+      boughGeos.push(g);
+
+      // Add angled lateral sub-spray on lower/mid near-LOD boughs for lush, broken silhouette
+      if (!isFar && frac < 0.78 && rng.next() > 0.28) {
+        const sideSign = bi % 2 === 0 ? 1 : -1;
+        const subLen = bLen * rng.range(0.46, 0.68);
+        const sg = createConiferBoughFrond(subLen, subLen * 0.44, subLen * 0.22, thick * 0.85, rng);
+        const sq = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(
+            rng.range(-0.12, 0.20) - frac * 0.20,
+            ang + sideSign * rng.range(0.42, 0.72),
+            sideSign * rng.range(0.15, 0.38),
+            "YXZ"
+          )
+        );
+        const midR = bLen * rng.range(0.32, 0.56);
+        const spos = new THREE.Vector3(
+          pos.x + Math.sin(ang) * midR,
+          pos.y - droop * 0.35 + rng.range(-0.06, 0.10),
+          pos.z + Math.cos(ang) * midR
+        );
+        const sm = new THREE.Matrix4().compose(spos, sq, new THREE.Vector3(1, 1, 1));
+        sg.applyMatrix4(sm);
+        boughGeos.push(sg);
+      }
+    }
+  }
+
+  // Crown spire apex tuft
+  for (let ai = 0; ai < 3; ai++) {
+    const aAng = (ai / 3) * Math.PI * 2 + rng.range(-0.3, 0.3);
+    const spireLen = height * 0.14;
+    const sg = createConiferBoughFrond(spireLen, spireLen * 0.32, 0.03, 0.07, rng);
+    const sq = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.12, aAng, 0, "YXZ"));
+    const sm = new THREE.Matrix4().compose(
+      new THREE.Vector3(bendX, height * 0.88, bendZ),
+      sq,
+      new THREE.Vector3(1, 1, 1)
+    );
+    sg.applyMatrix4(sm);
+    boughGeos.push(sg);
+  }
+
+  const foliageGeo = mergeSimpleGeometries(boughGeos);
+  const group = new THREE.Group();
+  group.name = `procedural_conifer_${seed}`;
+
+  const trunkMesh = new THREE.Mesh(
+    trunkGeo,
+    matTrunk || new THREE.MeshStandardMaterial({ color: 0x3b2c1e, roughness: 0.92 })
+  );
+  trunkMesh.name = "trunk";
+  group.add(trunkMesh);
+
+  const foliageMesh = new THREE.Mesh(
+    foliageGeo,
+    matFoliage || new THREE.MeshStandardMaterial({ color: 0x264428, roughness: 0.85, side: THREE.DoubleSide })
+  );
+  foliageMesh.name = "foliage";
+  group.add(foliageMesh);
+
+  return group;
+}
+
+/**
+ * M15+: Builds an organic, multi-stem irregular alpine shrub / juniper bush composed of
+ * crossed arching 3D foliage sprays (zero smooth sphere/gumdrop domes!).
+ */
+export function buildProceduralShrub({
+  seed = 15401,
+  radius = 0.72,
+  height = 0.70,
+  matFoliage = null,
+  lod = "near",
+} = {}) {
+  const rng = makeSeededRng(seed);
+  const fronds = lod === "far" ? 7 : 14;
+  const geos = [];
+
+  for (let i = 0; i < fronds; i++) {
+    const ang = (i / fronds) * Math.PI * 2 + rng.range(-0.35, 0.35);
+    const inner = i < fronds * 0.4;
+    const len = radius * (inner ? rng.range(0.55, 0.85) : rng.range(0.75, 1.25));
+    const width = len * rng.range(0.42, 0.62);
+    const droop = len * rng.range(0.14, 0.32);
+    const g = createConiferBoughFrond(len, width, droop, len * 0.16, rng);
+
+    const pitch = inner ? rng.range(-0.95, -0.50) : rng.range(-0.55, -0.10);
+    const q = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(pitch, ang, rng.range(-0.45, 0.45), "YXZ")
+    );
+    const pos = new THREE.Vector3(
+      rng.range(-0.10, 0.10) * radius,
+      rng.range(0.02, height * 0.25),
+      rng.range(-0.10, 0.10) * radius
+    );
+    const m = new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, height / Math.max(radius, 0.2), 1));
+    g.applyMatrix4(m);
+    geos.push(g);
+  }
+
+  const merged = mergeSimpleGeometries(geos);
+  const mesh = new THREE.Mesh(
+    merged,
+    matFoliage || new THREE.MeshStandardMaterial({ color: 0x355128, roughness: 0.88, side: THREE.DoubleSide })
+  );
+  mesh.name = `procedural_shrub_${seed}`;
+  return mesh;
+}
+
+/**
+ * M15+: Builds a natural arching tuft of tapered streamside reeds / sedge grass blades
+ * (curved multi-segment blades with organic splay — replaces rigid straight spikes).
+ */
+export function buildProceduralReedCluster({
+  seed = 15501,
+  blades = 12,
+  radius = 0.24,
+  height = 0.78,
+  mat = null,
+} = {}) {
+  const rng = makeSeededRng(seed);
+  const segs = 4;
+  const positions = [];
+  const uvs = [];
+
+  for (let b = 0; b < blades; b++) {
+    const ang = (b / blades) * Math.PI * 2 + rng.range(-0.4, 0.4);
+    const r0 = rng.range(0.0, radius * 0.65);
+    const bx = Math.cos(ang) * r0;
+    const bz = Math.sin(ang) * r0;
+    const h = height * rng.range(0.52, 1.18);
+    const baseW = rng.range(0.014, 0.026);
+    const lean = rng.range(0.18, 0.52) * h;
+    const dirX = Math.cos(ang + rng.range(-0.35, 0.35));
+    const dirZ = Math.sin(ang + rng.range(-0.35, 0.35));
+    const sideX = -dirZ;
+    const sideZ = dirX;
+
+    const ringL = [];
+    const ringR = [];
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const arch = t * t * lean;
+      const y = -0.05 + h * (t - 0.14 * t * t * t);
+      const w = baseW * Math.pow(1.0 - t, 0.85);
+      const cx = bx + dirX * arch;
+      const cz = bz + dirZ * arch;
+      ringL.push([cx - sideX * w, y, cz - sideZ * w]);
+      ringR.push([cx + sideX * w, y, cz + sideZ * w]);
+    }
+
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+      positions.push(...ringL[s], ...ringR[s], ...ringR[s + 1]);
+      uvs.push(0, t0, 1, t0, 1, t1);
+      positions.push(...ringL[s], ...ringR[s + 1], ...ringL[s + 1]);
+      uvs.push(0, t0, 1, t1, 0, t1);
+    }
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    g,
+    mat || new THREE.MeshStandardMaterial({ color: 0x3b5924, roughness: 0.78, side: THREE.DoubleSide })
+  );
+  mesh.name = `procedural_reed_${seed}`;
+  return mesh;
+}

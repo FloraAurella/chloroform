@@ -102,7 +102,7 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = SchemaTarget::Analog)]
         target: SchemaTarget,
     },
-    /// Validate a YAML/JSON video script before rendering.
+    /// Validate a YAML/JSON video script or execute a trusted `.scene.mjs`/`.scene.ts` builder.
     Validate {
         script: PathBuf,
         #[arg(long)]
@@ -1338,7 +1338,7 @@ fn cmd_render(
     Ok(exit)
 }
 
-fn load_timeline(
+pub(crate) fn load_timeline(
     script_path: &Path,
     cache_dir: Option<&Path>,
     materialize_3d: bool,
@@ -1351,72 +1351,84 @@ fn load_timeline(
             "Output FPS must be in 1..=120, got {fps}"
         );
     }
-    let raw = std::fs::read_to_string(script_path)
-        .with_context(|| format!("Failed reading script {}", script_path.display()))?;
     let base_dir = script_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf();
 
-    let is_json = script_path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("json"))
-        .unwrap_or(false);
-
-    let val: serde_json::Value = if is_json {
-        serde_json::from_str(&raw).context("Invalid JSON script")?
-    } else {
-        let yaml_val: serde_yaml::Value =
-            serde_yaml::from_str(&raw).context("Invalid YAML script")?;
-        serde_json::to_value(yaml_val)?
-    };
-
-    let pack_name = val.get("pack").and_then(|v| v.as_str()).unwrap_or("");
-    let kind_name = val.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-    let mut timeline = if kind_name == "cinema3d"
-        || pack_name == "cinema3d"
-        || (val.get("shots").is_some() && val.get("clips").is_none() && val.get("scenes").is_none())
-    {
-        let mut c3d: Cinema3dScript =
-            serde_json::from_value(val).context("Failed parsing Cinema3d native 3D script")?;
+    let is_builder = script_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(".scene.mjs") || n.ends_with(".scene.ts"));
+    let mut timeline = if is_builder {
         let cache = resolve_cache_dir(cache_dir, &base_dir);
-        scene_builder::resolve_cinema3d_builders(&mut c3d, &base_dir, &cache)?;
-        compile_cinema3d_script(&c3d)?
-    } else if pack_name == "screenlife"
-        || (val.get("steps").is_some() && val.get("scenes").is_none())
-    {
-        let mut sl: ScreenlifeScript =
-            serde_json::from_value(val).context("Failed parsing Screenlife desktop script")?;
-        // The input compositor track and its keyed foley are compiled in output frames.
+        let mut c3d = scene_builder::compile_scene_builder(script_path, &cache)?;
         if let Some(fps) = output_fps {
-            sl.video.fps = fps;
+            c3d.fps = fps;
         }
-        let cache = resolve_cache_dir(cache_dir, &base_dir);
-        let ctx = ScreenlifeCompileContext {
-            base_dir: base_dir.clone(),
-            cache_dir: cache,
-            materialize_3d,
-            draft_3d,
-            materialize_web_ui: materialize_3d,
-        };
-        compile_screenlife_script_with_context(&sl, &ctx)?
-    } else if val.get("scenes").is_some() || val.get("pack").is_some() {
-        let analog: AnalogTapeScript =
-            serde_json::from_value(val).context("Failed parsing Analog Horror script")?;
-        let search_dirs = default_template_search_dirs(Some(&base_dir));
-        let _ = discover_all_templates(&search_dirs);
-        let cache = resolve_cache_dir(cache_dir, &base_dir);
-        let ctx = CompileContext {
-            base_dir: base_dir.clone(),
-            cache_dir: cache,
-            materialize_3d,
-            draft_3d,
-        };
-        compile_analog_script_with_context(&analog, &search_dirs, &ctx)?
+        compile_cinema3d_script(&c3d)?
     } else {
-        serde_json::from_value(val).context("Failed parsing universal Timeline IR")?
+        let raw = std::fs::read_to_string(script_path)
+            .with_context(|| format!("Failed reading script {}", script_path.display()))?;
+        let is_json = script_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        let val: serde_json::Value = if is_json {
+            serde_json::from_str(&raw).context("Invalid JSON script")?
+        } else {
+            let yaml_val: serde_yaml::Value =
+                serde_yaml::from_str(&raw).context("Invalid YAML script")?;
+            serde_json::to_value(yaml_val)?
+        };
+
+        let pack_name = val.get("pack").and_then(|v| v.as_str()).unwrap_or("");
+        let kind_name = val.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        if kind_name == "cinema3d"
+            || pack_name == "cinema3d"
+            || (val.get("shots").is_some()
+                && val.get("clips").is_none()
+                && val.get("scenes").is_none())
+        {
+            let mut c3d: Cinema3dScript =
+                serde_json::from_value(val).context("Failed parsing Cinema3d native 3D script")?;
+            let cache = resolve_cache_dir(cache_dir, &base_dir);
+            scene_builder::resolve_cinema3d_builders(&mut c3d, &base_dir, &cache)?;
+            compile_cinema3d_script(&c3d)?
+        } else if pack_name == "screenlife"
+            || (val.get("steps").is_some() && val.get("scenes").is_none())
+        {
+            let mut sl: ScreenlifeScript =
+                serde_json::from_value(val).context("Failed parsing Screenlife desktop script")?;
+            if let Some(fps) = output_fps {
+                sl.video.fps = fps;
+            }
+            let cache = resolve_cache_dir(cache_dir, &base_dir);
+            let ctx = ScreenlifeCompileContext {
+                base_dir: base_dir.clone(),
+                cache_dir: cache,
+                materialize_3d,
+                draft_3d,
+                materialize_web_ui: materialize_3d,
+            };
+            compile_screenlife_script_with_context(&sl, &ctx)?
+        } else if val.get("scenes").is_some() || val.get("pack").is_some() {
+            let analog: AnalogTapeScript =
+                serde_json::from_value(val).context("Failed parsing Analog Horror script")?;
+            let search_dirs = default_template_search_dirs(Some(&base_dir));
+            let _ = discover_all_templates(&search_dirs);
+            let cache = resolve_cache_dir(cache_dir, &base_dir);
+            let ctx = CompileContext {
+                base_dir: base_dir.clone(),
+                cache_dir: cache,
+                materialize_3d,
+                draft_3d,
+            };
+            compile_analog_script_with_context(&analog, &search_dirs, &ctx)?
+        } else {
+            serde_json::from_value(val).context("Failed parsing universal Timeline IR")?
+        }
     };
     if let Some(fps) = output_fps {
         timeline.spec.fps = fps;

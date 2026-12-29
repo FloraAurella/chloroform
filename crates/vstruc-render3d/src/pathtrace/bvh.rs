@@ -27,13 +27,83 @@ pub struct GpuPtTri {
     pub n1_u2: [f32; 4],   // xyz = n1, w = uv2.x
     pub n2_v2: [f32; 4],   // xyz = n2, w = uv2.y
     pub t0_hand: [f32; 4], // xyz = tangent, w = bitangent sign
-    pub meta: [u32; 4],    // x = mat_id, y = flags, z/w = reserved
+    /// M11/M13: x = (object_id << 16) | (mat_id & 0xFFFF) (0 = static, >=1 = dynamic object),
+    /// y/z/w = unorm4x8-packed vertex colors [v0, v1, v2] (convex_curv, concave_cavity, mask_b, mask_a)
+    pub meta: [u32; 4],
+}
+
+#[inline]
+pub fn pack_unorm4x8(c: [f32; 4]) -> u32 {
+    let r = (c[0].clamp(0.0, 1.0) * 255.0).round() as u32;
+    let g = (c[1].clamp(0.0, 1.0) * 255.0).round() as u32;
+    let b = (c[2].clamp(0.0, 1.0) * 255.0).round() as u32;
+    let a = (c[3].clamp(0.0, 1.0) * 255.0).round() as u32;
+    r | (g << 8) | (b << 16) | (a << 24)
 }
 
 #[derive(Debug, Clone)]
 pub struct BuiltBvh {
     pub nodes: Vec<GpuBvhNode>,
     pub triangles: Vec<GpuPtTri>,
+}
+
+/// M13: Result of updating a `DynamicBvhState` for a new animation frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynamicBvhUpdateKind {
+    Empty,
+    Refit,
+    Rebuild,
+}
+
+/// M13: Persistent dynamic-geometry BVH that prefers O(N) bottom-up AABB refit over SAH rebuild.
+#[derive(Debug, Clone, Default)]
+pub struct DynamicBvhState {
+    pub nodes: Vec<GpuBvhNode>,
+    pub triangles: Vec<GpuPtTri>,
+    tri_order: Vec<usize>,
+    initial_root_area: f32,
+}
+
+impl DynamicBvhState {
+    pub fn update(&mut self, fresh_raw_tris: Vec<GpuPtTri>) -> DynamicBvhUpdateKind {
+        if fresh_raw_tris.is_empty() {
+            self.nodes = vec![GpuBvhNode {
+                aabb_min: [0.0; 3],
+                left_or_first: 0,
+                aabb_max: [0.0; 3],
+                tri_count: 0,
+            }];
+            self.triangles = vec![GpuPtTri::zeroed()];
+            self.tri_order.clear();
+            self.initial_root_area = 0.0;
+            return DynamicBvhUpdateKind::Empty;
+        }
+
+        // Fast path: topology & triangle count unchanged -> O(N) scatter + bottom-up AABB refit!
+        if !self.nodes.is_empty() && fresh_raw_tris.len() == self.tri_order.len() {
+            self.triangles.clear();
+            self.triangles.reserve(self.tri_order.len());
+            for &raw_idx in &self.tri_order {
+                self.triangles.push(fresh_raw_tris[raw_idx]);
+            }
+            let cur_area = refit_bvh_bottom_up(&mut self.nodes, &self.triangles);
+            if cur_area <= self.initial_root_area * 2.2 + 0.5 {
+                return DynamicBvhUpdateKind::Refit;
+            }
+        }
+
+        // Structural change or SAH surface-area bloat > 2.2x -> clean SAH rebuild
+        let (built, order, root_area) = build_sah_bvh_with_order(fresh_raw_tris);
+        self.nodes = built.nodes;
+        self.triangles = built.triangles;
+        self.tri_order = order;
+        self.initial_root_area = root_area;
+        DynamicBvhUpdateKind::Rebuild
+    }
+
+    pub fn active_tri_count(&self) -> u32 {
+        self.tri_order.len() as u32
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -44,14 +114,34 @@ struct TriBounds {
 }
 
 /// Appends a transformed `CpuMesh` into a flat triangle array for BVH construction.
+/// `object_id` is encoded into the upper 16 bits of `meta[0]` (`0` = static, `1..=65535` = dynamic object ID).
 pub fn append_mesh_triangles(
     out: &mut Vec<GpuPtTri>,
     mesh: &CpuMesh,
     model: Mat4,
     mat_id: u32,
-    flags: u32,
+    object_id: u32,
+) {
+    append_mesh_triangles_with_wind(out, mesh, model, mat_id, object_id, None, [1.0, 0.0, 0.0], 0.0, 0.0, 0.0);
+}
+
+/// M14: Appends a transformed `CpuMesh` with optional coherent wind-sway vertex deformation matching `pbr.wgsl`.
+#[allow(clippy::too_many_arguments)]
+pub fn append_mesh_triangles_with_wind(
+    out: &mut Vec<GpuPtTri>,
+    mesh: &CpuMesh,
+    model: Mat4,
+    mat_id: u32,
+    object_id: u32,
+    wind_sway: Option<&vstruc_core::WindSway3dSpec>,
+    wind_dir: [f32; 3],
+    wind_speed: f32,
+    wind_gust: f32,
+    time_sec: f32,
 ) {
     let normal_mat = model.inverse().transpose();
+    let packed_mat_obj = ((object_id & 0xffff) << 16) | (mat_id & 0xffff);
+    let active_wind = wind_sway.filter(|w| w.amplitude_m > 0.0001 && wind_speed > 0.001);
     for tri in mesh.indices.chunks_exact(3) {
         let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
         if i0 >= mesh.vertices.len() || i1 >= mesh.vertices.len() || i2 >= mesh.vertices.len() {
@@ -61,9 +151,17 @@ pub fn append_mesh_triangles(
         let b = mesh.vertices[i1];
         let c = mesh.vertices[i2];
 
-        let p0 = model.transform_point3(Vec3::from_array(a.position));
-        let p1 = model.transform_point3(Vec3::from_array(b.position));
-        let p2 = model.transform_point3(Vec3::from_array(c.position));
+        let la = Vec3::from_array(a.position);
+        let lb = Vec3::from_array(b.position);
+        let lc = Vec3::from_array(c.position);
+        let mut p0 = model.transform_point3(la);
+        let mut p1 = model.transform_point3(lb);
+        let mut p2 = model.transform_point3(lc);
+        if let Some(sway) = active_wind {
+            p0 += crate::math::evaluate_wind_offset_cpu(la, p0, wind_dir, wind_speed, wind_gust, sway, time_sec);
+            p1 += crate::math::evaluate_wind_offset_cpu(lb, p1, wind_dir, wind_speed, wind_gust, sway, time_sec);
+            p2 += crate::math::evaluate_wind_offset_cpu(lc, p2, wind_dir, wind_speed, wind_gust, sway, time_sec);
+        }
         let e1 = p1 - p0;
         let e2 = p2 - p0;
         let cross = e1.cross(e2);
@@ -92,23 +190,37 @@ pub fn append_mesh_triangles(
             n1_u2: [n1.x, n1.y, n1.z, c.uv[0]],
             n2_v2: [n2.x, n2.y, n2.z, c.uv[1]],
             t0_hand: [t0.x, t0.y, t0.z, a.tangent[3]],
-            meta: [mat_id, flags, 0, 0],
+            meta: [
+                packed_mat_obj,
+                pack_unorm4x8(a.color),
+                pack_unorm4x8(b.color),
+                pack_unorm4x8(c.color),
+            ],
         });
     }
 }
 
 /// Builds a fast 8-bin Surface Area Heuristic (SAH) flat BVH over `raw_tris`.
 pub fn build_sah_bvh(raw_tris: Vec<GpuPtTri>) -> BuiltBvh {
+    build_sah_bvh_with_order(raw_tris).0
+}
+
+/// Builds a flat SAH BVH and also returns the triangle reorder mapping and initial root surface area for refit.
+pub fn build_sah_bvh_with_order(raw_tris: Vec<GpuPtTri>) -> (BuiltBvh, Vec<usize>, f32) {
     if raw_tris.is_empty() {
-        return BuiltBvh {
-            nodes: vec![GpuBvhNode {
-                aabb_min: [0.0; 3],
-                left_or_first: 0,
-                aabb_max: [0.0; 3],
-                tri_count: 0,
-            }],
-            triangles: vec![GpuPtTri::zeroed()],
-        };
+        return (
+            BuiltBvh {
+                nodes: vec![GpuBvhNode {
+                    aabb_min: [0.0; 3],
+                    left_or_first: 0,
+                    aabb_max: [0.0; 3],
+                    tri_count: 0,
+                }],
+                triangles: vec![GpuPtTri::zeroed()],
+            },
+            Vec::new(),
+            0.0,
+        );
     }
 
     let n = raw_tris.len();
@@ -137,13 +249,65 @@ pub fn build_sah_bvh(raw_tris: Vec<GpuPtTri>) -> BuiltBvh {
         tri_count: n as u32,
     });
     update_node_bounds(0, &mut nodes, &tri_indices, &bounds);
+    let root_area = aabb_area(
+        Vec3::from_array(nodes[0].aabb_min),
+        Vec3::from_array(nodes[0].aabb_max),
+    );
     subdivide_sah(0, &mut nodes, &mut tri_indices, &bounds, 0);
 
-    let ordered_tris: Vec<GpuPtTri> = tri_indices.into_iter().map(|i| raw_tris[i]).collect();
-    BuiltBvh {
-        nodes,
-        triangles: ordered_tris,
+    let ordered_tris: Vec<GpuPtTri> = tri_indices.iter().map(|&i| raw_tris[i]).collect();
+    (
+        BuiltBvh {
+            nodes,
+            triangles: ordered_tris,
+        },
+        tri_indices,
+        root_area,
+    )
+}
+
+/// M13: O(N) bottom-up AABB refit for an existing BVH topology whose triangles moved/deformed.
+/// Because `subdivide_sah` always allocates children at indices strictly greater than their parent,
+/// iterating `nodes` in reverse order guarantees children are refreshed before parents.
+/// Returns the updated root surface area.
+pub fn refit_bvh_bottom_up(nodes: &mut [GpuBvhNode], triangles: &[GpuPtTri]) -> f32 {
+    if nodes.is_empty() {
+        return 0.0;
     }
+    let eps = Vec3::splat(1e-4);
+    for idx in (0..nodes.len()).rev() {
+        let tc = nodes[idx].tri_count as usize;
+        if tc > 0 {
+            let first = nodes[idx].left_or_first as usize;
+            let end = (first + tc).min(triangles.len());
+            let mut mn = Vec3::splat(f32::INFINITY);
+            let mut mx = Vec3::splat(f32::NEG_INFINITY);
+            for t in &triangles[first..end] {
+                let p0 = Vec3::new(t.v0_u0[0], t.v0_u0[1], t.v0_u0[2]);
+                let p1 = p0 + Vec3::new(t.e1_v0[0], t.e1_v0[1], t.e1_v0[2]);
+                let p2 = p0 + Vec3::new(t.e2_u1[0], t.e2_u1[1], t.e2_u1[2]);
+                mn = mn.min(p0).min(p1).min(p2);
+                mx = mx.max(p0).max(p1).max(p2);
+            }
+            nodes[idx].aabb_min = (mn - eps).to_array();
+            nodes[idx].aabb_max = (mx + eps).to_array();
+        } else {
+            let l = nodes[idx].left_or_first as usize;
+            let r = l + 1;
+            if r < nodes.len() {
+                let mn = Vec3::from_array(nodes[l].aabb_min)
+                    .min(Vec3::from_array(nodes[r].aabb_min));
+                let mx = Vec3::from_array(nodes[l].aabb_max)
+                    .max(Vec3::from_array(nodes[r].aabb_max));
+                nodes[idx].aabb_min = mn.to_array();
+                nodes[idx].aabb_max = mx.to_array();
+            }
+        }
+    }
+    aabb_area(
+        Vec3::from_array(nodes[0].aabb_min),
+        Vec3::from_array(nodes[0].aabb_max),
+    )
 }
 
 #[inline]
@@ -399,5 +563,62 @@ pub fn hit_tri_mt(tri: &GpuPtTri, ro: Vec3, rd: Vec3, max_t: f32) -> Option<f32>
         Some(t)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::make_box;
+
+    #[test]
+    fn dynamic_bvh_refit_matches_bruteforce_and_rebuilds_on_bloat() {
+        let m = make_box(1.0, 1.0, 1.0, 1.0);
+        let mut raw0 = Vec::new();
+        append_mesh_triangles(&mut raw0, &m, Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0)), 0, 1);
+        append_mesh_triangles(&mut raw0, &m, Mat4::from_translation(Vec3::new(2.0, 0.5, 0.0)), 0, 2);
+
+        let mut dyn_state = DynamicBvhState::default();
+        assert_eq!(dyn_state.update(raw0), DynamicBvhUpdateKind::Rebuild);
+
+        // Move both boxes slightly -> MUST hit O(N) Refit path and match brute-force ray hit!
+        let mut raw1 = Vec::new();
+        append_mesh_triangles(
+            &mut raw1,
+            &m,
+            Mat4::from_translation(Vec3::new(0.4, 0.8, -0.3))
+                * Mat4::from_rotation_y(0.45),
+            0,
+            1,
+        );
+        append_mesh_triangles(
+            &mut raw1,
+            &m,
+            Mat4::from_translation(Vec3::new(2.2, 0.6, 0.2)),
+            0,
+            2,
+        );
+        assert_eq!(dyn_state.update(raw1), DynamicBvhUpdateKind::Refit);
+
+        let built = BuiltBvh {
+            nodes: dyn_state.nodes.clone(),
+            triangles: dyn_state.triangles.clone(),
+        };
+        let ro = Vec3::new(0.4, 0.8, 3.0);
+        let rd = Vec3::NEG_Z;
+        let bvh_hit = trace_bvh_cpu(&built, ro, rd).expect("refit bvh should hit moved box");
+        let mut brute_t = f32::INFINITY;
+        for tri in &built.triangles {
+            if let Some(t) = hit_tri_mt(tri, ro, rd, brute_t) {
+                brute_t = t;
+            }
+        }
+        assert!((bvh_hit.0 - brute_t).abs() < 1e-4, "refit t={} vs brute t={}", bvh_hit.0, brute_t);
+
+        // Huge separation causes root surface area > 2.2x -> must automatically trigger Rebuild!
+        let mut raw2 = Vec::new();
+        append_mesh_triangles(&mut raw2, &m, Mat4::from_translation(Vec3::new(-15.0, 0.5, 0.0)), 0, 1);
+        append_mesh_triangles(&mut raw2, &m, Mat4::from_translation(Vec3::new(15.0, 0.5, 0.0)), 0, 2);
+        assert_eq!(dyn_state.update(raw2), DynamicBvhUpdateKind::Rebuild);
     }
 }

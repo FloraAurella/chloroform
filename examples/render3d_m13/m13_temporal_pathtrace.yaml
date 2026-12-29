@@ -1,0 +1,252 @@
+kind: cinema3d
+title: "M13 Acceptance Benchmark — SVGF Temporal PathTrace, Dynamic BVH Refit & Multi-Light/HDRI MIS"
+width: 1280
+height: 720
+fps: 30
+seed: 13001
+backend: pathtrace
+quality: standard
+
+worlds:
+  m13_gallery_world:
+    builder: m13_temporal_pathtrace.scene.mjs
+    texture_quality: standard
+
+shots:
+  # Shot 1: Interior sunlit gallery camera pan at low SPP (8) with SVGF temporal accumulation + multi-light IS + HDRI MIS
+  - id: s01_interior_pan_temporal
+    world: m13_gallery_world
+    duration: 4.0
+    pathtrace:
+      spp: 8
+      max_bounces: 5
+      firefly_clamp: 12.0
+      denoise: true
+      temporal_denoise: true
+      adaptive_sampling: true
+      adaptive_noise_threshold: 0.028
+      temporal_alpha_min: 0.08
+    environment:
+      sky: golden_hour
+      ibl_intensity: 0.95
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 32.0
+      exposure_ev: -0.15
+      keyframes:
+        - at: 0.0
+          pos: [1.35, 1.52, 3.65]
+          target: [-0.35, 1.18, -1.35]
+        - at: 1.0
+          pos: [0.35, 1.50, 3.35]
+          target: [-0.25, 1.16, -1.35]
+    lights:
+      - type: directional
+        direction: [0.76, -0.42, -0.49]
+        lux: 42.0
+        temperature_k: 4400
+        angular_diameter_deg: 1.4
+        cast_shadow: true
+      - type: spot
+        pos: [-2.1, 3.32, -1.95]
+        target: [-0.35, 1.05, -1.25]
+        lumens: 1100
+        temperature_k: 2900
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 18.0
+        outer_cone_deg: 46.0
+        ies_profile: downlight_narrow
+        cast_shadow: true
+      - type: spot
+        pos: [0.0, 3.32, -1.95]
+        target: [0.0, 1.85, -3.75]
+        lumens: 1200
+        temperature_k: 3100
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 22.0
+        outer_cone_deg: 54.0
+        ies_profile: wall_washer
+        cast_shadow: true
+      - type: spot
+        pos: [2.1, 3.32, -1.95]
+        target: [2.15, 1.25, -1.65]
+        lumens: 950
+        temperature_k: 2800
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 20.0
+        outer_cone_deg: 48.0
+        ies_profile: downlight_narrow
+        cast_shadow: true
+      - type: point
+        pos: [3.6, 2.15, 0.8]
+        lumens: 450
+        temperature_k: 2500
+        radius: 0.08
+        range: 9.0
+        cast_shadow: false
+      - type: point
+        pos: [-3.4, 2.35, 2.4]
+        lumens: 380
+        temperature_k: 2700
+        radius: 0.08
+        range: 9.0
+        cast_shadow: false
+      - type: area_rect
+        pos: [0.4, 3.45, 0.8]
+        target: [0.4, 0.0, 0.8]
+        width: 1.6
+        height: 1.0
+        nits: 140.0
+        temperature_k: 4000
+        cast_shadow: false
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0
+
+  # Shot 2: Dynamic moving sculpture crossing sunlit floor (exercises O(N) dynamic BVH refit & ghost-free motion vectors)
+  - id: s02_dynamic_moving_object
+    world: m13_gallery_world
+    duration: 4.0
+    pathtrace:
+      spp: 8
+      max_bounces: 5
+      firefly_clamp: 12.0
+      denoise: true
+      temporal_denoise: true
+      adaptive_sampling: true
+      adaptive_noise_threshold: 0.028
+      temporal_alpha_min: 0.08
+    environment:
+      sky: golden_hour
+      ibl_intensity: 0.95
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 32.0
+      exposure_ev: -0.15
+      pos: [0.85, 1.58, 3.85]
+      target: [-0.25, 0.95, -0.55]
+    lights:
+      - type: directional
+        direction: [0.76, -0.42, -0.49]
+        lux: 45.0
+        temperature_k: 4400
+        angular_diameter_deg: 1.4
+        cast_shadow: true
+      - type: spot
+        pos: [-2.1, 3.32, -1.95]
+        target: [-0.35, 1.05, -1.25]
+        lumens: 1100
+        temperature_k: 2900
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 18.0
+        outer_cone_deg: 46.0
+        ies_profile: downlight_narrow
+        cast_shadow: true
+      - type: spot
+        pos: [0.0, 3.32, -1.95]
+        target: [0.0, 1.85, -3.75]
+        lumens: 1200
+        temperature_k: 3100
+        radius: 0.05
+        range: 10.0
+        inner_cone_deg: 22.0
+        outer_cone_deg: 54.0
+        ies_profile: wall_washer
+        cast_shadow: true
+    objects:
+      - type: primitive
+        kind: box
+        pos: [-1.8, 0.42, 0.35]
+        scale: [0.58, 0.84, 0.58]
+        cast_shadow: true
+        keyframes:
+          - at: 0.0
+            pos: [-1.8, 0.42, 0.35]
+            rot_deg: [0.0, 0.0, 0.0]
+            scale: [0.58, 0.84, 0.58]
+          - at: 1.0
+            pos: [1.35, 0.42, 0.15]
+            rot_deg: [0.0, 120.0, 0.0]
+            scale: [0.58, 0.84, 0.58]
+        material:
+          base_color: [0.78, 0.22, 0.16, 1.0]
+          roughness: 0.28
+          metallic: 0.15
+          clearcoat: 0.85
+          clearcoat_roughness: 0.06
+      - type: primitive
+        kind: sphere
+        pos: [-1.8, 1.12, 0.35]
+        scale: [0.46, 0.46, 0.46]
+        cast_shadow: true
+        keyframes:
+          - at: 0.0
+            pos: [-1.8, 1.12, 0.35]
+            rot_deg: [0.0, 0.0, 0.0]
+            scale: [0.46, 0.46, 0.46]
+          - at: 1.0
+            pos: [1.35, 1.12, 0.15]
+            rot_deg: [0.0, 120.0, 0.0]
+            scale: [0.46, 0.46, 0.46]
+        material:
+          procedural: brushed_brass
+          base_color: [0.95, 0.78, 0.44, 1.0]
+          roughness: 0.14
+          metallic: 0.98
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0
+
+  # Shot 3: Hard cut to sunlit exterior stone colonnade (verifies automatic shot-cut temporal history reset!)
+  - id: s03_exterior_colonnade_cut
+    world: m13_gallery_world
+    duration: 3.0
+    pathtrace:
+      spp: 12
+      max_bounces: 5
+      firefly_clamp: 12.0
+      denoise: true
+      temporal_denoise: true
+      adaptive_sampling: true
+      adaptive_noise_threshold: 0.028
+      temporal_alpha_min: 0.08
+    environment:
+      sky: golden_hour
+      ibl_intensity: 1.0
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 35.0
+      exposure_ev: -0.45
+      keyframes:
+        - at: 0.0
+          pos: [-9.8, 1.62, 4.4]
+          target: [-8.3, 1.35, -1.8]
+        - at: 1.0
+          pos: [-9.5, 1.62, 3.6]
+          target: [-8.3, 1.35, -1.8]
+    lights:
+      - type: directional
+        direction: [0.76, -0.42, -0.49]
+        lux: 55.0
+        temperature_k: 4500
+        angular_diameter_deg: 1.4
+        cast_shadow: true
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.0
+      vignette: 0.0
+      chromatic_aberration: 0.0

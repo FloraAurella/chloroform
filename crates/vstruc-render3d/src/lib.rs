@@ -10,6 +10,7 @@ pub mod context;
 pub mod diagnostics;
 pub mod gltf_loader;
 pub mod ibl;
+pub mod lighting;
 pub mod look;
 pub mod material;
 pub mod math;
@@ -26,9 +27,11 @@ pub use asset_inspect::{inspect_asset_catalog, AssetInspectReport, AssetInspectS
 pub use backend::{FrameRenderRequest, PathTraceStubBackend, RenderBackend};
 pub use context::{GpuAdapterInfo, GpuContext};
 pub use diagnostics::{
-    neutral_post_spec, normalize_diagnostic_timestamps, parse_aov_list, AovKind,
-    FrameDiagnosticOutput, FrameDiagnosticRequest, FrameTimingReport, IblReport,
-    SceneResourceReport, TexturePackingReport, TextureResourceReport,
+    compute_rgba_parity_metric, current_peak_rss_mb, neutral_post_spec,
+    normalize_diagnostic_timestamps, parse_aov_list, summarize_timings, AovKind,
+    BackendParityMetric, FrameDiagnosticOutput, FrameDiagnosticRequest, FrameTimingReport,
+    IblReport, LightDiagnosticReport, SceneResourceReport, ShadowBudgetReport,
+    TexturePackingReport, TextureResourceReport, TimingSummaryStats,
 };
 pub use scene::{PreparedScene, PreparedWorld, WorldCache};
 
@@ -91,6 +94,12 @@ impl Render3dEngine {
 
     pub fn world_cache_hits(&self) -> usize {
         self.world_cache.hits()
+    }
+
+    /// M13/M14: Clears SVGF temporal reprojection, dynamic BVH motion history, and raster motion-blur prev camera (e.g. on shot cuts).
+    pub fn reset_pathtrace_history(&mut self) {
+        self.pathtrace.reset_history();
+        self.raster_pbr.reset_history();
     }
 
     /// Compiles and uploads a `Scene3dLayerSpec` to GPU memory (reusing cached shared worlds when `world_id` matches).
@@ -420,6 +429,8 @@ mod tests {
                     }],
                     material_overrides: Default::default(),
                     cast_shadow: true,
+                    instances: Vec::new(),
+                    world_opts: Default::default(),
                 },
                 Object3dSpec::Primitive {
                     kind: Primitive3dKind::Sphere,
@@ -430,6 +441,7 @@ mod tests {
                     instances: Vec::new(),
                     material: Default::default(),
                     cast_shadow: true,
+                    world_opts: Default::default(),
                 },
             ],
             ..Default::default()
@@ -752,6 +764,12 @@ mod tests {
                 height: 0.9,
                 color: [1.0, 0.93, 0.82],
                 intensity: 24.0,
+                lumens: None,
+                nits: None,
+                temperature_k: None,
+                range: None,
+                cast_shadow: true,
+                shadow_priority: None,
                 visible: true,
             }],
             objects: vec![
@@ -772,6 +790,7 @@ mod tests {
                         ..Default::default()
                     },
                     cast_shadow: true,
+                    world_opts: Default::default(),
                 },
                 Object3dSpec::Primitive {
                     kind: Primitive3dKind::Sphere,
@@ -790,6 +809,7 @@ mod tests {
                         ..Default::default()
                     },
                     cast_shadow: true,
+                    world_opts: Default::default(),
                 },
                 Object3dSpec::Parametric {
                     shape: vstruc_core::ParametricShape3d::Lathe {
@@ -817,6 +837,7 @@ mod tests {
                         ..Default::default()
                     },
                     cast_shadow: true,
+                    world_opts: Default::default(),
                 },
             ],
             pathtrace: vstruc_core::Pathtrace3dSpec {
@@ -824,6 +845,7 @@ mod tests {
                 max_bounces: 6,
                 firefly_clamp: 12.0,
                 denoise: true,
+                ..Default::default()
             },
             ..Default::default()
         };
@@ -905,6 +927,7 @@ mod tests {
                 max_bounces: 5,
                 firefly_clamp: 12.0,
                 denoise: true,
+                ..Default::default()
             },
             ..Default::default()
         };
@@ -951,6 +974,7 @@ mod tests {
                 ..Default::default()
             },
             cast_shadow: false,
+            world_opts: Default::default(),
         }];
 
         let base_spec = Scene3dLayerSpec {
@@ -976,7 +1000,14 @@ mod tests {
                 color: [1.0, 0.78, 0.48],
                 color_end: None,
                 intensity: 45.0,
+                lumens: None,
+                candela: None,
+                temperature_k: None,
+                radius: None,
                 range: 18.0,
+                cast_shadow: false,
+                ies_profile: None,
+                shadow_priority: None,
                 flicker: 0.0,
             }],
             world_objects: shared_objs.clone(),
@@ -1080,6 +1111,7 @@ mod tests {
             max_bounces: 4,
             firefly_clamp: 12.0,
             denoise: true,
+            ..Default::default()
         };
         let prep3 = engine
             .prepare_scene(&pt_spec, Path::new("."))
@@ -1108,7 +1140,11 @@ mod tests {
             direction: [0.0, -1.0, 0.0],
             color: [1.0, 1.0, 1.0],
             intensity: 2.0,
+            lux: None,
+            temperature_k: None,
+            angular_diameter_deg: None,
             cast_shadow: true,
+            shadow_priority: None,
         }];
         for i in 0..50 {
             lights.push(Light3dSpec::Point {
@@ -1116,7 +1152,14 @@ mod tests {
                 color: [1.0, 0.8, 0.5],
                 color_end: None,
                 intensity: 25.0,
+                lumens: None,
+                candela: None,
+                temperature_k: None,
+                radius: None,
                 range: 15.0,
+                cast_shadow: false,
+                ies_profile: None,
+                shadow_priority: None,
                 flicker: 0.0,
             });
         }
@@ -1230,6 +1273,7 @@ DOMAIN_MAX 1.0 1.0 1.0
                 max_bounces: 4,
                 firefly_clamp: 12.0,
                 denoise: true,
+                ..Default::default()
             },
             ..Default::default()
         };
@@ -1268,6 +1312,7 @@ DOMAIN_MAX 1.0 1.0 1.0
             ProceduralMaterialKind::TactileFabric,
             ProceduralMaterialKind::CrackedPlaster,
             ProceduralMaterialKind::BrushedBrass,
+            ProceduralMaterialKind::WalnutFurniture,
         ];
         for kind in new_kinds {
             let mat = generate_procedural_pbr(kind, 128);
@@ -1304,7 +1349,14 @@ DOMAIN_MAX 1.0 1.0 1.0
                 color: [1.0, 0.95, 0.9],
                 color_end: None,
                 intensity: 10.0,
+                lumens: None,
+                candela: None,
+                temperature_k: None,
+                radius: None,
                 range: 15.0,
+                cast_shadow: false,
+                ies_profile: None,
+                shadow_priority: None,
                 flicker: 0.0,
             }],
             objects: vec![
@@ -1323,6 +1375,7 @@ DOMAIN_MAX 1.0 1.0 1.0
                         ..Default::default()
                     },
                     cast_shadow: false,
+                    world_opts: Default::default(),
                 },
                 // Wet refractive clear glass pane directly in front of camera
                 Object3dSpec::Primitive {
@@ -1342,6 +1395,7 @@ DOMAIN_MAX 1.0 1.0 1.0
                         ..Default::default()
                     },
                     cast_shadow: false,
+                    world_opts: Default::default(),
                 },
             ],
             ..Default::default()
@@ -1389,6 +1443,7 @@ DOMAIN_MAX 1.0 1.0 1.0
                     ..Default::default()
                 },
                 cast_shadow: true,
+                world_opts: Default::default(),
             },
             Object3dSpec::Primitive {
                 kind: Primitive3dKind::Sphere,
@@ -1404,6 +1459,7 @@ DOMAIN_MAX 1.0 1.0 1.0
                     ..Default::default()
                 },
                 cast_shadow: true,
+                world_opts: Default::default(),
             },
         ];
 
@@ -1571,5 +1627,1845 @@ DOMAIN_MAX 1.0 1.0 1.0
         assert!(rf.indices.len() >= 144);
         assert!((rf.aabb_max.x - rf.aabb_min.x - 1.2).abs() < 0.02);
         assert!((rf.aabb_max.y - rf.aabb_min.y - 1.5).abs() < 0.02);
+    }
+
+    #[test]
+    fn m11_vertex_curvature_and_cavity_bake_distinguishes_convex_edges_and_concave_creases() {
+        // 1. Convex beveled box: bevel/corner vertices must bake strong R (convex curvature) and near-zero G (cavity)
+        let bb = crate::mesh::make_beveled_box(1.0, 0.8, 0.6, 0.04, 1.0);
+        let max_convex = bb
+            .vertices
+            .iter()
+            .map(|v| v.color[0])
+            .fold(0.0f32, f32::max);
+        let max_cavity_box = bb
+            .vertices
+            .iter()
+            .map(|v| v.color[1])
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_convex > 0.35,
+            "beveled box edges must bake convex curvature R > 0.35, got {max_convex}"
+        );
+        assert!(
+            max_cavity_box < 0.05,
+            "convex beveled box must not bake concave cavity, got {max_cavity_box}"
+        );
+
+        // 2. Concave L-corner (floor y=0, z in [0..2] + back wall z=0, y in [0..2]) with subdivided interior:
+        //    Crease vertices along (x, 0, 0) must bake strong G (cavity) while flat interior vertices stay near 0!
+        use crate::mesh::{CpuMesh, Vertex3d};
+        use glam::{Vec2, Vec3, Vec4};
+        let mut verts = Vec::new();
+        let mut idxs = Vec::new();
+        let t_x = Vec4::new(1.0, 0.0, 0.0, 1.0);
+        // Helper to add a 2x2 grid quad patch
+        let mut add_quad = |p00: Vec3, p10: Vec3, p11: Vec3, p01: Vec3, n: Vec3| {
+            let b = verts.len() as u32;
+            verts.push(Vertex3d::simple(p00, n, t_x, Vec2::new(0.0, 0.0)));
+            verts.push(Vertex3d::simple(p10, n, t_x, Vec2::new(1.0, 0.0)));
+            verts.push(Vertex3d::simple(p11, n, t_x, Vec2::new(1.0, 1.0)));
+            verts.push(Vertex3d::simple(p01, n, t_x, Vec2::new(0.0, 1.0)));
+            idxs.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+        };
+        // Floor (+Y normal): 2x2 quads covering x in [-1..1], z in [0..2]
+        for ix in 0..2 {
+            let x0 = -1.0 + ix as f32;
+            let x1 = x0 + 1.0;
+            for iz in 0..2 {
+                let z0 = iz as f32;
+                let z1 = z0 + 1.0;
+                add_quad(
+                    Vec3::new(x0, 0.0, z1),
+                    Vec3::new(x1, 0.0, z1),
+                    Vec3::new(x1, 0.0, z0),
+                    Vec3::new(x0, 0.0, z0),
+                    Vec3::Y,
+                );
+            }
+        }
+        // Wall (+Z normal): 2x2 quads covering x in [-1..1], y in [0..2] at z=0
+        for ix in 0..2 {
+            let x0 = -1.0 + ix as f32;
+            let x1 = x0 + 1.0;
+            for iy in 0..2 {
+                let y0 = iy as f32;
+                let y1 = y0 + 1.0;
+                add_quad(
+                    Vec3::new(x0, y0, 0.0),
+                    Vec3::new(x1, y0, 0.0),
+                    Vec3::new(x1, y1, 0.0),
+                    Vec3::new(x0, y1, 0.0),
+                    Vec3::Z,
+                );
+            }
+        }
+        let l_mesh = CpuMesh::from_parts("concave_l_corner", verts, idxs);
+        let crease_cav: Vec<f32> = l_mesh
+            .vertices
+            .iter()
+            .filter(|v| v.position[1].abs() < 1e-4 && v.position[2].abs() < 1e-4)
+            .map(|v| v.color[1])
+            .collect();
+        let flat_interior_max = l_mesh
+            .vertices
+            .iter()
+            .filter(|v| {
+                (v.position[0]).abs() < 1e-4
+                    && ((v.position[1].abs() < 1e-4 && (v.position[2] - 1.0).abs() < 1e-4)
+                        || (v.position[2].abs() < 1e-4 && (v.position[1] - 1.0).abs() < 1e-4))
+            })
+            .map(|v| v.color[0].max(v.color[1]))
+            .fold(0.0f32, f32::max);
+
+        assert!(!crease_cav.is_empty());
+        let min_crease_cav = crease_cav.iter().copied().fold(1.0f32, f32::min);
+        assert!(
+            min_crease_cav > 0.45,
+            "concave L-crease must bake cavity G > 0.45, got {min_crease_cav}"
+        );
+        assert!(
+            flat_interior_max < 0.05,
+            "flat interior face vertices must stay near 0 curvature/cavity, got {flat_interior_max}"
+        );
+    }
+
+    #[test]
+    fn m11_layered_surface_wear_dirt_wetness_and_alpha_decal_parity_across_backends() {
+        use crate::diagnostics::{AovKind, FrameDiagnosticRequest};
+        use vstruc_core::{
+            Camera3dSpec, Environment3dSpec, Light3dSpec, Material3dSpec, Object3dSpec,
+            Pathtrace3dSpec, Post3dSpec, Primitive3dKind, Render3dBackendKind, SkyPreset3d,
+            SurfaceLayerPreset, SurfaceLayers3dSpec,
+        };
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let tmp_dir = std::env::temp_dir().join("vstruc_m11_parity_test");
+        let _ = std::fs::create_dir_all(&tmp_dir);
+
+        // Generate a 64x64 RGBA cutout decal PNG: green opaque border, fully transparent center hole!
+        let decal_path = tmp_dir.join("cutout_frame.png");
+        let mut decal_img = image::RgbaImage::new(64, 64);
+        for y in 0..64 {
+            for x in 0..64 {
+                let border = x < 10 || x >= 54 || y < 10 || y >= 54;
+                let px = if border {
+                    image::Rgba([40, 220, 60, 255])
+                } else {
+                    image::Rgba([40, 220, 60, 0])
+                };
+                decal_img.put_pixel(x, y, px);
+            }
+        }
+        decal_img.save(&decal_path).expect("save decal png");
+
+        let make_slab_scene = |backend: Render3dBackendKind, wet: bool| Scene3dLayerSpec {
+            backend,
+            quality: Quality3dPreset::Preview,
+            world_preset: None,
+            pathtrace: Pathtrace3dSpec {
+                spp: Some(4),
+                max_bounces: 3,
+                denoise: false,
+                ..Default::default()
+            },
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::StudioNeutral,
+                ibl_intensity: 0.85,
+                fog_density: 0.0,
+                volumetric_intensity: 0.0,
+                ..Default::default()
+            },
+            post: Post3dSpec {
+                bloom_intensity: 0.0,
+                vignette: 0.0,
+                film_grain: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [0.0, 2.2, 0.01],
+                target: [0.0, 0.0, 0.0],
+                focal_length_mm: 35.0,
+                ..Default::default()
+            },
+            lights: vec![Light3dSpec::Directional {
+                direction: [-0.3, -1.0, -0.2],
+                color: [1.0, 1.0, 1.0],
+                intensity: 2.5,
+                lux: None,
+                temperature_k: None,
+                angular_diameter_deg: None,
+                cast_shadow: false,
+                shadow_priority: None,
+            }],
+            objects: vec![Object3dSpec::Primitive {
+                kind: Primitive3dKind::Plane,
+                pos: [0.0, 0.0, 0.0],
+                rot_deg: [0.0, 0.0, 0.0],
+                scale: [6.0, 1.0, 6.0],
+                keyframes: vec![],
+                instances: vec![],
+                cast_shadow: false,
+                material: Material3dSpec {
+                    base_color: [0.55, 0.55, 0.55, 1.0],
+                    roughness: 0.86,
+                    metallic: 0.0,
+                    surface_preset: SurfaceLayerPreset::None,
+                    layers: Some(SurfaceLayers3dSpec {
+                        macro_albedo_var: Some(0.0),
+                        macro_roughness_var: Some(0.0),
+                        micro_normal_strength: Some(0.0),
+                        micro_roughness_var: Some(0.0),
+                        wetness: Some(if wet { 0.95 } else { 0.0 }),
+                        puddle_strength: Some(if wet { 0.90 } else { 0.0 }),
+                        puddle_level: Some(0.92),
+                        porosity: Some(0.95),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                world_opts: Default::default(),
+            }],
+            ..Default::default()
+        };
+
+        let make_decal_scene = |backend: Render3dBackendKind| Scene3dLayerSpec {
+            backend,
+            quality: Quality3dPreset::Preview,
+            world_preset: None,
+            pathtrace: Pathtrace3dSpec {
+                spp: Some(4),
+                max_bounces: 3,
+                denoise: false,
+                ..Default::default()
+            },
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::StudioNeutral,
+                ibl_intensity: 0.9,
+                fog_density: 0.0,
+                volumetric_intensity: 0.0,
+                ..Default::default()
+            },
+            post: Post3dSpec {
+                bloom_intensity: 0.0,
+                vignette: 0.0,
+                film_grain: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [0.0, 0.0, 2.2],
+                target: [0.0, 0.0, 0.0],
+                focal_length_mm: 35.0,
+                ..Default::default()
+            },
+            lights: vec![Light3dSpec::Directional {
+                direction: [0.0, -0.2, -1.0],
+                color: [1.0, 1.0, 1.0],
+                intensity: 2.2,
+                lux: None,
+                temperature_k: None,
+                angular_diameter_deg: None,
+                cast_shadow: false,
+                shadow_priority: None,
+            }],
+            objects: vec![
+                // Solid bright red wall behind decal
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 0.0, -0.35],
+                    rot_deg: [0.0, 0.0, 0.0],
+                    scale: [4.0, 4.0, 0.2],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        base_color: [0.85, 0.05, 0.05, 1.0],
+                        roughness: 0.7,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                // Foreground alpha-cutout decal with transparent center hole
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 0.0, 0.10],
+                    rot_deg: [0.0, 0.0, 0.0],
+                    scale: [1.2, 1.2, 0.01],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        base_color: [1.0, 1.0, 1.0, 1.0],
+                        roughness: 0.5,
+                        alpha_cutoff: 0.5,
+                        albedo_map: Some(decal_path.clone()),
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+
+        let avg_center_luma = |rgba: &[u8], w: u32, h: u32| -> f32 {
+            let mut sum = 0.0f32;
+            let mut cnt = 0.0f32;
+            for y in (h / 3)..(2 * h / 3) {
+                for x in (w / 3)..(2 * w / 3) {
+                    let i = ((y * w + x) * 4) as usize;
+                    sum += (rgba[i] as f32 + rgba[i + 1] as f32 + rgba[i + 2] as f32) / 3.0;
+                    cnt += 1.0;
+                }
+            }
+            sum / cnt.max(1.0)
+        };
+
+        let mut wet_albs = Vec::new();
+        let mut wet_rghs = Vec::new();
+        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+            let dry_scene = engine
+                .prepare_scene(&make_slab_scene(backend, false), &tmp_dir)
+                .expect("prep dry");
+            let wet_scene = engine
+                .prepare_scene(&make_slab_scene(backend, true), &tmp_dir)
+                .expect("prep wet");
+
+            let render_req = FrameRenderRequest {
+                width: 128,
+                height: 128,
+                time_sec: 0.5,
+                progress: 0.0,
+                quality_override: Some(Quality3dPreset::Preview),
+            };
+            let diag_req =
+                FrameDiagnosticRequest::from_aovs(vec![AovKind::Albedo, AovKind::Roughness]);
+            let dry_out = engine
+                .render_frame_diagnosed(&dry_scene, render_req, &diag_req)
+                .expect("render dry");
+            let wet_out = engine
+                .render_frame_diagnosed(&wet_scene, render_req, &diag_req)
+                .expect("render wet");
+
+            let dry_alb = avg_center_luma(&dry_out.aovs[&AovKind::Albedo], 128, 128);
+            let wet_alb = avg_center_luma(&wet_out.aovs[&AovKind::Albedo], 128, 128);
+            let dry_rgh = avg_center_luma(&dry_out.aovs[&AovKind::Roughness], 128, 128);
+            let wet_rgh = avg_center_luma(&wet_out.aovs[&AovKind::Roughness], 128, 128);
+
+            assert!(
+                wet_alb < dry_alb * 0.84,
+                "{backend:?}: porous wetness must darken albedo (dry={dry_alb:.1}, wet={wet_alb:.1})"
+            );
+            assert!(
+                wet_rgh < dry_rgh * 0.45,
+                "{backend:?}: wetness/puddle must sharply lower roughness (dry={dry_rgh:.1}, wet={wet_rgh:.1})"
+            );
+            wet_albs.push(wet_alb);
+            wet_rghs.push(wet_rgh);
+
+            // Verify Alpha-Cutout Decal pass-through: center pixel MUST see the red background wall!
+            let decal_scene = engine
+                .prepare_scene(&make_decal_scene(backend), &tmp_dir)
+                .expect("prep decal");
+            let decal_out = engine
+                .render_frame_diagnosed(&decal_scene, render_req, &diag_req)
+                .expect("render decal");
+            let alb = &decal_out.aovs[&AovKind::Albedo];
+            let ci = ((64 * 128 + 64) * 4) as usize;
+            let (cr, cg, cb) = (alb[ci], alb[ci + 1], alb[ci + 2]);
+            assert!(
+                cr > 160 && cr > cg.saturating_mul(2) && cr > cb.saturating_mul(2),
+                "{backend:?}: transparent decal center must reveal red wall behind it, got RGB=({cr},{cg},{cb})"
+            );
+        }
+        assert!(
+            (wet_albs[0] - wet_albs[1]).abs() < 12.0,
+            "Raster and PathTrace wet albedo must match closely: raster={:.1}, pathtrace={:.1}",
+            wet_albs[0],
+            wet_albs[1]
+        );
+        assert!(
+            (wet_rghs[0] - wet_rghs[1]).abs() < 12.0,
+            "Raster and PathTrace wet roughness must match closely: raster={:.1}, pathtrace={:.1}",
+            wet_rghs[0],
+            wet_rghs[1]
+        );
+    }
+
+    #[test]
+    fn m12_point_light_cubemap_blocks_light_across_all_six_faces() {
+        use vstruc_core::{
+            Camera3dSpec, Environment3dSpec, Light3dSpec, Material3dSpec, Object3dSpec, Post3dSpec,
+            Primitive3dKind, Render3dBackendKind, SkyPreset3d,
+        };
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        // Test all 6 cardinal directions: point light at origin, receiver wall at axis * 3.0,
+        // camera at axis * 1.9 looking at receiver; compare unoccluded vs opaque blocker at axis * 1.2!
+        let cases: [([f32; 3], [f32; 3], [f32; 3], [f32; 3], [f32; 3]); 6] = [
+            // (receiver_pos, receiver_scale, blocker_pos, blocker_scale, cam_pos)
+            ([3.0, 0.0, 0.0], [0.2, 4.0, 4.0], [1.1, 0.0, 0.0], [0.2, 3.0, 3.0], [1.75, 0.0, 0.0]),   // +X
+            ([-3.0, 0.0, 0.0], [0.2, 4.0, 4.0], [-1.1, 0.0, 0.0], [0.2, 3.0, 3.0], [-1.75, 0.0, 0.0]), // -X
+            ([0.0, 3.0, 0.0], [4.0, 0.2, 4.0], [0.0, 1.1, 0.0], [3.0, 0.2, 3.0], [0.01, 1.75, 0.01]),  // +Y
+            ([0.0, -3.0, 0.0], [4.0, 0.2, 4.0], [0.0, -1.1, 0.0], [3.0, 0.2, 3.0], [0.01, -1.75, 0.01]), // -Y
+            ([0.0, 0.0, 3.0], [4.0, 4.0, 0.2], [0.0, 0.0, 1.1], [3.0, 3.0, 0.2], [0.0, 0.0, 1.75]),   // +Z
+            ([0.0, 0.0, -3.0], [4.0, 4.0, 0.2], [0.0, 0.0, -1.1], [3.0, 3.0, 0.2], [0.0, 0.0, -1.75]), // -Z
+        ];
+
+        let avg_center_luma = |rgba: &[u8], w: usize, h: usize| -> f64 {
+            let mut sum = 0.0;
+            let mut n = 0.0;
+            for y in (h / 3)..(2 * h / 3) {
+                for x in (w / 3)..(2 * w / 3) {
+                    let o = (y * w + x) * 4;
+                    sum += 0.2126 * rgba[o] as f64 + 0.7152 * rgba[o + 1] as f64 + 0.0722 * rgba[o + 2] as f64;
+                    n += 1.0;
+                }
+            }
+            sum / n
+        };
+
+        for (face, (r_pos, r_scale, b_pos, b_scale, cam_pos)) in cases.iter().enumerate() {
+            let make_spec = |with_blocker: bool| {
+                let mut objs = vec![Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: *r_pos,
+                    rot_deg: [0.0; 3],
+                    scale: *r_scale,
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.85, 0.85, 0.85, 1.0],
+                        roughness: 0.85,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                }];
+                if with_blocker {
+                    objs.push(Object3dSpec::Primitive {
+                        kind: Primitive3dKind::Box,
+                        pos: *b_pos,
+                        rot_deg: [0.0; 3],
+                        scale: *b_scale,
+                        keyframes: vec![],
+                        instances: vec![],
+                        cast_shadow: true,
+                        material: Material3dSpec {
+                            base_color: [0.25, 0.25, 0.25, 1.0],
+                            roughness: 0.85,
+                            ..Default::default()
+                        },
+                        world_opts: Default::default(),
+                    });
+                }
+                Scene3dLayerSpec {
+                    backend: Render3dBackendKind::RasterPbr,
+                    quality: Quality3dPreset::Standard,
+                    world_preset: None,
+                    environment: Environment3dSpec {
+                        sky: SkyPreset3d::NightOvercast,
+                        ibl_intensity: 0.0,
+                        fog_density: 0.0,
+                        volumetric_intensity: 0.0,
+                        ..Default::default()
+                    },
+                    post: Post3dSpec {
+                        bloom_intensity: 0.0,
+                        vignette: 0.0,
+                        gtao_intensity: 0.0,
+                        ssr_intensity: 0.0,
+                        ..Default::default()
+                    },
+                    camera: Camera3dSpec {
+                        pos: *cam_pos,
+                        target: *r_pos,
+                        focal_length_mm: 35.0,
+                        ..Default::default()
+                    },
+                    lights: vec![Light3dSpec::Point {
+                        pos: [0.0, 0.0, 0.0],
+                        color: [1.0, 1.0, 1.0],
+                        color_end: None,
+                        intensity: 0.0,
+                        lumens: Some(2400.0),
+                        candela: None,
+                        temperature_k: Some(3200.0),
+                        radius: Some(0.04),
+                        range: 14.0,
+                        cast_shadow: true,
+                        ies_profile: None,
+                        shadow_priority: None,
+                        flicker: 0.0,
+                    }],
+                    objects: objs,
+                    ..Default::default()
+                }
+            };
+
+            let req = FrameRenderRequest {
+                width: 96,
+                height: 96,
+                progress: 0.0,
+                time_sec: 0.0,
+                quality_override: Some(Quality3dPreset::Standard),
+            };
+            let prep_lit = engine.prepare_scene(&make_spec(false), Path::new(".")).expect("prep lit");
+            let img_lit = engine.render_frame(&prep_lit, req).expect("render lit");
+            let prep_occ = engine.prepare_scene(&make_spec(true), Path::new(".")).expect("prep occ");
+            let img_occ = engine.render_frame(&prep_occ, req).expect("render occ");
+
+            let lit_luma = avg_center_luma(&img_lit, 96, 96);
+            let occ_luma = avg_center_luma(&img_occ, 96, 96);
+            assert!(
+                lit_luma > 70.0 && occ_luma < lit_luma * 0.15,
+                "point cubemap face {face} must block opaque wall completely (lit={lit_luma:.1}, occ={occ_luma:.1})"
+            );
+        }
+    }
+
+    #[test]
+    fn m12_door_open_vs_closed_and_physical_units_parity_across_backends() {
+        use crate::diagnostics::{AovKind, FrameDiagnosticRequest};
+        use vstruc_core::{
+            Camera3dSpec, Environment3dSpec, Light3dSpec, Material3dSpec, Object3dSpec,
+            Pathtrace3dSpec, Post3dSpec, Primitive3dKind, Render3dBackendKind, SkyPreset3d,
+        };
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+
+        let make_room = |backend: Render3dBackendKind, door_open: bool| {
+            let mut objs = vec![
+                // Floor
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Plane,
+                    pos: [0.0, 0.0, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [12.0, 1.0, 10.0],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.72, 0.72, 0.72, 1.0],
+                        roughness: 0.85,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                // Back wall
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 2.0, -3.0],
+                    rot_deg: [0.0; 3],
+                    scale: [12.0, 4.0, 0.25],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.78, 0.78, 0.78, 1.0],
+                        roughness: 0.85,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                // Central dividing wall segments leaving a doorway at z in [-1.5..0.5]
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 2.0, 2.25],
+                    rot_deg: [0.0; 3],
+                    scale: [0.22, 4.0, 3.5],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.55, 0.50, 0.48, 1.0],
+                        roughness: 0.85,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 2.0, -2.25],
+                    rot_deg: [0.0; 3],
+                    scale: [0.22, 4.0, 1.5],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.55, 0.50, 0.48, 1.0],
+                        roughness: 0.85,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+            ];
+            if !door_open {
+                // Closed opaque door sealing the doorway z in [-1.5..0.5]
+                objs.push(Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 2.0, -0.5],
+                    rot_deg: [0.0; 3],
+                    scale: [0.22, 4.0, 2.2],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.42, 0.30, 0.22, 1.0],
+                        roughness: 0.78,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                });
+            }
+            Scene3dLayerSpec {
+                backend,
+                quality: Quality3dPreset::Standard,
+                world_preset: None,
+                pathtrace: Pathtrace3dSpec {
+                    spp: Some(12),
+                    max_bounces: 4,
+                    denoise: true,
+                    ..Default::default()
+                },
+                environment: Environment3dSpec {
+                    sky: SkyPreset3d::NightOvercast,
+                    ibl_intensity: 0.02,
+                    fog_density: 0.0,
+                    volumetric_intensity: 0.0,
+                    ..Default::default()
+                },
+                post: Post3dSpec {
+                    bloom_intensity: 0.0,
+                    vignette: 0.0,
+                    gtao_intensity: 0.2,
+                    ssr_intensity: 0.0,
+                    ..Default::default()
+                },
+                // Camera positioned in RIGHT room looking at right room floor & back wall
+                camera: Camera3dSpec {
+                    pos: [2.2, 1.8, 3.2],
+                    target: [1.5, 0.5, -1.0],
+                    focal_length_mm: 32.0,
+                    ..Default::default()
+                },
+                lights: vec![Light3dSpec::Point {
+                    pos: [-1.8, 1.8, -0.5],
+                    color: [1.0, 1.0, 1.0],
+                    color_end: None,
+                    intensity: 0.0,
+                    lumens: Some(1800.0),
+                    candela: None,
+                    temperature_k: Some(2700.0),
+                    radius: Some(0.045),
+                    range: 14.0,
+                    cast_shadow: true,
+                    ies_profile: None,
+                    shadow_priority: None,
+                    flicker: 0.0,
+                }],
+                objects: objs,
+                ..Default::default()
+            }
+        };
+
+        let mean_luma = |rgba: &[u8]| -> f64 {
+            rgba.chunks_exact(4)
+                .map(|p| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64)
+                .sum::<f64>()
+                / (rgba.len() / 4) as f64
+        };
+
+        let diag_req = FrameDiagnosticRequest {
+            aovs: vec![AovKind::Beauty],
+            include_neutral_beauty: true,
+            include_post_beauty: false,
+        };
+        let render_req = FrameRenderRequest {
+            width: 128,
+            height: 72,
+            progress: 0.0,
+            time_sec: 0.0,
+            quality_override: Some(Quality3dPreset::Standard),
+        };
+
+        let mut open_lumas = Vec::new();
+        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+            let prep_closed = engine
+                .prepare_scene(&make_room(backend, false), Path::new("."))
+                .expect("prep closed");
+            let rep = prep_closed.resource_report("m12_door_test", None);
+            assert_eq!(rep.lights.len(), 1);
+            assert_eq!(rep.lights[0].input_unit, "lumens");
+            assert!(rep.lights[0].shadow_budget_assigned.starts_with("point_cube"));
+            assert_eq!(rep.shadow_budget.point_slots_used, 1);
+
+            let out_closed = engine
+                .render_frame_diagnosed(&prep_closed, render_req, &diag_req)
+                .expect("render closed");
+            let prep_open = engine
+                .prepare_scene(&make_room(backend, true), Path::new("."))
+                .expect("prep open");
+            let out_open = engine
+                .render_frame_diagnosed(&prep_open, render_req, &diag_req)
+                .expect("render open");
+
+            let l_closed = mean_luma(out_closed.beauty_neutral.as_ref().unwrap());
+            let l_open = mean_luma(out_open.beauty_neutral.as_ref().unwrap());
+            assert!(
+                l_open > l_closed * 2.2 + 8.0,
+                "{backend:?}: opening door must brighten adjacent room significantly (closed={l_closed:.1}, open={l_open:.1})"
+            );
+            open_lumas.push(l_open);
+        }
+        let ratio = open_lumas[0] / open_lumas[1].max(1.0);
+        assert!(
+            ratio > 0.55 && ratio < 1.85,
+            "Raster and PathTrace door-open physical lumen exposure should match closely (raster={:.1}, pt={:.1}, ratio={ratio:.2})",
+            open_lumas[0],
+            open_lumas[1]
+        );
+    }
+
+    #[test]
+    fn m12_glass_refraction_is_camera_orientation_invariant() {
+        use vstruc_core::{
+            Camera3dSpec, Environment3dSpec, Material3dSpec, Object3dSpec, Post3dSpec,
+            Primitive3dKind, Render3dBackendKind, ShadingModel3d, SkyPreset3d,
+        };
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        // Camera looking along +X (yaw = -90°!) through a curved glass cylinder at a split Red/Blue wall!
+        // Under old `n.x` world-space refraction bug, looking along +X bent refraction in the wrong axis.
+        let spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::RasterPbr,
+            quality: Quality3dPreset::Standard,
+            world_preset: None,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::StudioNeutral,
+                ibl_intensity: 0.35,
+                fog_density: 0.0,
+                volumetric_intensity: 0.0,
+                ..Default::default()
+            },
+            post: Post3dSpec {
+                bloom_intensity: 0.0,
+                vignette: 0.0,
+                gtao_intensity: 0.0,
+                ssr_intensity: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [-2.4, 0.0, 0.0],
+                target: [0.0, 0.0, 0.0],
+                focal_length_mm: 35.0,
+                ..Default::default()
+            },
+            objects: vec![
+                // Split backdrop at x = +1.8: red on -Z (left of screen), blue on +Z (right of screen)
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [1.8, 0.0, -1.5],
+                    rot_deg: [0.0; 3],
+                    scale: [0.1, 4.0, 3.0],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        base_color: [1.0, 0.05, 0.05, 1.0],
+                        emissive: [1.0, 0.05, 0.05],
+                        emissive_strength: 2.5,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [1.8, 0.0, 1.5],
+                    rot_deg: [0.0; 3],
+                    scale: [0.1, 4.0, 3.0],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        base_color: [0.05, 0.15, 1.0, 1.0],
+                        emissive: [0.05, 0.15, 1.0],
+                        emissive_strength: 2.5,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                // Curved glass sphere centered at origin
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Sphere,
+                    pos: [0.0, 0.0, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [1.3, 1.3, 1.3],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        shading_model: ShadingModel3d::ClearcoatGlass,
+                        base_color: [0.95, 0.98, 1.0, 1.0],
+                        roughness: 0.02,
+                        ior: 1.52,
+                        transmission: 0.96,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+
+        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep glass +X");
+        let rgba = engine
+            .render_frame(
+                &prep,
+                FrameRenderRequest {
+                    width: 160,
+                    height: 90,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: Some(Quality3dPreset::Standard),
+                },
+            )
+            .expect("render glass +X");
+        // Left side of glass (x=66, y=45) refracts toward +Z (blue) or red cleanly; right side (x=94, y=45) must differ!
+        let l_idx = (45 * 160 + 66) * 4;
+        let r_idx = (45 * 160 + 94) * 4;
+        let left_rb = rgba[l_idx] as i32 - rgba[l_idx + 2] as i32;
+        let right_rb = rgba[r_idx] as i32 - rgba[r_idx + 2] as i32;
+        assert!(
+            (left_rb - right_rb).abs() > 40,
+            "3D Snell glass refraction along +X view must preserve strong horizontal color separation (left R-B={left_rb}, right R-B={right_rb})"
+        );
+    }
+
+    #[test]
+    fn m13_temporal_reprojection_reduces_low_spp_flicker_and_resets_on_cut_and_seek() {
+        use vstruc_core::{
+            Light3dSpec, Material3dSpec, Pathtrace3dSpec, Post3dSpec, ProceduralMaterialKind,
+            ShadingModel3d,
+        };
+
+        let make_spec = |temporal: bool| Scene3dLayerSpec {
+            backend: Render3dBackendKind::PathTrace,
+            quality: Quality3dPreset::Preview,
+            world_preset: None,
+            seed: 13001,
+            pathtrace: Pathtrace3dSpec {
+                spp: Some(6),
+                max_bounces: 4,
+                firefly_clamp: 12.0,
+                denoise: true,
+                temporal_denoise: temporal,
+                adaptive_sampling: false,
+                adaptive_noise_threshold: 0.028,
+                temporal_alpha_min: 0.08,
+            },
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::NightOvercast,
+                ibl_intensity: 0.12,
+                fog_density: 0.0,
+                volumetric_intensity: 0.0,
+                ..Default::default()
+            },
+            post: Post3dSpec {
+                bloom_intensity: 0.0,
+                vignette: 0.0,
+                film_grain: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                focal_length_mm: 35.0,
+                pos: [0.0, 1.4, 4.2],
+                target: [0.0, 0.9, -1.0],
+                keyframes: vec![
+                    Camera3dKeyframe {
+                        at: 0.0,
+                        pos: [-0.25, 1.4, 4.2],
+                        target: [0.0, 0.9, -1.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                    Camera3dKeyframe {
+                        at: 1.0,
+                        pos: [0.25, 1.4, 4.2],
+                        target: [0.0, 0.9, -1.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                ],
+                ..Default::default()
+            },
+            lights: vec![
+                Light3dSpec::Point {
+                    pos: [-1.8, 2.3, 0.4],
+                    color: [1.0, 0.82, 0.62],
+                    color_end: None,
+                    intensity: 18.0,
+                    lumens: Some(900.0),
+                    candela: None,
+                    temperature_k: Some(2700.0),
+                    radius: Some(0.08),
+                    range: 12.0,
+                    cast_shadow: true,
+                    ies_profile: None,
+                    shadow_priority: None,
+                    flicker: 0.0,
+                },
+                Light3dSpec::Point {
+                    pos: [1.9, 2.1, -0.8],
+                    color: [0.75, 0.86, 1.0],
+                    color_end: None,
+                    intensity: 14.0,
+                    lumens: Some(700.0),
+                    candela: None,
+                    temperature_k: Some(5200.0),
+                    radius: Some(0.08),
+                    range: 12.0,
+                    cast_shadow: true,
+                    ies_profile: None,
+                    shadow_priority: None,
+                    flicker: 0.0,
+                },
+            ],
+            objects: vec![
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Plane,
+                    pos: [0.0, 0.0, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [12.0, 1.0, 12.0],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        procedural: Some(ProceduralMaterialKind::PolishedMarble),
+                        roughness: 0.35,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 1.5, -2.6],
+                    rot_deg: [0.0; 3],
+                    scale: [8.0, 3.0, 0.2],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.58, 0.56, 0.52, 1.0],
+                        roughness: 0.82,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [-0.8, 0.55, -0.6],
+                    rot_deg: [0.0, 18.0, 0.0],
+                    scale: [0.9, 1.1, 0.9],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.64, 0.44, 0.32, 1.0],
+                        roughness: 0.65,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Sphere,
+                    pos: [0.85, 0.65, -0.4],
+                    rot_deg: [0.0; 3],
+                    scale: [1.1, 1.1, 1.1],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        shading_model: ShadingModel3d::ClearcoatGlass,
+                        base_color: [0.92, 0.97, 0.98, 1.0],
+                        roughness: 0.04,
+                        ior: 1.52,
+                        transmission: 0.95,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+
+        let mean_abs_diff = |a: &[u8], b: &[u8]| -> f64 {
+            let sum: f64 = a
+                .chunks_exact(4)
+                .zip(b.chunks_exact(4))
+                .map(|(p, q)| {
+                    ((p[0] as f64 - q[0] as f64).abs()
+                        + (p[1] as f64 - q[1] as f64).abs()
+                        + (p[2] as f64 - q[2] as f64).abs())
+                        / 3.0
+                })
+                .sum();
+            sum / (a.len() / 4).max(1) as f64
+        };
+
+        let diag_req = FrameDiagnosticRequest {
+            aovs: vec![AovKind::Beauty],
+            include_neutral_beauty: false,
+            include_post_beauty: true,
+        };
+
+        let mut eng_off = Render3dEngine::new().expect("gpu init off");
+        let prep_off = eng_off
+            .prepare_scene(&make_spec(false), Path::new("."))
+            .expect("prep off");
+        let mut frames_off = Vec::new();
+        for i in 0..7u32 {
+            let t = i as f32 / 30.0;
+            let p = t / 4.0;
+            let out = eng_off
+                .render_frame_diagnosed(
+                    &prep_off,
+                    FrameRenderRequest {
+                        width: 240,
+                        height: 135,
+                        progress: p,
+                        time_sec: t,
+                        quality_override: None,
+                    },
+                    &diag_req,
+                )
+                .expect("render off");
+            assert!(!out.timing.temporal_enabled);
+            frames_off.push(out.beauty_post.unwrap());
+        }
+
+        let mut eng_on = Render3dEngine::new().expect("gpu init on");
+        let prep_on = eng_on
+            .prepare_scene(&make_spec(true), Path::new("."))
+            .expect("prep on");
+        let mut frames_on = Vec::new();
+        let mut last_valid_ratio = 0.0f32;
+        for i in 0..7u32 {
+            let t = i as f32 / 30.0;
+            let p = t / 4.0;
+            let out = eng_on
+                .render_frame_diagnosed(
+                    &prep_on,
+                    FrameRenderRequest {
+                        width: 240,
+                        height: 135,
+                        progress: p,
+                        time_sec: t,
+                        quality_override: None,
+                    },
+                    &diag_req,
+                )
+                .expect("render on");
+            assert!(out.timing.temporal_enabled);
+            if i == 0 {
+                assert!(out.timing.temporal_history_reset, "frame 0 must initialize history");
+            } else {
+                assert!(
+                    !out.timing.temporal_history_reset,
+                    "sequential frame {i} must preserve temporal history"
+                );
+                last_valid_ratio = out.timing.temporal_valid_ratio;
+            }
+            frames_on.push(out.beauty_post.unwrap());
+        }
+
+        let flicker_off =
+            (mean_abs_diff(&frames_off[4], &frames_off[5]) + mean_abs_diff(&frames_off[5], &frames_off[6])) * 0.5;
+        let flicker_on =
+            (mean_abs_diff(&frames_on[4], &frames_on[5]) + mean_abs_diff(&frames_on[5], &frames_on[6])) * 0.5;
+        assert!(
+            last_valid_ratio > 0.55,
+            "expected high temporal reprojection valid ratio during smooth pan, got {last_valid_ratio:.3}"
+        );
+        assert!(
+            flicker_on < flicker_off * 0.92,
+            "SVGF temporal accumulation must measurably reduce low-SPP frame-to-frame flicker (off={flicker_off:.3}, on={flicker_on:.3})"
+        );
+
+        // Time jump (random-access cut) -> must auto-reset temporal history!
+        let jump_out = eng_on
+            .render_frame_diagnosed(
+                &prep_on,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.75,
+                    time_sec: 3.0,
+                    quality_override: None,
+                },
+                &diag_req,
+            )
+            .expect("render jump");
+        assert!(
+            jump_out.timing.temporal_history_reset,
+            "large time jump (dt > 0.15s) must auto-reset temporal history"
+        );
+
+        // Backwards random-access seek to t=0.0 -> must auto-reset AND match frame 0 bit-for-bit!
+        let seek_out = eng_on
+            .render_frame_diagnosed(
+                &prep_on,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: None,
+                },
+                &diag_req,
+            )
+            .expect("render seek");
+        assert!(
+            seek_out.timing.temporal_history_reset,
+            "backwards seek must auto-reset temporal history"
+        );
+        assert_eq!(
+            seek_out.beauty_post.unwrap(),
+            frames_on[0],
+            "random-access seek to t=0.0 must be 100% bit-reproducible"
+        );
+    }
+
+    #[test]
+    fn m13_dynamic_bvh_refit_avoids_full_rebuild_and_tracks_moving_object() {
+        use vstruc_core::{Light3dSpec, Material3dSpec, Pathtrace3dSpec, Transform3dKeyframe};
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::PathTrace,
+            quality: Quality3dPreset::Preview,
+            world_preset: None,
+            seed: 13002,
+            pathtrace: Pathtrace3dSpec {
+                spp: Some(6),
+                max_bounces: 3,
+                firefly_clamp: 10.0,
+                denoise: true,
+                temporal_denoise: true,
+                adaptive_sampling: false,
+                ..Default::default()
+            },
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::StudioNeutral,
+                ibl_intensity: 0.7,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [0.0, 1.8, 5.2],
+                target: [0.0, 0.7, 0.0],
+                ..Default::default()
+            },
+            lights: vec![Light3dSpec::Directional {
+                direction: [-0.4, -0.85, -0.35],
+                color: [1.0, 0.96, 0.90],
+                intensity: 3.0,
+                lux: None,
+                temperature_k: None,
+                angular_diameter_deg: Some(1.5),
+                cast_shadow: true,
+                shadow_priority: None,
+            }],
+            objects: vec![
+                // Static floor
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Plane,
+                    pos: [0.0, 0.0, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [12.0, 1.0, 12.0],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        base_color: [0.65, 0.65, 0.62, 1.0],
+                        roughness: 0.75,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                // Dynamic keyframed moving box crossing the frame
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [-1.4, 0.5, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [0.9, 0.9, 0.9],
+                    keyframes: vec![
+                        Transform3dKeyframe {
+                            at: 0.0,
+                            pos: [-1.4, 0.5, 0.0],
+                            rot_deg: Some([0.0, 0.0, 0.0]),
+                            scale: None,
+                        },
+                        Transform3dKeyframe {
+                            at: 1.0,
+                            pos: [1.4, 0.5, 0.0],
+                            rot_deg: Some([0.0, 90.0, 0.0]),
+                            scale: None,
+                        },
+                    ],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.85, 0.22, 0.14, 1.0],
+                        roughness: 0.32,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+
+        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep dyn");
+        assert!(
+            prep.pathtrace_data().expect("pt data").has_dynamic_geometry,
+            "keyframed object must be classified as dynamic geometry"
+        );
+        let diag_req = FrameDiagnosticRequest {
+            aovs: vec![AovKind::Beauty],
+            include_neutral_beauty: false,
+            include_post_beauty: true,
+        };
+
+        let mut imgs = Vec::new();
+        for i in 0..5u32 {
+            let t = i as f32 / 30.0;
+            let p = i as f32 / 4.0;
+            let out = engine
+                .render_frame_diagnosed(
+                    &prep,
+                    FrameRenderRequest {
+                        width: 240,
+                        height: 135,
+                        progress: p,
+                        time_sec: t,
+                        quality_override: None,
+                    },
+                    &diag_req,
+                )
+                .expect("render dyn frame");
+            if i == 0 {
+                assert_eq!(out.timing.bvh_rebuild_count, 1, "first dynamic frame builds dynamic BVH");
+            } else {
+                assert_eq!(
+                    out.timing.bvh_rebuild_count, 0,
+                    "frame {i} should refit dynamic BVH instead of rebuilding"
+                );
+                assert_eq!(
+                    out.timing.bvh_refit_count, 1,
+                    "frame {i} must perform O(N) dynamic BVH refit"
+                );
+            }
+            imgs.push(out.beauty_post.unwrap());
+        }
+        assert_ne!(
+            imgs[0], imgs[4],
+            "moving dynamic object must visibly translate across rendered frames"
+        );
+    }
+
+    #[test]
+    fn m13_multilight_is_hdri_mis_and_adaptive_spp_converge_efficiently() {
+        use vstruc_core::{Light3dSpec, Material3dSpec, Pathtrace3dSpec, Post3dSpec};
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let mut lights = vec![Light3dSpec::Point {
+            pos: [0.0, 2.2, 0.4],
+            color: [1.0, 0.90, 0.78],
+            color_end: None,
+            intensity: 28.0,
+            lumens: Some(1400.0),
+            candela: None,
+            temperature_k: Some(3000.0),
+            radius: Some(0.06),
+            range: 12.0,
+            cast_shadow: true,
+            ies_profile: None,
+            shadow_priority: None,
+            flicker: 0.0,
+        }];
+        // Add 9 distant / dim lights to exercise local irradiance-weighted discrete CDF light picking
+        for i in 0..9 {
+            lights.push(Light3dSpec::Point {
+                pos: [18.0 + (i as f32) * 3.0, 3.0, -20.0],
+                color: [0.6, 0.7, 1.0],
+                color_end: None,
+                intensity: 1.5,
+                lumens: Some(80.0),
+                candela: None,
+                temperature_k: Some(5000.0),
+                radius: Some(0.05),
+                range: 8.0,
+                cast_shadow: false,
+                ies_profile: None,
+                shadow_priority: None,
+                flicker: 0.0,
+            });
+        }
+
+        let make_spec = |spp: u32, adaptive: bool| Scene3dLayerSpec {
+            backend: Render3dBackendKind::PathTrace,
+            quality: Quality3dPreset::Standard,
+            world_preset: None,
+            seed: 13003,
+            pathtrace: Pathtrace3dSpec {
+                spp: Some(spp),
+                max_bounces: 4,
+                firefly_clamp: 12.0,
+                denoise: true,
+                temporal_denoise: false,
+                adaptive_sampling: adaptive,
+                adaptive_noise_threshold: 0.032,
+                temporal_alpha_min: 0.08,
+            },
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::GoldenHour,
+                ibl_intensity: 0.85,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            post: Post3dSpec {
+                bloom_intensity: 0.0,
+                vignette: 0.0,
+                film_grain: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                pos: [0.0, 1.5, 4.4],
+                target: [0.0, 0.8, 0.0],
+                ..Default::default()
+            },
+            lights: lights.clone(),
+            objects: vec![
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Plane,
+                    pos: [0.0, 0.0, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [14.0, 1.0, 14.0],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        base_color: [0.62, 0.60, 0.56, 1.0],
+                        roughness: 0.72,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Sphere,
+                    pos: [0.0, 0.7, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [1.3, 1.3, 1.3],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.76, 0.72, 0.68, 1.0],
+                        roughness: 0.35,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+
+        let diag_req = FrameDiagnosticRequest {
+            aovs: vec![AovKind::Beauty],
+            include_neutral_beauty: true,
+            include_post_beauty: false,
+        };
+        let prep_adapt = engine
+            .prepare_scene(&make_spec(24, true), Path::new("."))
+            .expect("prep adaptive");
+        let out_adapt = engine
+            .render_frame_diagnosed(
+                &prep_adapt,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: None,
+                },
+                &diag_req,
+            )
+            .expect("render adaptive");
+
+        let prep_ref = engine
+            .prepare_scene(&make_spec(48, false), Path::new("."))
+            .expect("prep ref");
+        let out_ref = engine
+            .render_frame_diagnosed(
+                &prep_ref,
+                FrameRenderRequest {
+                    width: 240,
+                    height: 135,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: None,
+                },
+                &diag_req,
+            )
+            .expect("render ref");
+
+        assert_eq!(out_adapt.timing.spp_requested, 24);
+        assert!(
+            out_adapt.timing.spp_effective_avg < 23.5,
+            "variance-guided adaptive sampling should early-out converged sky/floor pixels (effective_avg={:.2})",
+            out_adapt.timing.spp_effective_avg
+        );
+        let metric = compute_rgba_parity_metric(
+            "m13_adapt_vs_ref",
+            0.0,
+            240,
+            135,
+            48,
+            out_adapt.beauty_neutral.as_ref().unwrap(),
+            out_ref.beauty_neutral.as_ref().unwrap(),
+        );
+        assert!(
+            metric.rgb_rmse < 0.045,
+            "adaptive 24spp with multi-light IS + HDRI MIS must closely match 48spp reference (rgb_rmse={:.4})",
+            metric.rgb_rmse
+        );
+    }
+
+    #[test]
+    fn m14_gpu_instancing_frustum_lod_and_screen_size_culling_work_accurately() {
+        use vstruc_core::{
+            Instance3dSpec, Light3dSpec, Material3dSpec, ObjectWorld3dSpec,
+        };
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        // Build 500 instances spread across a wide 60m x 60m grid (many behind camera or far beyond max_distance_m!)
+        let mut instances = Vec::with_capacity(500);
+        for iz in -12..13 {
+            for ix in -10..10 {
+                instances.push(Instance3dSpec {
+                    pos: [ix as f32 * 2.4, 0.5, iz as f32 * 2.4],
+                    rot_deg: [0.0, ((ix * 37 + iz * 19) % 360) as f32, 0.0],
+                    scale: [0.6, 1.0, 0.6],
+                });
+            }
+        }
+        assert_eq!(instances.len(), 500);
+
+        let spec = Scene3dLayerSpec {
+            backend: Render3dBackendKind::RasterPbr,
+            quality: Quality3dPreset::Preview,
+            world_preset: None,
+            seed: 14001,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::GoldenHour,
+                ibl_intensity: 0.9,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                focal_length_mm: 35.0,
+                pos: [0.0, 2.2, 6.0],
+                target: [0.0, 1.0, -14.0],
+                ..Default::default()
+            },
+            lights: vec![Light3dSpec::Directional {
+                direction: [-0.4, -0.85, -0.35],
+                color: [1.0, 0.95, 0.88],
+                intensity: 3.0,
+                lux: None,
+                temperature_k: None,
+                angular_diameter_deg: Some(1.0),
+                cast_shadow: true,
+                shadow_priority: None,
+            }],
+            objects: vec![
+                // Ground plane
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Plane,
+                    pos: [0.0, 0.0, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [80.0, 1.0, 80.0],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec {
+                        base_color: [0.45, 0.48, 0.40, 1.0],
+                        roughness: 0.85,
+                        ..Default::default()
+                    },
+                    world_opts: Default::default(),
+                },
+                // 500 hardware-instanced pillars with max_distance_m = 26.0
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Box,
+                    pos: [0.0, 0.0, 0.0],
+                    rot_deg: [0.0; 3],
+                    scale: [1.0, 1.0, 1.0],
+                    keyframes: vec![],
+                    instances,
+                    cast_shadow: true,
+                    material: Material3dSpec {
+                        base_color: [0.68, 0.56, 0.44, 1.0],
+                        roughness: 0.62,
+                        ..Default::default()
+                    },
+                    world_opts: ObjectWorld3dSpec {
+                        min_distance_m: None,
+                        max_distance_m: Some(26.0),
+                        min_screen_px: Some(4.0),
+                        wind_sway: None,
+                    },
+                },
+                // Tiny pebble far away that must be screen-size culled!
+                Object3dSpec::Primitive {
+                    kind: Primitive3dKind::Sphere,
+                    pos: [0.0, 0.1, -22.0],
+                    rot_deg: [0.0; 3],
+                    scale: [0.02, 0.02, 0.02],
+                    keyframes: vec![],
+                    instances: vec![],
+                    cast_shadow: false,
+                    material: Material3dSpec::default(),
+                    world_opts: ObjectWorld3dSpec {
+                        min_distance_m: None,
+                        max_distance_m: None,
+                        min_screen_px: Some(8.0),
+                        wind_sway: None,
+                    },
+                },
+            ],
+            ..Default::default()
+        };
+
+        let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep m14 instanced");
+        let diag_req = FrameDiagnosticRequest {
+            aovs: vec![AovKind::Beauty],
+            include_neutral_beauty: false,
+            include_post_beauty: true,
+        };
+        let out = engine
+            .render_frame_diagnosed(
+                &prep,
+                FrameRenderRequest {
+                    width: 320,
+                    height: 180,
+                    progress: 0.0,
+                    time_sec: 0.0,
+                    quality_override: Some(Quality3dPreset::Preview),
+                },
+                &diag_req,
+            )
+            .expect("render m14 instanced");
+
+        assert_eq!(out.timing.instances_total, 502);
+        // 500 instanced pillars MUST collapse into 1 draw call (+ 1 ground plane = 2 total draw calls!)
+        assert!(
+            out.timing.draw_calls <= 2,
+            "500 instanced pillars + floor must merge into <= 2 GPU draw calls, got {}",
+            out.timing.draw_calls
+        );
+        assert!(
+            out.timing.culled_frustum > 100,
+            "spatial chunk + frustum culling must drop off-screen instances, got {}",
+            out.timing.culled_frustum
+        );
+        assert!(
+            out.timing.culled_distance_lod > 20,
+            "distance LOD must drop instances beyond max_distance_m, got {}",
+            out.timing.culled_distance_lod
+        );
+        assert!(
+            out.timing.culled_screen_size >= 1,
+            "tiny distant pebble must be screen-size culled, got {}",
+            out.timing.culled_screen_size
+        );
+        assert!(
+            out.timing.instances_visible > 5 && out.timing.instances_visible < 200,
+            "expected subset of visible instances, got {}",
+            out.timing.instances_visible
+        );
+        assert!(
+            out.timing.peak_rss_mb > 1.0,
+            "peak_rss_mb telemetry should report real process RSS, got {}",
+            out.timing.peak_rss_mb
+        );
+    }
+
+    #[test]
+    fn m14_wind_sway_and_water_current_animate_consistently_across_both_backends() {
+        use vstruc_core::{
+            Light3dSpec, Material3dSpec, ObjectWorld3dSpec, Pathtrace3dSpec, ShadingModel3d,
+            WindSway3dSpec,
+        };
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+            let spec = Scene3dLayerSpec {
+                backend,
+                quality: Quality3dPreset::Preview,
+                world_preset: None,
+                seed: 14002,
+                pathtrace: Pathtrace3dSpec {
+                    spp: Some(6),
+                    max_bounces: 3,
+                    denoise: true,
+                    temporal_denoise: false,
+                    adaptive_sampling: false,
+                    ..Default::default()
+                },
+                environment: Environment3dSpec {
+                    sky: SkyPreset3d::GoldenHour,
+                    ibl_intensity: 0.9,
+                    fog_density: 0.0,
+                    wind_direction: [1.0, 0.0, 0.2],
+                    wind_speed: 6.5,
+                    wind_gust: 0.6,
+                    water_current: [1.2, 0.4],
+                    ..Default::default()
+                },
+                camera: Camera3dSpec {
+                    pos: [0.0, 1.8, 5.0],
+                    target: [0.0, 1.0, 0.0],
+                    ..Default::default()
+                },
+                lights: vec![Light3dSpec::Directional {
+                    direction: [-0.4, -0.8, -0.4],
+                    color: [1.0, 0.95, 0.88],
+                    intensity: 3.0,
+                    lux: None,
+                    temperature_k: None,
+                    angular_diameter_deg: Some(1.0),
+                    cast_shadow: true,
+                    shadow_priority: None,
+                }],
+                objects: vec![
+                    // Flowing river surface
+                    Object3dSpec::Primitive {
+                        kind: Primitive3dKind::Plane,
+                        pos: [0.0, 0.0, 0.0],
+                        rot_deg: [0.0; 3],
+                        scale: [16.0, 1.0, 16.0],
+                        keyframes: vec![],
+                        instances: vec![],
+                        cast_shadow: false,
+                        material: Material3dSpec {
+                            shading_model: ShadingModel3d::OceanWater,
+                            base_color: [0.4, 0.25, 0.2, 1.0],
+                            roughness: 0.08,
+                            ..Default::default()
+                        },
+                        world_opts: Default::default(),
+                    },
+                    // Tall wind-swaying reed/tree pole
+                    Object3dSpec::Primitive {
+                        kind: Primitive3dKind::Cylinder,
+                        pos: [0.0, 1.2, 0.0],
+                        rot_deg: [0.0; 3],
+                        scale: [0.22, 2.4, 0.22],
+                        keyframes: vec![],
+                        instances: vec![],
+                        cast_shadow: true,
+                        material: Material3dSpec {
+                            shading_model: ShadingModel3d::FoliageSubsurface,
+                            base_color: [0.24, 0.56, 0.20, 1.0],
+                            roughness: 0.65,
+                            ..Default::default()
+                        },
+                        world_opts: ObjectWorld3dSpec {
+                            wind_sway: Some(WindSway3dSpec {
+                                amplitude_m: 0.35,
+                                frequency_hz: 1.5,
+                                stiffness: 0.7,
+                                height_exponent: 1.4,
+                            }),
+                            ..Default::default()
+                        },
+                    },
+                ],
+                ..Default::default()
+            };
+
+            let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prep wind");
+            let f0 = engine
+                .render_frame(
+                    &prep,
+                    FrameRenderRequest {
+                        width: 240,
+                        height: 135,
+                        progress: 0.0,
+                        time_sec: 0.0,
+                        quality_override: Some(Quality3dPreset::Preview),
+                    },
+                )
+                .expect("render wind t0");
+            let f1 = engine
+                .render_frame(
+                    &prep,
+                    FrameRenderRequest {
+                        width: 240,
+                        height: 135,
+                        progress: 0.0,
+                        time_sec: 0.35,
+                        quality_override: Some(Quality3dPreset::Preview),
+                    },
+                )
+                .expect("render wind t1");
+            assert_ne!(
+                f0, f1,
+                "wind sway + water current must produce visible temporal motion in {backend:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn m14_physical_camera_sensor_stabilizer_and_shutter_motion_blur_are_deterministic() {
+        use crate::math::evaluate_camera;
+        use vstruc_core::{Light3dSpec, Material3dSpec};
+
+        // 1. Sensor height changes FOV physically (Super35 18.66mm < Full-Frame 24mm < IMAX 52mm)
+        let mut cam_s35 = Camera3dSpec {
+            focal_length_mm: 35.0,
+            sensor_height_mm: 18.66,
+            ..Default::default()
+        };
+        let cam_ff = Camera3dSpec {
+            focal_length_mm: 35.0,
+            sensor_height_mm: 24.0,
+            ..Default::default()
+        };
+        let cam_imax = Camera3dSpec {
+            focal_length_mm: 35.0,
+            sensor_height_mm: 52.0,
+            ..Default::default()
+        };
+        let e_s35 = evaluate_camera(&cam_s35, 0.0, 0.0, 16.0 / 9.0, 1);
+        let e_ff = evaluate_camera(&cam_ff, 0.0, 0.0, 16.0 / 9.0, 1);
+        let e_imax = evaluate_camera(&cam_imax, 0.0, 0.0, 16.0 / 9.0, 1);
+        assert!(e_s35.fov_y_rad < e_ff.fov_y_rad && e_ff.fov_y_rad < e_imax.fov_y_rad);
+
+        // 2. Stabilizer damping smoothly rounds sharp corner keyframes & stays 100% deterministic
+        cam_s35.keyframes = vec![
+            Camera3dKeyframe {
+                at: 0.0,
+                pos: [-4.0, 1.5, 4.0],
+                target: [0.0, 1.0, 0.0],
+                roll_deg: 0.0,
+                focal_length_mm: None,
+                focus_distance: None,
+            },
+            Camera3dKeyframe {
+                at: 0.5,
+                pos: [0.0, 3.5, 4.0],
+                target: [0.0, 1.0, 0.0],
+                roll_deg: 0.0,
+                focal_length_mm: None,
+                focus_distance: None,
+            },
+            Camera3dKeyframe {
+                at: 1.0,
+                pos: [4.0, 1.5, 4.0],
+                target: [0.0, 1.0, 0.0],
+                roll_deg: 0.0,
+                focal_length_mm: None,
+                focus_distance: None,
+            },
+        ];
+        let raw_peak = evaluate_camera(&cam_s35, 0.5, 1.0, 16.0 / 9.0, 1);
+        cam_s35.stabilizer_damping = 0.8;
+        let damped_a = evaluate_camera(&cam_s35, 0.5, 1.0, 16.0 / 9.0, 1);
+        let damped_b = evaluate_camera(&cam_s35, 0.5, 1.0, 16.0 / 9.0, 1);
+        assert_eq!(damped_a.pos, damped_b.pos, "stabilizer damping must be deterministic");
+        assert!(
+            damped_a.pos.y < raw_peak.pos.y - 0.005,
+            "stabilizer damping should round peak corner height ({:.3} < {:.3})",
+            damped_a.pos.y,
+            raw_peak.pos.y
+        );
+
+        // 3. Shutter angle motion blur (180 deg) visibly blurs fast lateral pan vs shutter=0, and resets on seek
+        let make_pan_scene = |shutter_deg: f32| Scene3dLayerSpec {
+            backend: Render3dBackendKind::RasterPbr,
+            quality: Quality3dPreset::Preview,
+            world_preset: None,
+            seed: 14003,
+            environment: Environment3dSpec {
+                sky: SkyPreset3d::StudioNeutral,
+                ibl_intensity: 0.9,
+                fog_density: 0.0,
+                ..Default::default()
+            },
+            camera: Camera3dSpec {
+                focal_length_mm: 35.0,
+                shutter_angle_deg: shutter_deg,
+                motion_blur_samples: 8,
+                keyframes: vec![
+                    Camera3dKeyframe {
+                        at: 0.0,
+                        pos: [-3.0, 1.5, 5.0],
+                        target: [-3.0, 1.0, 0.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                    Camera3dKeyframe {
+                        at: 1.0,
+                        pos: [3.0, 1.5, 5.0],
+                        target: [3.0, 1.0, 0.0],
+                        roll_deg: 0.0,
+                        focal_length_mm: None,
+                        focus_distance: None,
+                    },
+                ],
+                ..Default::default()
+            },
+            lights: vec![Light3dSpec::Directional {
+                direction: [-0.3, -1.0, -0.3],
+                color: [1.0, 1.0, 1.0],
+                intensity: 3.0,
+                lux: None,
+                temperature_k: None,
+                angular_diameter_deg: None,
+                cast_shadow: false,
+                shadow_priority: None,
+            }],
+            objects: vec![Object3dSpec::Primitive {
+                kind: Primitive3dKind::Box,
+                pos: [0.0, 1.0, 0.0],
+                rot_deg: [0.0; 3],
+                scale: [0.7, 2.0, 0.7],
+                keyframes: vec![],
+                instances: vec![],
+                cast_shadow: false,
+                material: Material3dSpec {
+                    base_color: [0.95, 0.12, 0.12, 1.0],
+                    roughness: 0.4,
+                    ..Default::default()
+                },
+                world_opts: Default::default(),
+            }],
+            ..Default::default()
+        };
+
+        let mut eng = Render3dEngine::new().expect("gpu init mb");
+        let prep_off = eng.prepare_scene(&make_pan_scene(0.0), Path::new(".")).expect("prep mb off");
+        let _ = eng.render_frame(&prep_off, FrameRenderRequest { width: 240, height: 135, progress: 0.45, time_sec: 0.45, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
+        let f_off = eng.render_frame(&prep_off, FrameRenderRequest { width: 240, height: 135, progress: 0.50, time_sec: 0.50, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
+
+        let prep_on = eng.prepare_scene(&make_pan_scene(180.0), Path::new(".")).expect("prep mb on");
+        let _ = eng.render_frame(&prep_on, FrameRenderRequest { width: 240, height: 135, progress: 0.45, time_sec: 0.45, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
+        let f_on = eng.render_frame(&prep_on, FrameRenderRequest { width: 240, height: 135, progress: 0.50, time_sec: 0.50, quality_override: Some(Quality3dPreset::Preview) }).unwrap();
+        assert_ne!(f_off, f_on, "180-deg shutter motion blur must visibly streak a fast lateral camera pan");
     }
 }

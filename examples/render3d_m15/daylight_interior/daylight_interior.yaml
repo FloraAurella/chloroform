@@ -1,0 +1,82 @@
+kind: cinema3d
+title: "M15 Acceptance Scene A — Daylight Interior (Natural Window Light + Local Desk Lamp)"
+width: 1280
+height: 720
+fps: 30
+seed: 15101
+backend: raster_pbr
+quality: standard
+
+worlds:
+  m15_daylight_study:
+    builder: daylight_interior.scene.mjs
+    texture_quality: standard
+
+shots:
+  - id: s01_daylight_study_push
+    world: m15_daylight_study
+    duration: 10.0
+    environment:
+      sky: golden_hour
+      ibl_intensity: 0.72
+      fog_density: 0.0
+      volumetric_intensity: 0.0
+    camera:
+      focal_length_mm: 32.0
+      sensor_height_mm: 24.0
+      exposure_ev: -0.05
+      stabilizer_damping: 0.45
+      shutter_angle_deg: 0.0
+      keyframes:
+        - at: 0.0
+          pos: [1.65, 1.62, 2.55]
+          target: [-0.45, 0.96, -1.05]
+          focal_length_mm: 30.0
+        - at: 0.55
+          pos: [0.65, 1.38, 1.25]
+          target: [-0.62, 0.88, -0.92]
+          focal_length_mm: 36.0
+        - at: 1.0
+          pos: [0.18, 1.12, 0.18]
+          target: [-0.72, 0.84, -0.92]
+          focal_length_mm: 46.0
+    lights:
+      # Natural sun streaming obliquely through the left window mullions onto desk & floor
+      - type: directional
+        direction: [0.78, -0.44, 0.44]
+        lux: 52.0
+        temperature_k: 5200
+        angular_diameter_deg: 1.1
+        cast_shadow: true
+      # Soft window-sky portal bounce placed 7cm clear of curtain pleats
+      - type: area_rect
+        pos: [-2.88, 1.68, -0.65]
+        target: [0.4, 1.05, -0.65]
+        width: 2.2
+        height: 1.5
+        nits: 115.0
+        temperature_k: 6400
+        cast_shadow: true
+      # One local 2700K warm architect desk lamp bulb seated cleanly inside the brass shade
+      - type: point
+        pos: [-1.05, 1.13, -1.07]
+        lumens: 460
+        temperature_k: 2700
+        radius: 0.028
+        range: 5.5
+        cast_shadow: true
+    vfx:
+      - kind: dust_motes
+        center: [-1.2, 1.35, -0.75]
+        radius: 2.6
+        color: [1.0, 0.93, 0.82]
+        intensity: 0.65
+        size: 0.015
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.06
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.85
+      ssr_intensity: 0.75

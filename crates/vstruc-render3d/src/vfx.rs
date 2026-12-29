@@ -3,9 +3,11 @@
 //! into the HDR render target before Bloom & AgX — identically across `raster_pbr` and `pathtrace`.
 
 use crate::context::GpuContext;
+use crate::lighting::{resolve_light, IesTablePacker, ResolvedLightKind};
 use crate::math::EvaluatedCamera;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+use std::path::Path;
 use vstruc_core::{Light3dSpec, SceneVfx3dSpec};
 
 const MAX_LIGHTS: usize = 32;
@@ -251,77 +253,63 @@ impl SceneVfxPipeline {
         let right = fwd.cross(cam.up).normalize_or(Vec3::X);
         let up = right.cross(fwd).normalize();
 
-        // Upload active lights for dynamic particle scattering
+        // Upload active lights for dynamic particle scattering (using M12 physical photometry)
         let mut gpu_lights = [VfxLightGpu::zeroed(); MAX_LIGHTS];
         let light_count = active_lights.len().min(MAX_LIGHTS);
+        let mut ies_packer = IesTablePacker::new();
         for (li, l) in active_lights.iter().take(MAX_LIGHTS).enumerate() {
-            match l {
-                Light3dSpec::Directional {
-                    direction,
-                    color,
-                    intensity,
-                    ..
-                } => {
-                    let d = Vec3::from_array(*direction).normalize_or(Vec3::NEG_Y);
+            let rl = resolve_light(l, li, progress, time_sec, 0.0, Path::new("."), &mut ies_packer);
+            match rl.kind {
+                ResolvedLightKind::Directional => {
                     gpu_lights[li] = VfxLightGpu {
                         pos_type: [0.0, 0.0, 0.0, 0.0],
-                        dir_range: [d.x, d.y, d.z, 0.0],
-                        color_int: [color[0], color[1], color[2], *intensity],
+                        dir_range: [rl.dir.x, rl.dir.y, rl.dir.z, 0.0],
+                        color_int: [
+                            rl.linear_color[0],
+                            rl.linear_color[1],
+                            rl.linear_color[2],
+                            rl.scene_intensity,
+                        ],
                         spot_params: [0.0; 4],
                     };
                 }
-                Light3dSpec::Point {
-                    pos,
-                    color,
-                    color_end,
-                    intensity,
-                    range,
-                    ..
-                } => {
-                    let c = lerp_rgb(*color, *color_end, progress);
+                ResolvedLightKind::Point => {
                     gpu_lights[li] = VfxLightGpu {
-                        pos_type: [pos[0], pos[1], pos[2], 1.0],
-                        dir_range: [0.0, -1.0, 0.0, *range],
-                        color_int: [c[0], c[1], c[2], *intensity],
+                        pos_type: [rl.pos.x, rl.pos.y, rl.pos.z, 1.0],
+                        dir_range: [0.0, -1.0, 0.0, rl.range],
+                        color_int: [
+                            rl.linear_color[0],
+                            rl.linear_color[1],
+                            rl.linear_color[2],
+                            rl.scene_intensity,
+                        ],
                         spot_params: [0.0; 4],
                     };
                 }
-                Light3dSpec::Spot {
-                    pos,
-                    target,
-                    color,
-                    color_end,
-                    intensity,
-                    range,
-                    inner_cone_deg,
-                    outer_cone_deg,
-                    ..
-                } => {
-                    let p = Vec3::from_array(*pos);
-                    let d = (Vec3::from_array(*target) - p).normalize_or(Vec3::NEG_Y);
-                    let c = lerp_rgb(*color, *color_end, progress);
-                    let outer = outer_cone_deg.clamp(5.0, 82.0).to_radians().cos();
-                    let inner = inner_cone_deg.clamp(1.0, outer_cone_deg - 0.5).to_radians().cos();
+                ResolvedLightKind::Spot => {
                     gpu_lights[li] = VfxLightGpu {
-                        pos_type: [p.x, p.y, p.z, 2.0],
-                        dir_range: [d.x, d.y, d.z, *range],
-                        color_int: [c[0], c[1], c[2], *intensity],
-                        spot_params: [inner, outer, 0.0, 0.0],
+                        pos_type: [rl.pos.x, rl.pos.y, rl.pos.z, 2.0],
+                        dir_range: [rl.dir.x, rl.dir.y, rl.dir.z, rl.range],
+                        color_int: [
+                            rl.linear_color[0],
+                            rl.linear_color[1],
+                            rl.linear_color[2],
+                            rl.scene_intensity,
+                        ],
+                        spot_params: [rl.cos_inner, rl.cos_outer, 0.0, 0.0],
                     };
                 }
-                Light3dSpec::AreaRect {
-                    pos,
-                    color,
-                    intensity,
-                    width,
-                    height,
-                    ..
-                } => {
-                    let area = (width.max(0.1) * height.max(0.1)).sqrt();
+                ResolvedLightKind::AreaRect => {
+                    let area = (rl.width * rl.height).sqrt().max(0.1);
                     gpu_lights[li] = VfxLightGpu {
-                        pos_type: [pos[0], pos[1], pos[2], 1.0],
-                        dir_range: [0.0, -1.0, 0.0, 18.0],
-                        color_int: [color[0], color[1], color[2], *intensity * area],
+                        pos_type: [rl.pos.x, rl.pos.y, rl.pos.z, 1.0],
+                        dir_range: [0.0, -1.0, 0.0, rl.range],
+                        color_int: [
+                            rl.linear_color[0],
+                            rl.linear_color[1],
+                            rl.linear_color[2],
+                            rl.scene_intensity * area,
+                        ],
                         spot_params: [0.0; 4],
                     };
                 }
@@ -562,18 +550,5 @@ impl SceneVfxPipeline {
                 rpass.draw(0..6, 0..count);
             }
         }
-    }
-}
-
-fn lerp_rgb(a: [f32; 3], b: Option<[f32; 3]>, t: f32) -> [f32; 3] {
-    if let Some(end) = b {
-        let k = t.clamp(0.0, 1.0);
-        [
-            a[0] + (end[0] - a[0]) * k,
-            a[1] + (end[1] - a[1]) * k,
-            a[2] + (end[2] - a[2]) * k,
-        ]
-    } else {
-        a
     }
 }

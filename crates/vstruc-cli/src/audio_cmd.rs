@@ -269,7 +269,11 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
             json,
         } => {
             let output = output.unwrap_or_else(|| {
-                default_audio_output(Path::new("out"), project.as_deref(), &format!("sfx_{preset}"))
+                default_audio_output(
+                    Path::new("out"),
+                    project.as_deref(),
+                    &format!("sfx_{preset}"),
+                )
             });
             ensure_parent_dir(&output)?;
             let parsed: SynthPreset = serde_json::from_value(serde_json::Value::String(
@@ -490,7 +494,10 @@ pub fn handle_audio_command(action: AudioAction) -> Result<()> {
                     pd.join("assets_lib").join("bgm")
                 } else if global {
                     let home = std::env::var("HOME").context("HOME env var not set")?;
-                    PathBuf::from(home).join(".vstruc").join("assets").join("bgm")
+                    PathBuf::from(home)
+                        .join(".vstruc")
+                        .join("assets")
+                        .join("bgm")
                 } else {
                     std::env::current_dir()?
                         .join(".vstruc")

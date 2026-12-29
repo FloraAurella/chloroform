@@ -4,12 +4,18 @@
 use crate::material::{
     generate_procedural_pbr, load_texture_file_with_size, CpuMaterial, CpuTexture,
 };
-use crate::mesh::{compute_aabb, compute_tangents, CpuMesh, MorphDeltaGpu, Vertex3d};
+use crate::mesh::{
+    bake_vertex_curvature_and_cavity, compute_aabb, compute_tangents, CpuMesh, MorphDeltaGpu,
+    Vertex3d,
+};
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use vstruc_core::{AssetQualityTier, ProceduralMaterialKind, ShadingModel3d};
+use vstruc_core::{
+    AssetQualityTier, ProceduralMaterialKind, ResolvedSurfaceLayers, ShadingModel3d,
+    SurfaceLayerPreset, SurfaceLayers3dSpec,
+};
 
 #[derive(Debug, Clone)]
 pub struct LoadedGltfPrimitive {
@@ -348,10 +354,12 @@ fn parse_gltf_document(
             .map(|img| convert_gltf_image(img, true))
             .unwrap_or_else(CpuTexture::white_srgb);
 
-        let alpha_cutoff = match mat.alpha_mode() {
+        let mut alpha_cutoff = match mat.alpha_mode() {
             gltf::material::AlphaMode::Mask => mat.alpha_cutoff().unwrap_or(0.5),
             _ => 0.0,
         };
+        let mut surface_preset = SurfaceLayerPreset::None;
+        let mut surface_layers_override: Option<SurfaceLayers3dSpec> = None;
 
         // M5: Parse standard glTF 2.0 KHR PBR extensions emitted by Three.js GLTFExporter & Blender
         let em_strength = mat.emissive_strength().unwrap_or(1.0).max(0.0);
@@ -452,6 +460,11 @@ fn parse_gltf_document(
                         // Keep base_color as tint multiplier when Three.js specified a non-white tint
                         roughness = 1.0;
                         metallic = 1.0;
+                    } else {
+                        eprintln!(
+                            "[vstruc-render3d][warn] material '{}' uses unrecognized userData.chl.procedural='{}' (falling back to base glTF PBR; e.g. use 'woven_linen', 'walnut_furniture', 'dark_walnut_wood', 'wet_asphalt', 'weathered_concrete', 'tactile_fabric')",
+                            mat.name().unwrap_or("unnamed"), proc_name
+                        );
                     }
                 }
                 if let Some(qt_name) = chl.get("quality_tier").and_then(|v| v.as_str()) {
@@ -508,6 +521,11 @@ fn parse_gltf_document(
                     let sm_json = serde_json::Value::String(sm_name.to_string());
                     if let Ok(sm) = serde_json::from_value::<ShadingModel3d>(sm_json) {
                         shading_model = sm;
+                    } else {
+                        eprintln!(
+                            "[vstruc-render3d][warn] material '{}' uses unrecognized userData.chl.shading_model='{}' (valid: standard_pbr, ocean_water, foliage_subsurface, terrain_triplanar, clearcoat_glass)",
+                            mat.name().unwrap_or("unnamed"), sm_name
+                        );
                     }
                 }
                 if let Some(v) = chl.get("uv_scale").and_then(|v| v.as_f64()) {
@@ -548,8 +566,33 @@ fn parse_gltf_document(
                         base_color[2] = arr[2].as_f64().unwrap_or(base_color[2] as f64) as f32;
                     }
                 }
+                if let Some(v) = chl.get("alpha_cutoff").and_then(|v| v.as_f64()) {
+                    alpha_cutoff = (v as f32).clamp(0.0, 1.0);
+                }
+                if let Some(sp_name) = chl
+                    .get("surface_preset")
+                    .or_else(|| chl.get("surfacePreset"))
+                    .and_then(|v| v.as_str())
+                {
+                    let sp_json = serde_json::Value::String(sp_name.to_string());
+                    if let Ok(sp) = serde_json::from_value::<SurfaceLayerPreset>(sp_json) {
+                        surface_preset = sp;
+                    } else {
+                        eprintln!(
+                            "[vstruc-render3d][warn] material '{}' uses unrecognized userData.chl.surface_preset='{}' (valid: none, aged_concrete, weathered_wood, painted_rusted_metal, wet_asphalt_road, tactile_fabric, architectural_glass)",
+                            mat.name().unwrap_or("unnamed"), sp_name
+                        );
+                    }
+                }
+                if let Some(layers_val) = chl.get("layers") {
+                    if let Ok(parsed) = serde_json::from_value::<SurfaceLayers3dSpec>(layers_val.clone()) {
+                        surface_layers_override = Some(parsed);
+                    }
+                }
             }
         }
+        let layers: ResolvedSurfaceLayers =
+            surface_preset.resolve(surface_layers_override.as_ref());
 
         materials.push(CpuMaterial {
             name: mat
@@ -568,6 +611,7 @@ fn parse_gltf_document(
             clearcoat_roughness,
             absorption_distance,
             alpha_cutoff,
+            layers,
             quality_tier,
             hero,
             asset_id,
@@ -755,6 +799,9 @@ fn parse_gltf_document(
             }
 
             let tangents: Option<Vec<[f32; 4]>> = reader.read_tangents().map(|it| it.collect());
+            let authored_colors: Option<Vec<[f32; 4]>> = reader
+                .read_colors(0)
+                .map(|r| r.into_rgba_f32().collect());
             let joints: Vec<[u32; 4]> = reader
                 .read_joints(0)
                 .map(|r| {
@@ -785,6 +832,10 @@ fn parse_gltf_document(
                     .as_ref()
                     .and_then(|t| t.get(i).copied())
                     .unwrap_or([1.0, 0.0, 0.0, 1.0]);
+                let col = authored_colors
+                    .as_ref()
+                    .and_then(|c| c.get(i).copied())
+                    .unwrap_or([0.0, 0.0, 1.0, 1.0]);
                 vertices.push(Vertex3d {
                     position: positions[i],
                     normal: normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]),
@@ -792,10 +843,19 @@ fn parse_gltf_document(
                     uv: uvs.get(i).copied().unwrap_or([0.0, 0.0]),
                     joints: joints.get(i).copied().unwrap_or([0, 0, 0, 0]),
                     weights: weights.get(i).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]),
+                    color: col,
                 });
             }
             if tangents.is_none() {
                 compute_tangents(&mut vertices, &indices);
+            }
+            // M11: Auto-bake geometric convex curvature (R) & concave cavity (G) whenever COLOR_0
+            // is absent or left R/G untouched (so spatial masks painted in B/A still get geometric wear/cavity!).
+            let has_explicit_rg = authored_colors.as_ref().is_some_and(|cols| {
+                cols.iter().any(|c| c[0] > 0.002 || c[1] > 0.002)
+            });
+            if !has_explicit_rg {
+                bake_vertex_curvature_and_cavity(&mut vertices, &indices);
             }
 
             // Read Morph Targets (Blendshapes)

@@ -1,0 +1,131 @@
+kind: cinema3d
+title: "M15 Acceptance Scene B — Rainy Night City (Wet Puddles, Multi-Light IES, Neon & Moving Vehicles)"
+width: 1280
+height: 720
+fps: 30
+seed: 15202
+backend: raster_pbr
+quality: standard
+
+worlds:
+  m15_rainy_avenue:
+    builder: rainy_night_city.scene.mjs
+    texture_quality: standard
+
+shots:
+  - id: s01_rainy_street_tracking
+    world: m15_rainy_avenue
+    duration: 10.0
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.16
+      fog_density: 0.010
+      fog_height_falloff: 0.28
+      # Physically dark linear night haze (prevents washed-out sRGB gray soup in Raster!)
+      fog_color: [0.007, 0.012, 0.022]
+      rain_intensity: 0.72
+      rain_ripples: 0.56
+      volumetric_intensity: 0.28
+      volumetric_anisotropy: 0.74
+      wind_direction: [0.65, 0.0, 0.76]
+      wind_speed: 3.6
+      wind_gust: 0.42
+      fog_flow_speed: 0.35
+    camera:
+      focal_length_mm: 30.0
+      sensor_height_mm: 24.0
+      exposure_ev: -0.05
+      stabilizer_damping: 0.40
+      handheld_shake: 0.08
+      shutter_angle_deg: 180.0
+      motion_blur_samples: 8
+      keyframes:
+        - at: 0.0
+          pos: [1.4, 1.55, 13.5]
+          target: [-0.6, 1.85, -8.0]
+        - at: 0.50
+          pos: [0.6, 1.48, 4.5]
+          target: [-0.3, 1.95, -14.0]
+        - at: 1.0
+          pos: [-0.9, 1.58, -5.2]
+          target: [0.4, 2.05, -22.0]
+    lights:
+      # Overhead cobra-head sodium streetlamps with authentic street_cobra IES distribution
+      - type: spot
+        pos: [-4.1, 5.5, 6.0]
+        target: [-2.2, 0.0, 6.0]
+        lumens: 3400
+        temperature_k: 2400
+        radius: 0.12
+        range: 18.0
+        inner_cone_deg: 30.0
+        outer_cone_deg: 68.0
+        ies_profile: street_cobra
+        cast_shadow: true
+      - type: spot
+        pos: [4.1, 5.5, -4.0]
+        target: [2.2, 0.0, -4.0]
+        lumens: 3400
+        temperature_k: 2500
+        radius: 0.12
+        range: 18.0
+        inner_cone_deg: 30.0
+        outer_cone_deg: 68.0
+        ies_profile: street_cobra
+        cast_shadow: true
+      - type: spot
+        pos: [-4.1, 5.5, -18.5]
+        target: [-2.0, 0.0, -18.5]
+        lumens: 3600
+        temperature_k: 2400
+        radius: 0.12
+        range: 20.0
+        inner_cone_deg: 32.0
+        outer_cone_deg: 70.0
+        ies_profile: street_cobra
+        cast_shadow: true
+      # Neon storefront glow spill (cyan left + magenta/amber right)
+      - type: point
+        pos: [-7.2, 3.6, 2.5]
+        color: [0.22, 0.90, 1.0]
+        lumens: 1500
+        radius: 0.25
+        range: 14.0
+        cast_shadow: false
+      - type: point
+        pos: [7.2, 3.6, -5.5]
+        color: [1.0, 0.26, 0.56]
+        lumens: 1450
+        radius: 0.25
+        range: 14.0
+        cast_shadow: false
+      - type: point
+        pos: [-7.2, 3.5, -6.0]
+        color: [1.0, 0.62, 0.24]
+        lumens: 1250
+        radius: 0.25
+        range: 14.0
+        cast_shadow: false
+      - type: point
+        pos: [7.2, 3.5, 3.0]
+        color: [1.0, 0.68, 0.30]
+        lumens: 1150
+        radius: 0.25
+        range: 13.0
+        cast_shadow: false
+    vfx:
+      - kind: rain
+        density: 0.72
+        streak_length: 0.42
+        wind: [1.1, -14.5, 0.7]
+        color: [0.58, 0.66, 0.78]
+        volume_radius: 18.0
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.15
+      bloom_threshold: 1.18
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.85
+      ssr_intensity: 0.95

@@ -88,7 +88,9 @@ pub struct FastPreviewReport {
 }
 
 /// Fast pure-Rust duration estimator for TTS events when `--probe-audio` is off (0 ms).
-pub fn estimate_audio_durations(timeline: &Timeline) -> (HashMap<AudioEventKey, ProbedAudio>, bool) {
+pub fn estimate_audio_durations(
+    timeline: &Timeline,
+) -> (HashMap<AudioEventKey, ProbedAudio>, bool) {
     let mut map = HashMap::new();
     let mut used_estimate = false;
     for clip in &timeline.clips {
@@ -168,8 +170,8 @@ pub fn select_preview_samples(
     if !at_secs.is_empty() {
         let mut out = Vec::with_capacity(at_secs.len());
         for &sec in at_secs {
-            let target_frame = ((sec.max(0.0) * fps).round() as u32)
-                .min(resolved.total_frames.saturating_sub(1));
+            let target_frame =
+                ((sec.max(0.0) * fps).round() as u32).min(resolved.total_frames.saturating_sub(1));
             let clip_idx = resolved
                 .clips
                 .iter()
@@ -594,7 +596,13 @@ pub fn run_fast_preview(
         3 | 5 | 6 | 7 | 8 | 9 => 3,
         _ => 4,
     });
-    let tile_w = if cols <= 2 { 640 } else if cols == 3 { 540 } else { 440 };
+    let tile_w = if cols <= 2 {
+        640
+    } else if cols == 3 {
+        540
+    } else {
+        440
+    };
 
     let (sheet_width, sheet_height) = build_preview_contact_sheet(
         &rendered,

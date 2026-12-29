@@ -17,6 +17,7 @@ struct ScreenFxUniforms {
     fx_params: vec4<f32>,        // x = gtao_intensity, y = ssr_intensity, z = has_dir_shadow, w = has_spot_shadow
     dof_params: vec4<f32>,
     clip_planes: vec4<f32>,      // x = near, y = far, z = quality_level, w = shadow_texel
+    wind_flow: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: ScreenFxUniforms;
@@ -72,29 +73,46 @@ fn fs_gtao(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     let vpos = view_pos_from_depth(in.uv, d0);
-    let vnrm = normalize((u.view * vec4<f32>(normalize(nr.xyz), 0.0)).xyz);
-    let depth_m = max(-vpos.z, 0.15);
-
-    // Screen-space sampling radius scaled by inverse distance (0.85m world radius)
-    let world_radius = 0.85;
+    let wnrm = normalize(nr.xyz);
+    let vnrm = normalize((u.view * vec4<f32>(wnrm, 0.0)).xyz);
+    let depth_m = max(-vpos.z, 0.12);
     let proj_scale = abs(u.proj[1][1]) * 0.5;
-    let screen_radius = clamp((world_radius * proj_scale) / depth_m, 0.004, 0.075);
-
+    let aspect_corr = vec2<f32>(u.res_params.y / max(u.res_params.x, 1.0), 1.0);
     let noise = ign(in.pos.xy);
     let dir_count = select(6u, 4u, u.clip_planes.z < 0.5);
-    let steps = 4u;
-    var occ = 0.0;
 
+    // 1. M12 Dual-Scale Contact + Architectural GTAO (tight 0.18m tabletop micro-contact + 0.95m bounce)
+    let micro_world_r = 0.18;
+    let mid_world_r = 0.95;
+    let micro_screen_r = clamp((micro_world_r * proj_scale) / depth_m, 0.0025, 0.028);
+    let mid_screen_r = clamp((mid_world_r * proj_scale) / depth_m, 0.005, 0.085);
+
+    var occ_micro = 0.0;
+    var occ_mid = 0.0;
     for (var di = 0u; di < dir_count; di++) {
         let angle = (f32(di) + noise) * (2.0 * PI / f32(dir_count));
-        let dir2 = vec2<f32>(cos(angle), sin(angle));
-        let aspect_corr = vec2<f32>(u.res_params.y / max(u.res_params.x, 1.0), 1.0);
-        let step_dir = dir2 * aspect_corr;
+        let step_dir = vec2<f32>(cos(angle), sin(angle)) * aspect_corr;
 
-        var max_horizon = 0.0;
-        for (var si = 1u; si <= steps; si++) {
-            let frac = (f32(si) - 0.35 + 0.35 * fract(noise * 7.13 + f32(di))) / f32(steps);
-            let suv = in.uv + step_dir * (screen_radius * frac);
+        var max_h_micro = 0.0;
+        var max_h_mid = 0.0;
+        // 2 tight contact steps + 4 architectural steps per direction
+        for (var si = 1u; si <= 2u; si++) {
+            let frac = (f32(si) - 0.3 + 0.3 * fract(noise * 5.31 + f32(di))) / 2.0;
+            let suv = in.uv + step_dir * (micro_screen_r * frac);
+            if (suv.x > 0.002 && suv.x < 0.998 && suv.y > 0.002 && suv.y < 0.998) {
+                let sd = load_depth_uv(suv);
+                if (sd < 0.9999) {
+                    let delta = view_pos_from_depth(suv, sd) - vpos;
+                    let dist = sqrt(max(dot(delta, delta), 1e-6));
+                    let falloff = clamp(1.0 - dist / (micro_world_r * 1.4), 0.0, 1.0);
+                    let h = max(dot(vnrm, delta / dist) - 0.08, 0.0) * falloff * falloff;
+                    max_h_micro = max(max_h_micro, h);
+                }
+            }
+        }
+        for (var si = 1u; si <= 4u; si++) {
+            let frac = (f32(si) - 0.35 + 0.35 * fract(noise * 7.13 + f32(di))) / 4.0;
+            let suv = in.uv + step_dir * (mid_screen_r * frac);
             if (suv.x < 0.002 || suv.x > 0.998 || suv.y < 0.002 || suv.y > 0.998) {
                 continue;
             }
@@ -102,20 +120,53 @@ fn fs_gtao(in: VsOut) -> @location(0) vec4<f32> {
             if (sd >= 0.9999) {
                 continue;
             }
-            let spos = view_pos_from_depth(suv, sd);
-            let delta = spos - vpos;
-            let dist2 = dot(delta, delta);
-            let dist = sqrt(max(dist2, 1e-6));
-            let falloff = clamp(1.0 - dist / (world_radius * 1.45), 0.0, 1.0);
+            let delta = view_pos_from_depth(suv, sd) - vpos;
+            let dist = sqrt(max(dot(delta, delta), 1e-6));
+            let falloff = clamp(1.0 - dist / (mid_world_r * 1.45), 0.0, 1.0);
             let horizon = max(dot(vnrm, delta / dist) - 0.10, 0.0) * falloff * falloff;
-            max_horizon = max(max_horizon, horizon);
+            max_h_mid = max(max_h_mid, horizon);
         }
-        occ += max_horizon;
+        occ_micro += max_h_micro;
+        occ_mid += max_h_mid;
     }
 
-    occ = clamp((occ / f32(dir_count)) * 1.65 * u.fx_params.x, 0.0, 0.88);
-    let ao = clamp(1.0 - occ, 0.12, 1.0);
-    return vec4<f32>(ao, ao, ao, 1.0);
+    let ao_micro = 1.0 - clamp((occ_micro / f32(dir_count)) * 1.45 * u.fx_params.x, 0.0, 0.68);
+    let ao_mid = 1.0 - clamp((occ_mid / f32(dir_count)) * 1.60 * u.fx_params.x, 0.0, 0.85);
+    let ao = clamp(min(ao_mid, ao_micro * 0.55 + ao_mid * 0.45), 0.10, 1.0);
+
+    // 2. M12 Wide-Radius Upper-Hemisphere Architectural Enclosure Probe (`sky_visibility` in .g)
+    // Open outdoor scenes see sky (depth == 1.0) above -> sky_vis ~ 1.0; indoor ceilings/walls lower sky_vis naturally!
+    let wide_world_r = 3.4;
+    let wide_screen_r = clamp((wide_world_r * proj_scale) / depth_m, 0.035, 0.28);
+    var sky_occ = 0.0;
+    let sky_dirs = 6u;
+    for (var di = 0u; di < sky_dirs; di++) {
+        // Focus probes on upper hemisphere (angles -PI..0 in screen space = upward!)
+        let angle = -PI * ((f32(di) + 0.25 + 0.5 * noise) / f32(sky_dirs));
+        let step_dir = vec2<f32>(cos(angle), sin(angle)) * aspect_corr;
+        var blocked = 0.0;
+        for (var si = 1u; si <= 3u; si++) {
+            let frac = f32(si) / 3.0;
+            let suv = in.uv + step_dir * (wide_screen_r * frac);
+            if (suv.x < 0.004 || suv.x > 0.996 || suv.y < 0.004 || suv.y > 0.996) {
+                continue;
+            }
+            let sd = load_depth_uv(suv);
+            if (sd < 0.9995) {
+                let spos = view_pos_from_depth(suv, sd);
+                let delta = spos - vpos;
+                let dist = sqrt(max(dot(delta, delta), 1e-6));
+                if (dist > 0.25 && dist < 6.5) {
+                    let up_block = max(dot(vnrm, delta / dist) - 0.05, 0.0);
+                    let w_dist = clamp(1.0 - dist / 6.5, 0.15, 1.0);
+                    blocked = max(blocked, smoothstep(0.08, 0.45, up_block) * w_dist);
+                }
+            }
+        }
+        sky_occ += blocked;
+    }
+    let sky_vis = clamp(1.0 - (sky_occ / f32(sky_dirs)) * 0.72, 0.26, 1.0);
+    return vec4<f32>(ao, sky_vis, ao_micro, 1.0);
 }
 
 @fragment
@@ -127,7 +178,7 @@ fn fs_gtao_blur(in: VsOut) -> @location(0) vec4<f32> {
     let center_z = -view_pos_from_depth(in.uv, center_d).z;
     let texel = u.res_params.zw;
 
-    var sum = 0.0;
+    var sum = vec2<f32>(0.0);
     var wsum = 0.0;
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
@@ -138,10 +189,11 @@ fn fs_gtao_blur(in: VsOut) -> @location(0) vec4<f32> {
             let spatial = exp(-f32(x * x + y * y) * 0.22);
             let depth_w = exp(-dz * dz * 18.0 / max(center_z * center_z * 0.04, 0.02));
             let w = spatial * depth_w;
-            sum += textureSampleLevel(ao_src_tex, lin_sampler, suv, 0.0).r * w;
+            let s = textureSampleLevel(ao_src_tex, lin_sampler, suv, 0.0).rg;
+            sum += s * w;
             wsum += w;
         }
     }
-    let ao = clamp(sum / max(wsum, 1e-4), 0.10, 1.0);
-    return vec4<f32>(ao, ao, ao, 1.0);
+    let out_rg = clamp(sum / max(wsum, 1e-4), vec2<f32>(0.10, 0.26), vec2<f32>(1.0, 1.0));
+    return vec4<f32>(out_rg.x, out_rg.y, out_rg.x, 1.0);
 }

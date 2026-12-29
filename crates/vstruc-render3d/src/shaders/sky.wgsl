@@ -12,6 +12,8 @@ struct FrameUniforms {
     shadow_params: vec4<f32>,
     extra_params: vec4<f32>,      // x = ripples, y = starfield_intensity, z = aurora_intensity, w = lightning_flash
     extra_params2: vec4<f32>,     // x = rain_intensity, y = screen_w, z = screen_h, w = micro_detail
+    wind_params: vec4<f32>,
+    flow_params: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -117,7 +119,7 @@ fn fs_main(in: VsOut) -> FsOut {
     let world_far = frame.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
     let dir = normalize(world_far.xyz / world_far.w - frame.camera_pos.xyz);
     let t = frame.camera_pos.w;
-    var col = textureSample(env_cube, env_sampler, dir).rgb;
+    var col = textureSample(env_cube, env_sampler, dir).rgb * frame.fog_params.y;
 
     // M5 Sky Atmosphere VFX (stars, aurora, storm lightning cloud scatter)
     col += eval_starfield(dir, t, frame.extra_params.y);

@@ -5,7 +5,7 @@
 
 use crate::context::GpuContext;
 use crate::diagnostics::{TexturePackingReport, TextureResourceReport};
-use crate::material::{CpuMaterial, CpuTexture};
+use crate::material::{CpuMaterial, CpuTexture, SurfaceLayersGpu};
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use vstruc_core::{Quality3dPreset, ShadingModel3d};
@@ -49,7 +49,7 @@ impl PtAtlasBudget {
     }
 }
 
-/// Packed GPU material record read by `pathtrace.wgsl` (144 bytes = 9 × vec4).
+/// Packed GPU material record read by `pathtrace.wgsl` (272 bytes = 17 × vec4).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct GpuPtMaterial {
@@ -62,6 +62,7 @@ pub struct GpuPtMaterial {
     pub orm_rect: [f32; 4],      // [u0, v0, du, dv] in page; du == 0 => [1, 1, 1]
     pub emissive_rect: [f32; 4], // [u0, v0, du, dv] in albedo pages; du == 0 => solid white
     pub page_ids: [u32; 4],      // [albedo_page, normal_page, orm_page, emissive_page]
+    pub layers: SurfaceLayersGpu, // M11: 8 × vec4<f32> shared verbatim with Raster PBR
 }
 
 pub struct PackedPtAtlas {
@@ -226,16 +227,16 @@ fn tex_fingerprint(tex: &CpuTexture) -> u64 {
     };
     mix(&mut h, tex.width as u64);
     mix(&mut h, tex.height as u64);
+    mix(&mut h, tex.srgb as u64);
     mix(&mut h, tex.rgba.len() as u64);
-    let len = tex.rgba.len();
-    if len > 0 {
-        let step = (len / 64).max(1);
-        let mut i = 0;
-        while i < len {
-            mix(&mut h, tex.rgba[i] as u64);
-            i += step;
-        }
-        mix(&mut h, tex.rgba[len - 1] as u64);
+    // Hash the entire RGBA buffer in 8-byte chunks (~0.3ms per 4MB texture; zero stride-aliasing collisions!)
+    let mut chunks = tex.rgba.chunks_exact(8);
+    for c in &mut chunks {
+        let word = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+        mix(&mut h, word);
+    }
+    for &b in chunks.remainder() {
+        mix(&mut h, b as u64);
     }
     h
 }
@@ -582,6 +583,7 @@ pub fn pack_pt_materials_cpu(
             orm_rect: orm.rect,
             emissive_rect: ems.rect,
             page_ids: [alb.page_id, nrm.page_id, orm.page_id, ems.page_id],
+            layers: SurfaceLayersGpu::from_layers(&m.layers, m.alpha_cutoff),
         });
     }
 
@@ -596,6 +598,7 @@ pub fn pack_pt_materials_cpu(
             orm_rect: [0.0; 4],
             emissive_rect: [0.0; 4],
             page_ids: [0; 4],
+            layers: SurfaceLayersGpu::default(),
         });
     }
 

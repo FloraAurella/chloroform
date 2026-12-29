@@ -888,3 +888,114 @@ export class GeometryBudgetTracker {
     };
   }
 }
+
+/**
+ * M11: Paints a per-vertex surface mask (`COLOR_0` RGBA) onto any BufferGeometry.
+ * Convention matched identically by Raster PBR and PathTrace:
+ * - `R`: convex edge curvature (`0` leaves R/G auto-baked by Rust when both R and G are 0)
+ * - `G`: concave cavity / crease dirt mask
+ * - `B`: spatial rain exposure mask (`1.0` exposed, `0.0` dry under eaves/canopy)
+ * - `A`: overall wear/dirt layer weight (`1.0` full, `0.0` clean)
+ *
+ * `maskFn(x, y, z, nx, ny, nz)` may return:
+ * - a scalar `b` (interpreted as `[0, 0, b, 1]`, keeping automatic geometric curvature/cavity!),
+ * - an array `[r, g, b, a]`, or
+ * - an object `{ r, g, b, a }` / `{ curvature, cavity, rainExposure, weight }`.
+ */
+export function paintSurfaceMask(geometry, maskFn) {
+  if (!geometry.attributes.normal) {
+    geometry.computeVertexNormals();
+  }
+  const pos = geometry.attributes.position;
+  const nrm = geometry.attributes.normal;
+  const colors = new Float32Array(pos.count * 4);
+  const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
+    const res = maskFn(x, y, z, nx, ny, nz);
+    let r = 0, g = 0, b = 1, a = 1;
+    if (typeof res === "number") {
+      b = clamp01(res);
+    } else if (Array.isArray(res)) {
+      r = clamp01(res[0] ?? 0);
+      g = clamp01(res[1] ?? 0);
+      b = clamp01(res[2] ?? 1);
+      a = clamp01(res[3] ?? 1);
+    } else if (res && typeof res === "object") {
+      r = clamp01(res.r ?? res.curvature ?? 0);
+      g = clamp01(res.g ?? res.cavity ?? 0);
+      b = clamp01(res.b ?? res.rainExposure ?? 1);
+      a = clamp01(res.a ?? res.weight ?? 1);
+    }
+    colors[i * 4] = r;
+    colors[i * 4 + 1] = g;
+    colors[i * 4 + 2] = b;
+    colors[i * 4 + 3] = a;
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+  return geometry;
+}
+
+/**
+ * M11: Creates a Z-fighting-free Alpha-Cutout Decal patch (`road markings`, `cracks`, `posters`, `oil stains`)
+ * that conforms to either a flat wall (`plane: "xy" | "zy"`) or an undulating heightfield (`plane: "xz"` + `surface`).
+ * Works identically across both `raster_pbr` and `pathtrace` (zero fake rectangular shadows).
+ */
+export function createDecalPatch({
+  width = 1.0,
+  height = 1.0,
+  offset = 0.005,
+  segsX = 1,
+  segsZ = 1,
+  surface = null,
+  x = 0,
+  y = 0,
+  z = 0,
+  yaw = 0,
+  plane = "xz",
+  mat = null,
+  name = "decal_patch",
+} = {}) {
+  const sx = Math.max(1, Math.round(segsX));
+  const sz = Math.max(1, Math.round(segsZ));
+  let geo;
+  if (plane === "xz") {
+    geo = new THREE.PlaneGeometry(width, height, sx, sz);
+    geo.rotateX(-Math.PI * 0.5);
+    const pos = geo.attributes.position;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    for (let i = 0; i < pos.count; i++) {
+      const lx = pos.getX(i);
+      const lz = pos.getZ(i);
+      const wx = x + lx * cosY + lz * sinY;
+      const wz = z - lx * sinY + lz * cosY;
+      const baseY = surface && typeof surface.heightAt === "function" ? surface.heightAt(wx, wz) : y;
+      pos.setXYZ(i, wx, baseY + offset, wz);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+  } else {
+    geo = new THREE.PlaneGeometry(width, height, sx, sz);
+    if (plane === "zy") {
+      geo.rotateY(Math.PI * 0.5);
+      geo.translate(x + offset, y, z);
+    } else {
+      geo.translate(0, 0, offset);
+      if (Math.abs(yaw) > 1e-5) geo.rotateY(yaw);
+      geo.translate(x, y, z);
+    }
+    geo.computeVertexNormals();
+  }
+
+  if (!mat) return geo;
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export const createDecalMesh = createDecalPatch;

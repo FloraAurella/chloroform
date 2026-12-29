@@ -8,6 +8,10 @@
 
 struct PostUniforms {
     inv_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    prev_view_proj: mat4x4<f32>,
+    cam_pos_motion: vec4<f32>,  // xyz = cam_pos, w = shutter_scale (0 = off)
+    motion_cfg: vec4<f32>,      // x = sample_count, y = max_blur_px, z = 0, w = 0
     params0: vec4<f32>,         // x = exposure_mult, y = bloom_intensity, z = vignette, w = chroma_aberration
     params1: vec4<f32>,         // x = tone_map_mode, y = saturation, z = contrast, w = vibrance
     wb_grade: vec4<f32>,        // x = temperature, y = tint, z = black_lift, w = clarity
@@ -151,6 +155,55 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let g = textureSample(hdr_tex, lin_sampler, uv).g;
     let b = textureSample(hdr_tex, lin_sampler, clamp(uv - centered * ca, vec2<f32>(0.0), vec2<f32>(1.0))).b;
     var hdr = vec3<f32>(r, g, b);
+
+    // 1b. M14: Physical Shutter-Angle Depth-Aware Camera Motion Blur (shared across Raster & PathTrace)
+    let shutter_scale = post.cam_pos_motion.w;
+    if (shutter_scale > 0.001) {
+        let c_depth_m = sample_linear_depth_m(uv);
+        let ndc_xy = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+        var wp: vec3<f32>;
+        if (post.depth_cfg.y > 0.5) {
+            let p_far4 = post.inv_view_proj * vec4<f32>(ndc_xy, 1.0, 1.0);
+            let ray_d = normalize(p_far4.xyz / max(p_far4.w, 1e-6) - post.cam_pos_motion.xyz);
+            wp = post.cam_pos_motion.xyz + ray_d * min(c_depth_m, 400.0);
+        } else {
+            let max_c = vec2<i32>(i32(post.res_info.x) - 1, i32(post.res_info.y) - 1);
+            let c_i = clamp(vec2<i32>(uv * post.res_info.xy), vec2<i32>(0), max_c);
+            let raw_d = min(textureLoad(depth_tex, c_i, 0).r, 0.9999);
+            let wp4 = post.inv_view_proj * vec4<f32>(ndc_xy, raw_d, 1.0);
+            wp = wp4.xyz / max(wp4.w, 1e-6);
+        }
+        let prev_clip = post.prev_view_proj * vec4<f32>(wp, 1.0);
+        if (prev_clip.w > 0.001) {
+            let prev_ndc = prev_clip.xyz / prev_clip.w;
+            let prev_uv = vec2<f32>(prev_ndc.x * 0.5 + 0.5, 0.5 - prev_ndc.y * 0.5);
+            var vel = (uv - prev_uv) * shutter_scale;
+            let vel_px = length(vel * post.res_info.xy);
+            let max_px = post.motion_cfg.y;
+            if (vel_px > 0.35) {
+                if (vel_px > max_px) {
+                    vel *= max_px / vel_px;
+                }
+                let n_samp = clamp(i32(post.motion_cfg.x + 0.5), 4, 16);
+                let inv_nm1 = 1.0 / f32(max(n_samp - 1, 1));
+                var mb_acc = hdr;
+                var mb_w = 1.0;
+                for (var mi = 0; mi < 16; mi++) {
+                    if (mi >= n_samp) {
+                        break;
+                    }
+                    let frac = f32(mi) * inv_nm1 - 0.5;
+                    let suv = clamp(uv + vel * frac, vec2<f32>(0.0), vec2<f32>(1.0));
+                    let s_depth = sample_linear_depth_m(suv);
+                    let depth_tol = max(c_depth_m * 0.16, 0.45);
+                    let w_d = select(0.12, 1.0, abs(s_depth - c_depth_m) <= depth_tol);
+                    mb_acc += textureSampleLevel(hdr_tex, lin_sampler, suv, 0.0).rgb * w_d;
+                    mb_w += w_d;
+                }
+                hdr = mb_acc / mb_w;
+            }
+        }
+    }
 
     // 2. Depth-Based Atmospheric Aerial Perspective Grading (before optical flares so distant lights stay misty)
     let aerial_d = post.aerial_col_d.w;

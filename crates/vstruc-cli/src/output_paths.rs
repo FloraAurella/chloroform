@@ -128,7 +128,9 @@ pub fn default_inspect_output(video: &Path, explicit_project: Option<&str>) -> P
         if let Some(bucket) = parent.file_name().and_then(|s| s.to_str()) {
             if matches!(bucket, "renders" | "drafts") {
                 if let Some(project_dir) = parent.parent() {
-                    return project_dir.join("inspect").join(format!("{stem}_sheet.png"));
+                    return project_dir
+                        .join("inspect")
+                        .join(format!("{stem}_sheet.png"));
                 }
             }
         }
@@ -326,7 +328,10 @@ fn classify_legacy_entry(root: &Path, name: &str, is_dir: bool) -> Option<(PathB
     };
 
     if project == "_archive" {
-        Some((root.join("_archive").join(bucket).join(name), "archive_file"))
+        Some((
+            root.join("_archive").join(bucket).join(name),
+            "archive_file",
+        ))
     } else {
         Some((root.join(project).join(bucket).join(name), bucket))
     }
@@ -336,9 +341,7 @@ pub fn plan_organize_out(root: &Path) -> Result<Vec<OrganizeMove>> {
     if !root.exists() {
         return Ok(Vec::new());
     }
-    let mut entries: Vec<_> = std::fs::read_dir(root)?
-        .filter_map(|e| e.ok())
-        .collect();
+    let mut entries: Vec<_> = std::fs::read_dir(root)?.filter_map(|e| e.ok()).collect();
     entries.sort_by_key(|e| e.file_name());
 
     let mut moves = Vec::new();
@@ -365,9 +368,8 @@ pub fn handle_out_command(action: OutAction) -> Result<()> {
             let mut projects = Vec::new();
             let mut loose_files = Vec::new();
             if root.exists() {
-                let mut entries: Vec<_> = std::fs::read_dir(&root)?
-                    .filter_map(|e| e.ok())
-                    .collect();
+                let mut entries: Vec<_> =
+                    std::fs::read_dir(&root)?.filter_map(|e| e.ok()).collect();
                 entries.sort_by_key(|e| e.file_name());
                 for entry in entries {
                     let name = entry.file_name().to_string_lossy().to_string();
@@ -432,11 +434,7 @@ pub fn handle_out_command(action: OutAction) -> Result<()> {
                         continue;
                     }
                     std::fs::rename(&m.from, &m.to).with_context(|| {
-                        format!(
-                            "Failed moving {} -> {}",
-                            m.from.display(),
-                            m.to.display()
-                        )
+                        format!("Failed moving {} -> {}", m.from.display(), m.to.display())
                     })?;
                 }
             }
@@ -454,7 +452,12 @@ pub fn handle_out_command(action: OutAction) -> Result<()> {
                 let mut by_cat: BTreeMap<&str, usize> = BTreeMap::new();
                 for m in &report.moves {
                     *by_cat.entry(m.category.as_str()).or_default() += 1;
-                    println!("  [{:<12}] {} -> {}", m.category, m.from.display(), m.to.display());
+                    println!(
+                        "  [{:<12}] {} -> {}",
+                        m.category,
+                        m.from.display(),
+                        m.to.display()
+                    );
                 }
                 println!(
                     "\n{verb} {} item(s) ({:?}).{}",
@@ -515,7 +518,10 @@ mod tests {
         assert_eq!(draft, PathBuf::from("out/huixian_tv/drafts/tape_draft.mp4"));
 
         let sheet = default_inspect_output(&render, None);
-        assert_eq!(sheet, PathBuf::from("out/huixian_tv/inspect/tape_sheet.png"));
+        assert_eq!(
+            sheet,
+            PathBuf::from("out/huixian_tv/inspect/tape_sheet.png")
+        );
 
         let qa = default_qa_report_dir(
             Path::new("out"),
@@ -528,10 +534,7 @@ mod tests {
 
     #[test]
     fn organizes_loose_files_non_destructively() {
-        let tmp = std::env::temp_dir().join(format!(
-            "vstruc_out_org_test_{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("vstruc_out_org_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("xp-temp-123")).unwrap();
         std::fs::write(tmp.join("huixian_tv.mp4"), b"mp4").unwrap();

@@ -4,10 +4,16 @@ use crate::context::GpuContext;
 use crate::diagnostics::{
     FrameTimingReport, SceneResourceReport, TexturePackingReport, TextureResourceReport,
 };
+use crate::lighting::{
+    assign_shadow_slots, kelvin_to_linear_rgb, resolve_light, IesTablePacker, ShadowBudget,
+    SCENE_UNITS_PER_LUX,
+};
 use crate::gltf_loader::{load_gltf_asset, LoadedGltfAsset};
 use crate::ibl::{BakedIbl, IblBaker};
 use crate::look::{load_cube_lut_file, upload_gpu_lut_3d, GpuLut3d};
-use crate::material::{apply_material_override, build_material_from_spec, CpuMaterial, CpuTexture};
+use crate::material::{
+    apply_material_override, build_material_from_spec, CpuMaterial, CpuTexture, SurfaceLayersGpu,
+};
 use crate::mesh::{
     build_parametric_mesh, make_box, make_cylinder, make_plane, make_sphere, CpuMesh,
     MorphDeltaGpu, Vertex3d,
@@ -19,11 +25,11 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use vstruc_core::{
-    BlendshapeTrack, GltfAnimSpec, Light3dSpec, Object3dSpec, Primitive3dKind,
+    BlendshapeTrack, GltfAnimSpec, Light3dSpec, Object3dSpec, ObjectWorld3dSpec, Primitive3dKind,
     Render3dBackendKind, Scene3dLayerSpec, ShadingModel3d, Transform3dKeyframe,
 };
 use wgpu::util::DeviceExt;
@@ -34,7 +40,8 @@ pub struct MaterialUniformGpu {
     pub base_color: [f32; 4],
     pub emissive_uv: [f32; 4],
     pub pbr_params: [f32; 4],
-    pub shading_params: [f32; 4], // x = shading_model_id (0=pbr, 1=ocean, 2=foliage), y/z/w reserved
+    pub shading_params: [f32; 4], // x = shading_model_id (0=pbr, 1=ocean, 2=foliage, 3=terrain, 7=glass), y=clearcoat, z=cc_rough, w=transmission
+    pub layers: SurfaceLayersGpu, // M11: 8 × vec4<f32> shared verbatim with PathTrace
 }
 
 pub struct GpuMesh {
@@ -58,6 +65,63 @@ pub struct GpuMaterial {
     pub _textures: Vec<wgpu::Texture>,
 }
 
+/// M14: Spatial partition cell grouping instances within a world-space AABB for coarse frustum culling.
+#[derive(Debug, Clone)]
+pub struct SpatialChunk {
+    pub aabb_min: Vec3,
+    pub aabb_max: Vec3,
+    pub instance_indices: Vec<u32>,
+}
+
+/// Computes world-space AABB of a local `[aabb_min, aabb_max]` box transformed by `model`.
+#[inline]
+pub fn transform_aabb(aabb_min: Vec3, aabb_max: Vec3, model: Mat4) -> (Vec3, Vec3) {
+    let center = (aabb_min + aabb_max) * 0.5;
+    let ext = (aabb_max - aabb_min) * 0.5;
+    let w_center = model.transform_point3(center);
+    let ax = model.x_axis.truncate().abs() * ext.x;
+    let ay = model.y_axis.truncate().abs() * ext.y;
+    let az = model.z_axis.truncate().abs() * ext.z;
+    let w_ext = ax + ay + az;
+    (w_center - w_ext, w_center + w_ext)
+}
+
+/// Partitions a batch of instance matrices into coarse 16m×16m world-XZ spatial chunks for fast culling.
+pub fn build_spatial_chunks(
+    local_min: Vec3,
+    local_max: Vec3,
+    instances: &[Mat4],
+) -> Vec<SpatialChunk> {
+    if instances.len() < 16 {
+        return Vec::new();
+    }
+    const CELL_SIZE: f32 = 16.0;
+    let mut cells: std::collections::BTreeMap<(i32, i32), (Vec3, Vec3, Vec<u32>)> =
+        std::collections::BTreeMap::new();
+    for (idx, &m) in instances.iter().enumerate() {
+        let (wmin, wmax) = transform_aabb(local_min, local_max, m);
+        let c = (wmin + wmax) * 0.5;
+        let key = (
+            (c.x / CELL_SIZE).floor() as i32,
+            (c.z / CELL_SIZE).floor() as i32,
+        );
+        let entry = cells
+            .entry(key)
+            .or_insert_with(|| (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), Vec::new()));
+        entry.0 = entry.0.min(wmin);
+        entry.1 = entry.1.max(wmax);
+        entry.2.push(idx as u32);
+    }
+    cells
+        .into_values()
+        .map(|(aabb_min, aabb_max, instance_indices)| SpatialChunk {
+            aabb_min,
+            aabb_max,
+            instance_indices,
+        })
+        .collect()
+}
+
 pub struct PreparedStaticItem {
     pub mesh: GpuMesh,
     pub material_index: usize,
@@ -66,8 +130,13 @@ pub struct PreparedStaticItem {
     pub base_scale: [f32; 3],
     pub base_matrix: Option<Mat4>,
     pub keyframes: Vec<Transform3dKeyframe>,
+    /// M14: True hardware-instanced transforms sharing this single `GpuMesh` (empty = single instance).
+    pub instances: Vec<Mat4>,
+    /// M14: Coarse 16m×16m spatial chunks over `instances` when `instances.len() >= 16`.
+    pub spatial_chunks: Vec<SpatialChunk>,
     pub cast_shadow: bool,
     pub rain_fall_speed: f32,
+    pub world_opts: ObjectWorld3dSpec,
 }
 
 pub struct PreparedGltfPrim {
@@ -85,9 +154,13 @@ pub struct PreparedGltfObject {
     pub base_rot_deg: [f32; 3],
     pub base_scale: [f32; 3],
     pub keyframes: Vec<Transform3dKeyframe>,
+    /// M14: True hardware-instanced root transforms sharing this glTF asset (empty = single instance).
+    pub instances: Vec<Mat4>,
+    pub spatial_chunks: Vec<SpatialChunk>,
+    pub cast_shadow: bool,
     pub animation: Option<GltfAnimSpec>,
     pub blendshapes: Vec<BlendshapeTrack>,
-    pub cast_shadow: bool,
+    pub world_opts: ObjectWorld3dSpec,
 }
 
 /// M5: Immutable GPU-uploaded world assets shared across multiple shots via `Arc<PreparedWorld>`.
@@ -145,6 +218,8 @@ pub struct PreparedScene {
     /// Shot-local CPU static meshes retained for PathTrace when shot adds extra geometry.
     pub extra_cpu_static_meshes: Vec<CpuMesh>,
     pub lights: Vec<Light3dSpec>,
+    /// M12: Base directory of the scene script (for resolving external `.ies` profiles at render time).
+    pub base_dir: PathBuf,
     pub scene_center: Vec3,
     pub scene_radius: f32,
     /// Optional shot-local SAH BVH override (only built when shot adds extra geometry on top of a shared world).
@@ -248,21 +323,30 @@ impl PreparedScene {
         let mut dynamic_geometry = false;
 
         for item in self.all_static_items() {
+            let inst_count = item.instances.len().max(1);
             mesh_count += 1;
-            triangle_count += (item.mesh.index_count / 3) as usize;
-            if !item.keyframes.is_empty() || item.rain_fall_speed > 0.01 {
+            triangle_count += ((item.mesh.index_count / 3) as usize) * inst_count;
+            if !item.keyframes.is_empty()
+                || item.rain_fall_speed > 0.01
+                || item.world_opts.wind_sway.is_some()
+            {
                 dynamic_geometry = true;
             }
         }
         let mut gltf_object_count = 0usize;
         for go in self.all_gltf_objects() {
+            let inst_count = go.instances.len().max(1);
             gltf_object_count += 1;
-            if !go.keyframes.is_empty() || go.animation.is_some() || !go.blendshapes.is_empty() {
+            if !go.keyframes.is_empty()
+                || go.animation.is_some()
+                || !go.blendshapes.is_empty()
+                || go.world_opts.wind_sway.is_some()
+            {
                 dynamic_geometry = true;
             }
             for prim in &go.primitives {
                 mesh_count += 1;
-                triangle_count += (prim.mesh.index_count / 3) as usize;
+                triangle_count += ((prim.mesh.index_count / 3) as usize) * inst_count;
             }
         }
 
@@ -296,6 +380,42 @@ impl PreparedScene {
             }
         }
 
+        // M12: Resolve physical lighting photometry, unit conversions, and budgeted shadow assignment
+        let cam_pos = Vec3::from_array(
+            self.spec
+                .camera
+                .keyframes
+                .first()
+                .map(|k| k.pos)
+                .unwrap_or(self.spec.camera.pos),
+        );
+        let cam_tgt = Vec3::from_array(
+            self.spec
+                .camera
+                .keyframes
+                .first()
+                .map(|k| k.target)
+                .unwrap_or(self.spec.camera.target),
+        );
+        let cam_fwd = (cam_tgt - cam_pos).normalize_or(Vec3::NEG_Z);
+        let active_lights = select_active_lights(&self.lights, cam_pos, cam_fwd, 32);
+        let mut ies_packer = IesTablePacker::new();
+        let mut resolved_lights: Vec<_> = active_lights
+            .iter()
+            .enumerate()
+            .map(|(i, l)| resolve_light(l, i, 0.0, 0.0, 0.0, &self.base_dir, &mut ies_packer))
+            .collect();
+        let budget = ShadowBudget::for_quality(self.spec.quality);
+        let alloc = assign_shadow_slots(&mut resolved_lights, cam_pos, cam_fwd, budget);
+        for rl in &resolved_lights {
+            if let Some(ies) = &rl.report.ies_profile {
+                if ies.starts_with("fallback_uniform:") || ies.starts_with("over_budget:") {
+                    warnings.push(format!("light[{}] ies: {ies}", rl.index));
+                }
+            }
+        }
+        let light_reports = resolved_lights.into_iter().map(|r| r.report).collect();
+
         SceneResourceReport {
             scene_id: scene_id.into(),
             world_id: self.spec.world_id.clone(),
@@ -317,6 +437,8 @@ impl PreparedScene {
             textures,
             packing,
             ibl: self.ibl().report.clone(),
+            lights: light_reports,
+            shadow_budget: alloc.budget_report,
             warnings,
         }
     }
@@ -338,46 +460,78 @@ pub fn select_active_lights(
         .enumerate()
         .map(|(i, l)| {
             let score = match l {
-                Light3dSpec::Directional { intensity, .. } => 1e9 + *intensity,
+                Light3dSpec::Directional {
+                    intensity, lux, ..
+                } => {
+                    let eff = lux.map(|lx| lx * SCENE_UNITS_PER_LUX).unwrap_or(*intensity);
+                    1e9 + eff
+                }
                 Light3dSpec::Spot {
                     pos,
                     intensity,
+                    lumens,
+                    candela,
+                    outer_cone_deg,
                     range,
                     ..
                 } => {
+                    let outer_rad = outer_cone_deg.clamp(5.0, 82.0).to_radians();
+                    let omega = (2.0 * std::f32::consts::PI * (1.0 - outer_rad.cos())).max(0.05);
+                    let eff = candela
+                        .map(|c| c * SCENE_UNITS_PER_LUX)
+                        .or_else(|| lumens.map(|lm| (lm / omega) * SCENE_UNITS_PER_LUX))
+                        .unwrap_or(*intensity);
                     let v = Vec3::from_array(*pos) - cam_pos;
                     let d = v.length().max(0.25);
                     let fwd_dot = if d > 0.01 { v.dot(cam_fwd) / d } else { 1.0 };
                     let dir_bonus = if fwd_dot > -0.15 { 1.45 } else { 0.55 };
                     let range_bonus = if d < *range * 1.2 { 1.35 } else { 0.4 };
-                    (*intensity * 3.5 / (1.0 + d * d * 0.04)) * dir_bonus * range_bonus
+                    (eff * 3.5 / (1.0 + d * d * 0.04)) * dir_bonus * range_bonus
                 }
                 Light3dSpec::AreaRect {
                     pos,
                     width,
                     height,
                     intensity,
+                    lumens,
+                    nits,
                     ..
                 } => {
+                    let area = (width.max(0.05) * height.max(0.05)).max(0.01);
+                    let eff = nits
+                        .map(|n| n * SCENE_UNITS_PER_LUX)
+                        .or_else(|| {
+                            lumens.map(|lm| (lm / (std::f32::consts::PI * area)) * SCENE_UNITS_PER_LUX)
+                        })
+                        .unwrap_or(*intensity);
                     let v = Vec3::from_array(*pos) - cam_pos;
                     let d = v.length().max(0.25);
                     let fwd_dot = if d > 0.01 { v.dot(cam_fwd) / d } else { 1.0 };
                     let dir_bonus = if fwd_dot > -0.2 { 1.4 } else { 0.6 };
-                    let area = (width.max(0.1) * height.max(0.1)).sqrt();
-                    (*intensity * area * 2.8 / (1.0 + d * d * 0.05)) * dir_bonus
+                    (eff * area.sqrt() * 2.8 / (1.0 + d * d * 0.05)) * dir_bonus
                 }
                 Light3dSpec::Point {
                     pos,
                     intensity,
+                    lumens,
+                    candela,
                     range,
                     ..
                 } => {
+                    let eff = candela
+                        .map(|c| c * SCENE_UNITS_PER_LUX)
+                        .or_else(|| {
+                            lumens.map(|lm| {
+                                (lm / (4.0 * std::f32::consts::PI)) * SCENE_UNITS_PER_LUX
+                            })
+                        })
+                        .unwrap_or(*intensity);
                     let v = Vec3::from_array(*pos) - cam_pos;
                     let d = v.length().max(0.25);
                     let fwd_dot = if d > 0.01 { v.dot(cam_fwd) / d } else { 1.0 };
                     let dir_bonus = if fwd_dot > -0.2 { 1.35 } else { 0.5 };
                     let range_bonus = if d < *range * 1.15 { 1.5 } else { 0.35 };
-                    (*intensity / (1.0 + d * d * 0.07)) * dir_bonus * range_bonus
+                    (eff / (1.0 + d * d * 0.07)) * dir_bonus * range_bonus
                 }
             };
             (i, score)
@@ -598,6 +752,7 @@ pub fn upload_gpu_material(
             mat.clearcoat_roughness,
             mat.transmission,
         ],
+        layers: SurfaceLayersGpu::from_layers(&mat.layers, mat.alpha_cutoff),
     };
     let uniform_buf = ctx
         .device
@@ -755,6 +910,7 @@ fn upload_objects_list(
                 instances,
                 material,
                 cast_shadow,
+                world_opts,
             } => {
                 let cpu_mat = build_material_from_spec(format!("prim_{oi}"), material, base_dir)?;
                 let mat_idx = mat_index_offset + materials.len();
@@ -768,50 +924,47 @@ fn upload_objects_list(
                     Primitive3dKind::Sphere => make_sphere(0.5, 36, 54),
                     Primitive3dKind::Cylinder => make_cylinder(0.5, 0.5, 1.0, 36),
                 };
-                if instances.is_empty() {
-                    static_items.push(PreparedStaticItem {
-                        mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
-                        material_index: mat_idx,
-                        base_pos: *pos,
-                        base_rot_deg: *rot_deg,
-                        base_scale: *scale,
-                        base_matrix: None,
-                        keyframes: keyframes.clone(),
-                        cast_shadow: *cast_shadow,
-                        rain_fall_speed: 0.0,
-                    });
-                    if need_pt_cpu {
-                        cpu_static_meshes.push(cpu_mesh);
-                    }
-                } else {
-                    for inst in instances {
-                        static_items.push(PreparedStaticItem {
-                            mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
-                            material_index: mat_idx,
-                            base_pos: [
+                let gpu_mesh = upload_gpu_mesh(&ctx.device, &cpu_mesh);
+                let inst_mats: Vec<Mat4> = instances
+                    .iter()
+                    .map(|inst| {
+                        crate::math::compose_trs(
+                            [
                                 pos[0] + inst.pos[0],
                                 pos[1] + inst.pos[1],
                                 pos[2] + inst.pos[2],
                             ],
-                            base_rot_deg: [
+                            [
                                 rot_deg[0] + inst.rot_deg[0],
                                 rot_deg[1] + inst.rot_deg[1],
                                 rot_deg[2] + inst.rot_deg[2],
                             ],
-                            base_scale: [
+                            [
                                 scale[0] * inst.scale[0],
                                 scale[1] * inst.scale[1],
                                 scale[2] * inst.scale[2],
                             ],
-                            base_matrix: None,
-                            keyframes: Vec::new(),
-                            cast_shadow: *cast_shadow,
-                            rain_fall_speed: 0.0,
-                        });
-                        if need_pt_cpu {
-                            cpu_static_meshes.push(cpu_mesh.clone());
-                        }
-                    }
+                        )
+                    })
+                    .collect();
+                let spatial_chunks =
+                    build_spatial_chunks(gpu_mesh.aabb_min, gpu_mesh.aabb_max, &inst_mats);
+                static_items.push(PreparedStaticItem {
+                    mesh: gpu_mesh,
+                    material_index: mat_idx,
+                    base_pos: *pos,
+                    base_rot_deg: *rot_deg,
+                    base_scale: *scale,
+                    base_matrix: None,
+                    keyframes: keyframes.clone(),
+                    instances: inst_mats,
+                    spatial_chunks,
+                    cast_shadow: *cast_shadow,
+                    rain_fall_speed: 0.0,
+                    world_opts: world_opts.clone(),
+                });
+                if need_pt_cpu {
+                    cpu_static_meshes.push(cpu_mesh);
                 }
             }
             Object3dSpec::Parametric {
@@ -823,6 +976,7 @@ fn upload_objects_list(
                 instances,
                 material,
                 cast_shadow,
+                world_opts,
             } => {
                 let cpu_mat = build_material_from_spec(format!("param_{oi}"), material, base_dir)?;
                 let mat_idx = mat_index_offset + materials.len();
@@ -831,50 +985,47 @@ fn upload_objects_list(
                     cpu_materials.push(cpu_mat);
                 }
                 let cpu_mesh = build_parametric_mesh(shape);
-                if instances.is_empty() {
-                    static_items.push(PreparedStaticItem {
-                        mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
-                        material_index: mat_idx,
-                        base_pos: *pos,
-                        base_rot_deg: *rot_deg,
-                        base_scale: *scale,
-                        base_matrix: None,
-                        keyframes: keyframes.clone(),
-                        cast_shadow: *cast_shadow,
-                        rain_fall_speed: 0.0,
-                    });
-                    if need_pt_cpu {
-                        cpu_static_meshes.push(cpu_mesh);
-                    }
-                } else {
-                    for inst in instances {
-                        static_items.push(PreparedStaticItem {
-                            mesh: upload_gpu_mesh(&ctx.device, &cpu_mesh),
-                            material_index: mat_idx,
-                            base_pos: [
+                let gpu_mesh = upload_gpu_mesh(&ctx.device, &cpu_mesh);
+                let inst_mats: Vec<Mat4> = instances
+                    .iter()
+                    .map(|inst| {
+                        crate::math::compose_trs(
+                            [
                                 pos[0] + inst.pos[0],
                                 pos[1] + inst.pos[1],
                                 pos[2] + inst.pos[2],
                             ],
-                            base_rot_deg: [
+                            [
                                 rot_deg[0] + inst.rot_deg[0],
                                 rot_deg[1] + inst.rot_deg[1],
                                 rot_deg[2] + inst.rot_deg[2],
                             ],
-                            base_scale: [
+                            [
                                 scale[0] * inst.scale[0],
                                 scale[1] * inst.scale[1],
                                 scale[2] * inst.scale[2],
                             ],
-                            base_matrix: None,
-                            keyframes: Vec::new(),
-                            cast_shadow: *cast_shadow,
-                            rain_fall_speed: 0.0,
-                        });
-                        if need_pt_cpu {
-                            cpu_static_meshes.push(cpu_mesh.clone());
-                        }
-                    }
+                        )
+                    })
+                    .collect();
+                let spatial_chunks =
+                    build_spatial_chunks(gpu_mesh.aabb_min, gpu_mesh.aabb_max, &inst_mats);
+                static_items.push(PreparedStaticItem {
+                    mesh: gpu_mesh,
+                    material_index: mat_idx,
+                    base_pos: *pos,
+                    base_rot_deg: *rot_deg,
+                    base_scale: *scale,
+                    base_matrix: None,
+                    keyframes: keyframes.clone(),
+                    instances: inst_mats,
+                    spatial_chunks,
+                    cast_shadow: *cast_shadow,
+                    rain_fall_speed: 0.0,
+                    world_opts: world_opts.clone(),
+                });
+                if need_pt_cpu {
+                    cpu_static_meshes.push(cpu_mesh);
                 }
             }
             Object3dSpec::Gltf {
@@ -883,10 +1034,12 @@ fn upload_objects_list(
                 rot_deg,
                 scale,
                 keyframes,
+                instances,
                 animation,
                 blendshapes,
                 material_overrides,
                 cast_shadow,
+                world_opts,
             } => {
                 let resolved = if path.is_absolute() {
                     path.clone()
@@ -910,15 +1063,47 @@ fn upload_objects_list(
                     }
                 }
                 let mut prims = Vec::with_capacity(asset.primitives.len());
+                let mut combined_min = Vec3::splat(f32::INFINITY);
+                let mut combined_max = Vec3::splat(f32::NEG_INFINITY);
                 for prim in &asset.primitives {
+                    let gm = upload_gpu_mesh(&ctx.device, &prim.mesh);
+                    combined_min = combined_min.min(gm.aabb_min);
+                    combined_max = combined_max.max(gm.aabb_max);
                     prims.push(PreparedGltfPrim {
-                        mesh: upload_gpu_mesh(&ctx.device, &prim.mesh),
+                        mesh: gm,
                         material_index: mat_offset + prim.material_index,
                         node_index: prim.node_index,
                         skin_index: prim.skin_index,
                         default_morph_weights: prim.default_morph_weights.clone(),
                     });
                 }
+                if !combined_min.x.is_finite() {
+                    combined_min = Vec3::splat(-0.5);
+                    combined_max = Vec3::splat(0.5);
+                }
+                let inst_mats: Vec<Mat4> = instances
+                    .iter()
+                    .map(|inst| {
+                        crate::math::compose_trs(
+                            [
+                                pos[0] + inst.pos[0],
+                                pos[1] + inst.pos[1],
+                                pos[2] + inst.pos[2],
+                            ],
+                            [
+                                rot_deg[0] + inst.rot_deg[0],
+                                rot_deg[1] + inst.rot_deg[1],
+                                rot_deg[2] + inst.rot_deg[2],
+                            ],
+                            [
+                                scale[0] * inst.scale[0],
+                                scale[1] * inst.scale[1],
+                                scale[2] * inst.scale[2],
+                            ],
+                        )
+                    })
+                    .collect();
+                let spatial_chunks = build_spatial_chunks(combined_min, combined_max, &inst_mats);
                 gltf_objects.push(PreparedGltfObject {
                     asset,
                     primitives: prims,
@@ -926,9 +1111,12 @@ fn upload_objects_list(
                     base_rot_deg: *rot_deg,
                     base_scale: *scale,
                     keyframes: keyframes.clone(),
+                    instances: inst_mats,
+                    spatial_chunks,
                     animation: animation.clone(),
                     blendshapes: blendshapes.clone(),
                     cast_shadow: *cast_shadow,
+                    world_opts: world_opts.clone(),
                 });
             }
         }
@@ -1044,7 +1232,11 @@ pub fn prepare_scene(
             direction: [-0.45, -0.82, -0.35],
             color: [1.0, 0.96, 0.90],
             intensity: 3.0,
+            lux: None,
+            temperature_k: None,
+            angular_diameter_deg: None,
             cast_shadow: true,
+            shadow_priority: None,
         });
     }
 
@@ -1064,7 +1256,11 @@ pub fn prepare_scene(
             height,
             color,
             intensity,
+            lumens,
+            nits,
+            temperature_k,
             visible: true,
+            ..
         } = l
         {
             let p = Vec3::from_array(*pos);
@@ -1079,11 +1275,22 @@ pub fn prepare_scene(
                 v_ax.extend(0.0),
                 p.extend(1.0),
             );
-            let em_scale = (intensity * 0.35).clamp(1.2, 8.0);
+            let area = (width.max(0.05) * height.max(0.05)).max(0.01);
+            let eff_int = nits
+                .map(|n| n * SCENE_UNITS_PER_LUX)
+                .or_else(|| {
+                    lumens.map(|lm| (lm / (std::f32::consts::PI * area)) * SCENE_UNITS_PER_LUX)
+                })
+                .unwrap_or(*intensity);
+            let t_rgb = temperature_k
+                .map(kelvin_to_linear_rgb)
+                .unwrap_or([1.0, 1.0, 1.0]);
+            let c_eff = [color[0] * t_rgb[0], color[1] * t_rgb[1], color[2] * t_rgb[2]];
+            let em_scale = (eff_int * 0.35).clamp(1.2, 8.0);
             let panel_mat = CpuMaterial {
                 name: format!("area_rect_panel_{li}"),
-                base_color: [color[0], color[1], color[2], 1.0],
-                emissive: [color[0] * em_scale, color[1] * em_scale, color[2] * em_scale],
+                base_color: [c_eff[0], c_eff[1], c_eff[2], 1.0],
+                emissive: [c_eff[0] * em_scale, c_eff[1] * em_scale, c_eff[2] * em_scale],
                 roughness: 0.25,
                 ..CpuMaterial::default()
             };
@@ -1101,8 +1308,11 @@ pub fn prepare_scene(
                 base_scale: [1.0; 3],
                 base_matrix: Some(rot),
                 keyframes: Vec::new(),
+                instances: Vec::new(),
+                spatial_chunks: Vec::new(),
                 cast_shadow: false,
                 rain_fall_speed: 0.0,
+                world_opts: Default::default(),
             });
             if need_pt_cpu {
                 extra_cpu_static_meshes.push(quad);
@@ -1169,6 +1379,7 @@ pub fn prepare_scene(
         extra_cpu_materials,
         extra_cpu_static_meshes,
         lights,
+        base_dir: base_dir.to_path_buf(),
         scene_center: focus,
         scene_radius: radius,
         pathtrace_override: None,
@@ -1241,8 +1452,11 @@ fn build_prepared_world(
                     base_scale: [1.0; 3],
                     base_matrix: Some(item.transform),
                     keyframes: Vec::new(),
+                    instances: Vec::new(),
+                    spatial_chunks: Vec::new(),
                     cast_shadow: item.cast_shadow,
                     rain_fall_speed: item.rain_fall_speed,
+                    world_opts: Default::default(),
                 });
                 if need_pt_cpu {
                     cpu_static_meshes.push(item.mesh);

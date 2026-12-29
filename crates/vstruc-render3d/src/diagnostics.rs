@@ -227,14 +227,277 @@ pub struct FrameTimingReport {
     pub cache_lookup_ms: f64,
     pub ibl_ms: f64,
     pub bvh_ms: f64,
+    #[serde(default)]
+    pub bvh_refit_ms: f64,
+    #[serde(default)]
+    pub bvh_rebuild_count: u32,
+    #[serde(default)]
+    pub bvh_refit_count: u32,
     pub texture_pack_ms: f64,
     pub render_submit_ms: f64,
     pub gpu_wait_ms: f64,
+    #[serde(default)]
+    pub spp_requested: u32,
+    #[serde(default)]
+    pub spp_effective_avg: f32,
+    #[serde(default)]
+    pub spp_chunks: u32,
+    #[serde(default)]
+    pub spp_chunk_ms: Vec<f64>,
+    #[serde(default)]
+    pub temporal_enabled: bool,
+    #[serde(default)]
+    pub temporal_history_reset: bool,
+    #[serde(default)]
+    pub temporal_valid_ratio: f32,
     pub denoise_ms: f64,
     pub screen_fx_ms: f64,
     pub post_ms: f64,
     pub readback_ms: f64,
     pub total_ms: f64,
+    /// M14: Large-world draw call, GPU instancing, culling, LOD, and peak process RSS telemetry.
+    #[serde(default)]
+    pub draw_calls: u32,
+    #[serde(default)]
+    pub instances_total: u32,
+    #[serde(default)]
+    pub instances_visible: u32,
+    #[serde(default)]
+    pub culled_frustum: u32,
+    #[serde(default)]
+    pub culled_distance_lod: u32,
+    #[serde(default)]
+    pub culled_screen_size: u32,
+    #[serde(default)]
+    pub peak_rss_mb: f64,
+}
+
+/// M14/M15: Aggregated multi-frame performance & memory statistics for diagnostic & acceptance reports.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TimingSummaryStats {
+    pub frame_count: usize,
+    pub cold_prepare_ms: f64,
+    pub world_cache_hits: usize,
+    pub frame_mean_ms: f64,
+    pub frame_p50_ms: f64,
+    pub frame_p95_ms: f64,
+    pub peak_rss_mb: f64,
+    pub avg_draw_calls: f64,
+    pub avg_instances_visible: f64,
+    pub avg_culled_total: f64,
+}
+
+/// Queries the current process peak resident set size (RSS) in MiB using OS `getrusage`.
+#[cfg(unix)]
+pub fn current_peak_rss_mb() -> f64 {
+    #[repr(C)]
+    struct TimeVal {
+        tv_sec: i64,
+        tv_usec: i64,
+    }
+    #[repr(C)]
+    struct RUsage {
+        ru_utime: TimeVal,
+        ru_stime: TimeVal,
+        ru_maxrss: i64,
+        _rest: [i64; 13],
+    }
+    extern "C" {
+        fn getrusage(who: i32, usage: *mut RUsage) -> i32;
+    }
+    const RUSAGE_SELF: i32 = 0;
+    let mut ru = std::mem::MaybeUninit::<RUsage>::zeroed();
+    let rc = unsafe { getrusage(RUSAGE_SELF, ru.as_mut_ptr()) };
+    if rc != 0 {
+        return 0.0;
+    }
+    let maxrss = unsafe { ru.assume_init().ru_maxrss }.max(0) as f64;
+    // On macOS/BSD ru_maxrss is in bytes; on Linux it is in KiB.
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+    let mb = maxrss / (1024.0 * 1024.0);
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
+    let mb = maxrss / 1024.0;
+    (mb * 100.0).round() / 100.0
+}
+
+#[cfg(not(unix))]
+pub fn current_peak_rss_mb() -> f64 {
+    0.0
+}
+
+/// Computes P50/Mean/P95 render times, peak RSS, and average culling stats across a sequence of frames.
+pub fn summarize_timings(
+    frames: &[FrameTimingReport],
+    world_cache_hits: usize,
+) -> TimingSummaryStats {
+    if frames.is_empty() {
+        return TimingSummaryStats {
+            world_cache_hits,
+            peak_rss_mb: current_peak_rss_mb(),
+            ..Default::default()
+        };
+    }
+    let mut totals: Vec<f64> = frames.iter().map(|f| f.total_ms).collect();
+    totals.sort_by(|a, b| a.total_cmp(b));
+    let n = totals.len();
+    let mean = totals.iter().sum::<f64>() / n as f64;
+    let p50 = totals[n / 2];
+    let p95_idx = ((n as f64 * 0.95).ceil() as usize)
+        .saturating_sub(1)
+        .min(n - 1);
+    let p95 = totals[p95_idx];
+    let cold_prepare_ms = frames.iter().map(|f| f.prepare_ms).fold(0.0f64, f64::max);
+    let peak_rss_mb = frames
+        .iter()
+        .map(|f| f.peak_rss_mb)
+        .fold(current_peak_rss_mb(), f64::max);
+    let avg_draw_calls =
+        frames.iter().map(|f| f.draw_calls as f64).sum::<f64>() / n as f64;
+    let avg_instances_visible =
+        frames.iter().map(|f| f.instances_visible as f64).sum::<f64>() / n as f64;
+    let avg_culled_total = frames
+        .iter()
+        .map(|f| (f.culled_frustum + f.culled_distance_lod + f.culled_screen_size) as f64)
+        .sum::<f64>()
+        / n as f64;
+
+    TimingSummaryStats {
+        frame_count: n,
+        cold_prepare_ms: (cold_prepare_ms * 100.0).round() / 100.0,
+        world_cache_hits,
+        frame_mean_ms: (mean * 100.0).round() / 100.0,
+        frame_p50_ms: (p50 * 100.0).round() / 100.0,
+        frame_p95_ms: (p95 * 100.0).round() / 100.0,
+        peak_rss_mb: (peak_rss_mb * 100.0).round() / 100.0,
+        avg_draw_calls: (avg_draw_calls * 100.0).round() / 100.0,
+        avg_instances_visible: (avg_instances_visible * 100.0).round() / 100.0,
+        avg_culled_total: (avg_culled_total * 100.0).round() / 100.0,
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LightDiagnosticReport {
+    pub index: usize,
+    pub kind: String,
+    pub input_unit: String,
+    pub input_value: f32,
+    pub resolved_physical_value: f32,
+    pub resolved_physical_unit: String,
+    pub scene_intensity: f32,
+    pub conversion_note: String,
+    pub temperature_k: Option<f32>,
+    pub resolved_rgb: [f32; 3],
+    pub radius_m: f32,
+    pub area_m2: Option<f32>,
+    pub attenuation_model: String,
+    pub ies_profile: Option<String>,
+    pub cast_shadow_requested: bool,
+    pub shadow_budget_assigned: String,
+    pub shadow_skip_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ShadowBudgetReport {
+    pub csm_cascades_used: usize,
+    pub csm_cascades_max: usize,
+    pub csm_resolution: u32,
+    pub local_slots_used: usize,
+    pub local_slots_max: usize,
+    pub local_resolution: u32,
+    pub point_slots_used: usize,
+    pub point_slots_max: usize,
+    pub point_resolution: u32,
+    pub skipped_casters: usize,
+}
+
+/// M12: Quantitative neutral-frame parity metric comparing `raster_pbr` vs `pathtrace` reference.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BackendParityMetric {
+    pub shot_id: String,
+    pub timestamp_sec: f32,
+    pub width: u32,
+    pub height: u32,
+    pub pathtrace_spp: u32,
+    pub rgb_rmse: f64,
+    pub rgb_mae: f64,
+    pub luma_rmse: f64,
+    pub raster_mean_luma: f64,
+    pub pathtrace_mean_luma: f64,
+    pub luma_ratio: f64,
+    pub dark_region_mae: f64,
+    pub bright_region_mae: f64,
+}
+
+/// Computes per-pixel sRGB and luma parity metrics between two same-size RGBA8 neutral beauty frames.
+pub fn compute_rgba_parity_metric(
+    shot_id: impl Into<String>,
+    timestamp_sec: f32,
+    width: u32,
+    height: u32,
+    pathtrace_spp: u32,
+    raster_rgba: &[u8],
+    pathtrace_rgba: &[u8],
+) -> BackendParityMetric {
+    let n_px = (raster_rgba.len().min(pathtrace_rgba.len()) / 4).max(1);
+    let mut rgb_sq = 0.0f64;
+    let mut rgb_abs = 0.0f64;
+    let mut luma_sq = 0.0f64;
+    let mut r_luma_sum = 0.0f64;
+    let mut p_luma_sum = 0.0f64;
+    let mut dark_abs = 0.0f64;
+    let mut dark_n = 0usize;
+    let mut bright_abs = 0.0f64;
+    let mut bright_n = 0usize;
+
+    for i in 0..n_px {
+        let o = i * 4;
+        let rr = raster_rgba[o] as f64 / 255.0;
+        let rg = raster_rgba[o + 1] as f64 / 255.0;
+        let rb = raster_rgba[o + 2] as f64 / 255.0;
+        let pr = pathtrace_rgba[o] as f64 / 255.0;
+        let pg = pathtrace_rgba[o + 1] as f64 / 255.0;
+        let pb = pathtrace_rgba[o + 2] as f64 / 255.0;
+
+        let dr = rr - pr;
+        let dg = rg - pg;
+        let db = rb - pb;
+        rgb_sq += (dr * dr + dg * dg + db * db) / 3.0;
+        let px_mae = (dr.abs() + dg.abs() + db.abs()) / 3.0;
+        rgb_abs += px_mae;
+
+        let rl = 0.2126 * rr + 0.7152 * rg + 0.0722 * rb;
+        let pl = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+        r_luma_sum += rl;
+        p_luma_sum += pl;
+        luma_sq += (rl - pl) * (rl - pl);
+
+        if pl < 0.25 {
+            dark_abs += (rl - pl).abs();
+            dark_n += 1;
+        } else if pl > 0.55 {
+            bright_abs += (rl - pl).abs();
+            bright_n += 1;
+        }
+    }
+
+    let nf = n_px as f64;
+    let raster_mean_luma = r_luma_sum / nf;
+    let pathtrace_mean_luma = p_luma_sum / nf;
+    BackendParityMetric {
+        shot_id: shot_id.into(),
+        timestamp_sec,
+        width,
+        height,
+        pathtrace_spp,
+        rgb_rmse: (rgb_sq / nf).sqrt(),
+        rgb_mae: rgb_abs / nf,
+        luma_rmse: (luma_sq / nf).sqrt(),
+        raster_mean_luma,
+        pathtrace_mean_luma,
+        luma_ratio: raster_mean_luma / pathtrace_mean_luma.max(1e-5),
+        dark_region_mae: if dark_n > 0 { dark_abs / dark_n as f64 } else { 0.0 },
+        bright_region_mae: if bright_n > 0 { bright_abs / bright_n as f64 } else { 0.0 },
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -256,6 +519,10 @@ pub struct SceneResourceReport {
     pub textures: Vec<TextureResourceReport>,
     pub packing: Vec<TexturePackingReport>,
     pub ibl: IblReport,
+    #[serde(default)]
+    pub lights: Vec<LightDiagnosticReport>,
+    #[serde(default)]
+    pub shadow_budget: ShadowBudgetReport,
     pub warnings: Vec<String>,
 }
 
@@ -392,6 +659,8 @@ mod tests {
                 bake_ms: 12.5,
                 fallback_reason: None,
             },
+            lights: Vec::new(),
+            shadow_budget: ShadowBudgetReport::default(),
             warnings: Vec::new(),
         };
         let json = serde_json::to_string_pretty(&rep).expect("serialize");

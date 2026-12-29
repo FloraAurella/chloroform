@@ -26,6 +26,7 @@ pub struct ScreenFxUniformsGpu {
     pub fx_params: [f32; 4],
     pub dof_params: [f32; 4],
     pub clip_planes: [f32; 4],
+    pub wind_flow: [f32; 4],
 }
 
 pub struct ScreenFxTargets {
@@ -376,15 +377,15 @@ impl ScreenFxPipeline {
             wgpu::TextureFormat::Rgba16Float,
         );
 
-        // 4. Volumetric + Composite Layout & Pipelines
+        // 4. Volumetric + Composite Layout & Pipelines (M12 multi-shadow arrays + IES + Albedo/Metallic)
         let vol_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("m2-vol-bgl"),
             entries: &[
                 u_entry(0),
                 u_entry(1),
                 tex_unfilterable_entry(2),
-                tex_depth_entry(3),
-                tex_depth_entry(4),
+                tex_depth_array_entry(3),
+                tex_depth_array_entry(4),
                 cmp_sampler_entry(5),
                 tex_f_entry(6),
                 tex_f_entry(7),
@@ -392,6 +393,11 @@ impl ScreenFxPipeline {
                 tex_f_entry(9),
                 sampler_entry(10),
                 tex_f_entry(11),
+                tex_depth_array_entry(12),
+                u_entry(13),
+                u_entry(14),
+                tex_f_entry(15),
+                tex_f_entry(16),
             ],
         });
         let vol_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -519,12 +525,16 @@ impl ScreenFxPipeline {
         encoder: &mut wgpu::CommandEncoder,
         uniforms: &ScreenFxUniformsGpu,
         lights_ubuf: &wgpu::Buffer,
+        shadow_data_ubuf: &wgpu::Buffer,
+        ies_lut_ubuf: &wgpu::Buffer,
         is_msaa: bool,
         src_depth_view: &wgpu::TextureView,
         hdr_resolve_view: &wgpu::TextureView,
         normal_rough_view: &wgpu::TextureView,
-        dir_shadow_view: &wgpu::TextureView,
-        spot_shadow_view: &wgpu::TextureView,
+        albedo_metallic_view: &wgpu::TextureView,
+        dir_csm_array_view: &wgpu::TextureView,
+        local_shadow_array_view: &wgpu::TextureView,
+        point_shadow_array_view: &wgpu::TextureView,
         shadow_sampler: &wgpu::Sampler,
         targets: &'a ScreenFxTargets,
     ) -> (&'a wgpu::Texture, &'a wgpu::TextureView) {
@@ -748,11 +758,11 @@ impl ScreenFxPipeline {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(dir_shadow_view),
+                    resource: wgpu::BindingResource::TextureView(dir_csm_array_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::TextureView(spot_shadow_view),
+                    resource: wgpu::BindingResource::TextureView(local_shadow_array_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
@@ -782,6 +792,26 @@ impl ScreenFxPipeline {
                     binding: 11,
                     resource: wgpu::BindingResource::TextureView(&self.dummy_rgba16_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: wgpu::BindingResource::TextureView(point_shadow_array_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: shadow_data_ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 14,
+                    resource: ies_lut_ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 15,
+                    resource: wgpu::BindingResource::TextureView(albedo_metallic_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: wgpu::BindingResource::TextureView(normal_rough_view),
+                },
             ],
         });
         run_fs_pass(
@@ -792,7 +822,7 @@ impl ScreenFxPipeline {
             &targets.vol_half_view,
         );
 
-        // 5. Full-Res Composite (HDR * Multi-Bounce GTAO * Contact Shadows + SSGI + SSR + Volumetric)
+        // 5. Full-Res Composite (HDR * Multi-Bounce GTAO * SkyVis * Contact Shadows + SSGI + F0-Tinted SSR + Volumetric)
         let comp_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("m2-comp-bg"),
             layout: &self.vol_bgl,
@@ -811,11 +841,11 @@ impl ScreenFxPipeline {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(dir_shadow_view),
+                    resource: wgpu::BindingResource::TextureView(dir_csm_array_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::TextureView(spot_shadow_view),
+                    resource: wgpu::BindingResource::TextureView(local_shadow_array_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
@@ -844,6 +874,26 @@ impl ScreenFxPipeline {
                 wgpu::BindGroupEntry {
                     binding: 11,
                     resource: wgpu::BindingResource::TextureView(&targets.ssgi_blur_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: wgpu::BindingResource::TextureView(point_shadow_array_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: shadow_data_ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 14,
+                    resource: ies_lut_ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 15,
+                    resource: wgpu::BindingResource::TextureView(albedo_metallic_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: wgpu::BindingResource::TextureView(normal_rough_view),
                 },
             ],
         });
@@ -952,13 +1002,13 @@ fn tex_unfilterable_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn tex_depth_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+fn tex_depth_array_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
-            view_dimension: wgpu::TextureViewDimension::D2,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
             multisampled: false,
         },
         count: None,

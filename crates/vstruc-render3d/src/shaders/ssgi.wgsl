@@ -19,6 +19,7 @@ struct ScreenFxUniforms {
     fx_params: vec4<f32>,
     dof_params: vec4<f32>,
     clip_planes: vec4<f32>,
+    wind_flow: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: ScreenFxUniforms;
@@ -92,20 +93,24 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
     let wp = world_pos_from_depth(in.uv, d0);
     let onb = build_onb(n);
 
-    let ray_count = select(6u, 4u, u.clip_planes.z < 0.5);
-    let steps = 5u;
+    let ray_count = select(8u, 4u, u.clip_planes.z < 0.5);
+    let steps = 6u;
     let noise = ign(in.pos.xy);
+    let noise2 = ign(in.pos.xy + vec2<f32>(17.3, 31.7));
     var gi_accum = vec3<f32>(0.0);
 
     for (var ri = 0u; ri < ray_count; ri++) {
-        let phi = (f32(ri) + noise) * (2.0 * PI / f32(ray_count));
-        let elev = 0.35 + 0.55 * fract(noise * 7.13 + f32(ri) * 0.618034);
+        // Golden-ratio + IGN stratified hemisphere sampling (eliminates discrete radial fan spokes!)
+        let u1 = fract(noise + f32(ri) / f32(ray_count));
+        let u2 = fract(noise2 + f32(ri) * 0.618034);
+        let phi = u1 * (2.0 * PI);
+        let elev = sqrt(clamp(0.18 + 0.78 * u2, 0.05, 0.99));
         let sin_t = sqrt(max(1.0 - elev * elev, 0.0));
         let local_dir = vec3<f32>(cos(phi) * sin_t, sin(phi) * sin_t, elev);
         let ray_dir = normalize(onb * local_dir);
 
-        var t = 0.25 + 0.20 * fract(noise * 3.7 + f32(ri) * 0.37);
-        var step_len = 0.42;
+        var t = 0.22 + 0.28 * fract(noise * 5.7 + f32(ri) * 0.37);
+        var step_len = 0.36;
         for (var si = 0u; si < steps; si++) {
             let p = wp + n * 0.06 + ray_dir * t;
             let clip = u.view_proj * vec4<f32>(p, 1.0);
@@ -122,27 +127,27 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
                 let ray_z = -(u.view * vec4<f32>(p, 1.0)).z;
                 let scene_z = view_z_from_depth(suv, sd);
                 let dz = ray_z - scene_z;
-                let thick = max(0.85, step_len * 2.4);
+                let thick = max(0.75, step_len * 2.2);
                 if (dz > 0.02 && dz < thick) {
-                    let hit_hdr = min(textureSampleLevel(hdr_tex, lin_sampler, suv, 0.0).rgb, vec3<f32>(3.2));
+                    let hit_hdr = min(textureSampleLevel(hdr_tex, lin_sampler, suv, 0.0).rgb, vec3<f32>(2.4));
                     let edge_x = smoothstep(0.0, 0.10, min(suv.x, 1.0 - suv.x));
                     let edge_y = smoothstep(0.0, 0.10, min(suv.y, 1.0 - suv.y));
-                    let dist_atten = 1.0 / (1.0 + t * t * 0.18);
+                    let dist_atten = 1.0 / (1.0 + t * t * 0.22);
                     let cos_w = max(dot(n, ray_dir), 0.0);
                     gi_accum += hit_hdr * (edge_x * edge_y * dist_atten * cos_w);
                     break;
                 }
             }
             t += step_len;
-            step_len *= 1.48;
+            step_len *= 1.42;
         }
     }
 
-    let gi = (gi_accum / f32(ray_count)) * 0.62;
-    return vec4<f32>(min(gi, vec3<f32>(1.4)), 1.0);
+    let gi = (gi_accum / f32(ray_count)) * 0.52;
+    return vec4<f32>(min(gi, vec3<f32>(1.2)), 1.0);
 }
 
-// 5x5 Depth- & Normal-Aware Bilateral Denoiser on Half-Res SSGI (silky smooth color bounce!)
+// 7x7 Depth- & Normal-Aware Bilateral Denoiser on Half-Res SSGI (silky smooth color bounce!)
 @fragment
 fn fs_ssgi_blur(in: VsOut) -> @location(0) vec4<f32> {
     let center_d = load_depth_uv(in.uv);
@@ -151,18 +156,18 @@ fn fs_ssgi_blur(in: VsOut) -> @location(0) vec4<f32> {
     }
     let center_z = view_z_from_depth(in.uv, center_d);
     let center_n = normalize(textureSampleLevel(normal_rough_tex, lin_sampler, in.uv, 0.0).xyz + vec3<f32>(0.0, 0.0001, 0.0));
-    let texel = u.res_params.zw * 2.2;
+    let texel = u.res_params.zw * 2.8;
 
     var acc = vec3<f32>(0.0);
     var wsum = 0.0;
-    for (var y = -2; y <= 2; y++) {
-        for (var x = -2; x <= 2; x++) {
+    for (var y = -3; y <= 3; y++) {
+        for (var x = -3; x <= 3; x++) {
             let suv = clamp(in.uv + vec2<f32>(f32(x), f32(y)) * texel, vec2<f32>(0.002), vec2<f32>(0.998));
             let sd = load_depth_uv(suv);
             let sz = view_z_from_depth(suv, sd);
             let sn = normalize(textureSampleLevel(normal_rough_tex, lin_sampler, suv, 0.0).xyz + vec3<f32>(0.0, 0.0001, 0.0));
             let dz = abs(sz - center_z);
-            let spatial = exp(-f32(x * x + y * y) * 0.22);
+            let spatial = exp(-f32(x * x + y * y) * 0.14);
             let depth_w = exp(-dz * dz * 10.0 / max(center_z * center_z * 0.05, 0.04));
             let nrm_w = pow(max(dot(center_n, sn), 0.0), 4.0);
             let w = spatial * depth_w * nrm_w;
