@@ -1,0 +1,62 @@
+kind: cinema3d
+title: "M8 Benchmark 01 — Material Chart"
+width: 1280
+height: 720
+fps: 30
+seed: 8001
+backend: raster_pbr
+quality: standard
+asset_catalog: ../../assets/catalog.yaml
+
+worlds:
+  studio_chart:
+    builder: material_chart.scene.mjs
+    environment:
+      sky: studio_neutral
+      ibl_intensity: 1.0
+      fog_density: 0.0
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.05
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.75
+      ssr_intensity: 0.65
+
+shots:
+  - id: s01_wide_overview
+    world: studio_chart
+    duration: 3.0
+    camera:
+      focal_length_mm: 40.0
+      exposure_ev: 0.0
+      pos: [0.2, 2.15, 6.4]
+      target: [0.1, 0.85, -1.0]
+
+  - id: s02_crop_hero_2k_texture
+    world: studio_chart
+    duration: 3.0
+    camera:
+      focal_length_mm: 65.0
+      exposure_ev: 0.0
+      pos: [-2.15, 1.55, 1.75]
+      target: [-2.75, 1.25, -0.4]
+
+  - id: s03_crop_roughness_metallic_ramp
+    world: studio_chart
+    duration: 3.0
+    camera:
+      focal_length_mm: 65.0
+      exposure_ev: 0.0
+      pos: [0.0, 1.15, 2.65]
+      target: [0.0, 0.36, -0.45]
+
+  - id: s04_crop_glass_clearcoat
+    world: studio_chart
+    duration: 3.0
+    camera:
+      focal_length_mm: 70.0
+      exposure_ev: 0.0
+      pos: [3.15, 1.12, 2.05]
+      target: [2.85, 0.38, -0.55]

@@ -1,8 +1,13 @@
 //! Backend-agnostic `RenderBackend` trait decoupling scene graph evaluation from rendering algorithm.
-//! M1–M3 uses `PbrRasterBackend`; M4 plugs in `PathTraceBackend` implementing this exact trait.
+//! Supports both `PbrRasterBackend` and `PathTraceBackend`, plus M8 optional diagnostic & AOV capture.
 
+use crate::diagnostics::{
+    FrameDiagnosticOutput, FrameDiagnosticRequest, FrameTimingReport,
+};
 use crate::scene::PreparedScene;
 use anyhow::{bail, Result};
+use std::collections::BTreeMap;
+use std::time::Instant;
 use vstruc_core::Quality3dPreset;
 
 #[derive(Debug, Clone, Copy)]
@@ -22,14 +27,41 @@ pub trait RenderBackend {
         scene: &PreparedScene,
         req: FrameRenderRequest,
     ) -> Result<Vec<u8>>;
+
+    /// M8: Renders a frame with optional neutral/post Beauty separation, AOV outputs, and stage timings.
+    fn render_frame_diagnosed(
+        &mut self,
+        scene: &PreparedScene,
+        req: FrameRenderRequest,
+        diag: &FrameDiagnosticRequest,
+    ) -> Result<FrameDiagnosticOutput> {
+        let t0 = Instant::now();
+        let beauty = self.render_frame(scene, req)?;
+        let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok(FrameDiagnosticOutput {
+            width: req.width,
+            height: req.height,
+            beauty_post: if diag.include_post_beauty {
+                Some(beauty)
+            } else {
+                None
+            },
+            beauty_neutral: None,
+            aovs: BTreeMap::new(),
+            timing: FrameTimingReport {
+                total_ms,
+                ..Default::default()
+            },
+        })
+    }
 }
 
-/// Placeholder backend for Milestone 4 WGSL Compute Path Tracing.
+/// Placeholder backend kept for backward API compatibility.
 pub struct PathTraceStubBackend;
 
 impl RenderBackend for PathTraceStubBackend {
     fn name(&self) -> &'static str {
-        "pathtrace (M4 planned)"
+        "pathtrace (stub)"
     }
 
     fn render_frame(
@@ -37,9 +69,6 @@ impl RenderBackend for PathTraceStubBackend {
         _scene: &PreparedScene,
         _req: FrameRenderRequest,
     ) -> Result<Vec<u8>> {
-        bail!(
-            "Render3dBackendKind::PathTrace is scheduled for Milestone 4 (WGSL Compute BVH Path Tracer). \
-             Use `backend: raster_pbr` for Milestone 1–3 real-time PBR rendering."
-        )
+        bail!("PathTraceStubBackend cannot render; use PathTraceBackend instead.")
     }
 }

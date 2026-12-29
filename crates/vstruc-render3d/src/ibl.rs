@@ -1,18 +1,51 @@
 //! GPU Compute Image-Based Lighting (IBL) baker:
-//! Supports both Radiance `.hdr` equirectangular environment maps and procedural physical skies.
+//! Supports both Radiance `.hdr` equirectangular environment maps and procedural physical skies,
+//! with M9 quality-scaled cubemap / prefilter resolution and M8 `IblReport` diagnostics.
 
 use crate::context::GpuContext;
+use crate::diagnostics::IblReport;
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use std::path::Path;
-use vstruc_core::{Environment3dSpec, SkyPreset3d};
+use std::time::Instant;
+use vstruc_core::{Environment3dSpec, Quality3dPreset, SkyPreset3d};
 
-const ENV_SIZE: u32 = 256;
-const IRR_SIZE: u32 = 32;
-const PREFILTER_SIZE: u32 = 128;
-const PREFILTER_MIPS: u32 = 5;
 const BRDF_SIZE: u32 = 128;
+
+/// M9.7: Quality-scaled IBL cubemap / irradiance / prefilter targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IblQualityConfig {
+    pub env_size: u32,
+    pub irr_size: u32,
+    pub prefilter_size: u32,
+    pub prefilter_mips: u32,
+}
+
+impl IblQualityConfig {
+    pub fn from_preset(quality: Quality3dPreset) -> Self {
+        match quality {
+            Quality3dPreset::Preview => Self {
+                env_size: 256,
+                irr_size: 32,
+                prefilter_size: 128,
+                prefilter_mips: 5,
+            },
+            Quality3dPreset::Standard => Self {
+                env_size: 512,
+                irr_size: 32,
+                prefilter_size: 256,
+                prefilter_mips: 6,
+            },
+            Quality3dPreset::Cinema | Quality3dPreset::Reference => Self {
+                env_size: 1024,
+                irr_size: 64,
+                prefilter_size: 512,
+                prefilter_mips: 7,
+            },
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -27,6 +60,7 @@ pub struct BakedIbl {
     pub prefilter_view: wgpu::TextureView,
     pub brdf_lut_view: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
+    pub report: IblReport,
     _env_tex: wgpu::Texture,
     _irr_tex: wgpu::Texture,
     _prefilter_tex: wgpu::Texture,
@@ -233,22 +267,52 @@ impl IblBaker {
         &self,
         ctx: &GpuContext,
         env: &Environment3dSpec,
+        quality: Quality3dPreset,
         base_dir: &Path,
     ) -> Result<BakedIbl> {
         let device = &ctx.device;
         let queue = &ctx.queue;
+        let t_start = Instant::now();
 
-        let (hdri_tex_opt, use_hdri) = if let Some(path) = &env.hdri_path {
-            let resolved = if path.is_absolute() {
-                path.clone()
+        let eff_quality = env.hdri_quality.unwrap_or(quality);
+        let cfg = IblQualityConfig::from_preset(eff_quality);
+
+        let (hdri_tex_opt, use_hdri, src_path, src_w, src_h, src_fmt, fallback_reason) =
+            if let Some(path) = &env.hdri_path {
+                let resolved = if path.is_absolute() {
+                    path.clone()
+                } else {
+                    base_dir.join(path)
+                };
+                let (tex, w, h, fmt) = load_hdr_equirect_texture(device, queue, &resolved)?;
+                let note = if w > cfg.env_size * 4 {
+                    Some(format!(
+                        "equirectangular {}x{} sampled into {}px cubemap (quality={:?})",
+                        w, h, cfg.env_size, eff_quality
+                    ))
+                } else {
+                    None
+                };
+                (
+                    Some(tex),
+                    1.0f32,
+                    Some(resolved.display().to_string()),
+                    w,
+                    h,
+                    fmt,
+                    note,
+                )
             } else {
-                base_dir.join(path)
+                (
+                    None,
+                    0.0f32,
+                    None,
+                    0,
+                    0,
+                    format!("procedural_sky:{:?}", env.sky),
+                    Some("no hdri_path configured; using procedural physical sky".into()),
+                )
             };
-            let tex = load_hdr_equirect_texture(device, queue, &resolved)?;
-            (Some(tex), 1.0f32)
-        } else {
-            (None, 0.0f32)
-        };
         let eq_view = hdri_tex_opt
             .as_ref()
             .map(|t| t.create_view(&Default::default()));
@@ -287,9 +351,9 @@ impl IblBaker {
             })
         };
 
-        let env_tex = make_cube("ibl-env-cube", ENV_SIZE, 1);
-        let irr_tex = make_cube("ibl-irr-cube", IRR_SIZE, 1);
-        let prefilter_tex = make_cube("ibl-prefilter-cube", PREFILTER_SIZE, PREFILTER_MIPS);
+        let env_tex = make_cube("ibl-env-cube", cfg.env_size, 1);
+        let irr_tex = make_cube("ibl-irr-cube", cfg.irr_size, 1);
+        let prefilter_tex = make_cube("ibl-prefilter-cube", cfg.prefilter_size, cfg.prefilter_mips);
         let brdf_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ibl-brdf-lut"),
             size: wgpu::Extent3d {
@@ -330,13 +394,13 @@ impl IblBaker {
             &self.env_pipeline,
             IblParamsGpu {
                 sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, preset_id],
-                extra: [use_hdri, 0.0, 1.0, ENV_SIZE as f32],
+                extra: [use_hdri, 0.0, 1.0, cfg.env_size as f32],
             },
             eq_ref,
             &self.dummy_cube_view,
             &env_storage,
             &self.dummy_lut_storage,
-            ENV_SIZE,
+            cfg.env_size,
             6,
         );
 
@@ -347,20 +411,20 @@ impl IblBaker {
             &self.irr_pipeline,
             IblParamsGpu {
                 sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, preset_id],
-                extra: [0.0, 0.0, 1.0, IRR_SIZE as f32],
+                extra: [0.0, 0.0, 1.0, cfg.irr_size as f32],
             },
             &self.dummy_equirect_view,
             &env_cube_view,
             &irr_storage,
             &self.dummy_lut_storage,
-            IRR_SIZE,
+            cfg.irr_size,
             6,
         );
 
         // Pass 3: Bake GGX prefiltered specular cubemap mips
-        for mip in 0..PREFILTER_MIPS {
-            let mip_size = (PREFILTER_SIZE >> mip).max(1);
-            let roughness = mip as f32 / (PREFILTER_MIPS - 1) as f32;
+        for mip in 0..cfg.prefilter_mips {
+            let mip_size = (cfg.prefilter_size >> mip).max(1);
+            let roughness = mip as f32 / (cfg.prefilter_mips.saturating_sub(1)).max(1) as f32;
             let mip_storage = prefilter_tex.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 base_mip_level: mip,
@@ -402,6 +466,8 @@ impl IblBaker {
         );
 
         queue.submit(Some(encoder.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let bake_ms = t_start.elapsed().as_secs_f64() * 1000.0;
 
         let irradiance_view = irr_tex.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::Cube),
@@ -424,12 +490,27 @@ impl IblBaker {
             ..Default::default()
         });
 
+        let report = IblReport {
+            source_path: src_path,
+            source_width: src_w,
+            source_height: src_h,
+            source_format: src_fmt,
+            use_hdri: use_hdri > 0.5,
+            env_size: cfg.env_size,
+            irradiance_size: cfg.irr_size,
+            prefilter_size: cfg.prefilter_size,
+            prefilter_mips: cfg.prefilter_mips,
+            bake_ms,
+            fallback_reason,
+        };
+
         Ok(BakedIbl {
             env_cube_view,
             irradiance_view,
             prefilter_view,
             brdf_lut_view,
             sampler,
+            report,
             _env_tex: env_tex,
             _irr_tex: irr_tex,
             _prefilter_tex: prefilter_tex,
@@ -502,7 +583,16 @@ fn load_hdr_equirect_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     path: &Path,
-) -> Result<wgpu::Texture> {
+) -> Result<(wgpu::Texture, u32, u32, String)> {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("hdr")
+        .to_ascii_lowercase();
+    let fmt_name = match ext.as_str() {
+        "hdr" => "Radiance HDR".to_string(),
+        other => other.to_ascii_uppercase(),
+    };
     let img = image::open(path)
         .with_context(|| format!("Failed to decode HDRI environment map {}", path.display()))?
         .into_rgb32f();
@@ -546,7 +636,7 @@ fn load_hdr_equirect_texture(
             depth_or_array_layers: 1,
         },
     );
-    Ok(tex)
+    Ok((tex, w, h, fmt_name))
 }
 
 /// IEEE 754 float32 -> float16 bit conversion (pure Rust, zero extra crates).

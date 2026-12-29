@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use vstruc_core::{Material3dSpec, ProceduralMaterialKind, ShadingModel3d};
+use vstruc_core::{AssetQualityTier, Material3dSpec, ProceduralMaterialKind, ShadingModel3d};
 
 #[derive(Debug, Clone)]
 pub struct CpuTexture {
@@ -53,6 +53,16 @@ pub struct CpuMaterial {
     pub clearcoat_roughness: f32,
     pub absorption_distance: f32,
     pub alpha_cutoff: f32,
+    /// M9: Asset quality tier (`preview|standard|high|hero|cinema|reference`).
+    pub quality_tier: AssetQualityTier,
+    /// M9: Explicitly protect 2K/4K hero fidelity in PathTrace tiered texture pages.
+    pub hero: bool,
+    /// M9: Optional logical catalog asset ID.
+    pub asset_id: Option<String>,
+    /// M8/M9: Source path / URI per slot `[albedo, normal, orm, emissive]`.
+    pub texture_sources: [Option<String>; 4],
+    /// M8/M9: On-disk or encoded source byte size per slot `[albedo, normal, orm, emissive]`.
+    pub texture_source_bytes: [u64; 4],
     pub albedo_tex: CpuTexture,
     pub normal_tex: CpuTexture,
     /// Packed ORM texture: R = Ambient Occlusion, G = Roughness, B = Metallic (glTF 2.0 convention!).
@@ -76,6 +86,11 @@ impl Default for CpuMaterial {
             clearcoat_roughness: 0.08,
             absorption_distance: 0.25,
             alpha_cutoff: 0.0,
+            quality_tier: AssetQualityTier::Standard,
+            hero: false,
+            asset_id: None,
+            texture_sources: [None, None, None, None],
+            texture_source_bytes: [0; 4],
             albedo_tex: CpuTexture::white_srgb(),
             normal_tex: CpuTexture::flat_normal(),
             orm_tex: CpuTexture::default_orm(),
@@ -90,7 +105,21 @@ pub fn build_material_from_spec(
     base_dir: &Path,
 ) -> Result<CpuMaterial> {
     let mut mat = if let Some(kind) = spec.procedural {
-        generate_procedural_pbr(kind, 1024)
+        let mut pm = generate_procedural_pbr(kind, 1024);
+        let tag = format!("procedural://{:?}", kind);
+        pm.texture_sources = [
+            Some(format!("{tag}#albedo")),
+            Some(format!("{tag}#normal")),
+            Some(format!("{tag}#orm")),
+            None,
+        ];
+        pm.texture_source_bytes = [
+            pm.albedo_tex.rgba.len() as u64,
+            pm.normal_tex.rgba.len() as u64,
+            pm.orm_tex.rgba.len() as u64,
+            0,
+        ];
+        pm
     } else {
         CpuMaterial::default()
     };
@@ -102,6 +131,13 @@ pub fn build_material_from_spec(
     mat.clearcoat = spec.clearcoat.clamp(0.0, 1.0);
     mat.clearcoat_roughness = spec.clearcoat_roughness.clamp(0.02, 0.6);
     mat.absorption_distance = spec.absorption_distance.max(0.01);
+    if let Some(qt) = spec.quality_tier {
+        mat.quality_tier = qt;
+    }
+    mat.hero = spec.hero || mat.quality_tier.is_hero_priority();
+    if spec.asset_id.is_some() {
+        mat.asset_id = spec.asset_id.clone();
+    }
     mat.emissive = [
         spec.emissive[0] * spec.emissive_strength,
         spec.emissive[1] * spec.emissive_strength,
@@ -122,13 +158,25 @@ pub fn build_material_from_spec(
     }
 
     if let Some(p) = &spec.albedo_map {
-        mat.albedo_tex = load_texture_file(&resolve_path(p, base_dir), true)?;
+        let resolved = resolve_path(p, base_dir);
+        let (tex, bytes) = load_texture_file_with_size(&resolved, true)?;
+        mat.albedo_tex = tex;
+        mat.texture_sources[0] = Some(resolved.display().to_string());
+        mat.texture_source_bytes[0] = bytes;
     }
     if let Some(p) = &spec.normal_map {
-        mat.normal_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+        let resolved = resolve_path(p, base_dir);
+        let (tex, bytes) = load_texture_file_with_size(&resolved, false)?;
+        mat.normal_tex = tex;
+        mat.texture_sources[1] = Some(resolved.display().to_string());
+        mat.texture_source_bytes[1] = bytes;
     }
     if let Some(p) = &spec.roughness_metallic_map {
-        mat.orm_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+        let resolved = resolve_path(p, base_dir);
+        let (tex, bytes) = load_texture_file_with_size(&resolved, false)?;
+        mat.orm_tex = tex;
+        mat.texture_sources[2] = Some(resolved.display().to_string());
+        mat.texture_source_bytes[2] = bytes;
     }
     Ok(mat)
 }
@@ -141,7 +189,21 @@ pub fn apply_material_override(
     base_dir: &Path,
 ) -> Result<CpuMaterial> {
     let mut mat = if let Some(kind) = spec.procedural {
-        generate_procedural_pbr(kind, 1024)
+        let mut pm = generate_procedural_pbr(kind, 1024);
+        let tag = format!("procedural://{:?}", kind);
+        pm.texture_sources = [
+            Some(format!("{tag}#albedo")),
+            Some(format!("{tag}#normal")),
+            Some(format!("{tag}#orm")),
+            None,
+        ];
+        pm.texture_source_bytes = [
+            pm.albedo_tex.rgba.len() as u64,
+            pm.normal_tex.rgba.len() as u64,
+            pm.orm_tex.rgba.len() as u64,
+            0,
+        ];
+        pm
     } else {
         base.clone()
     };
@@ -153,6 +215,15 @@ pub fn apply_material_override(
     mat.clearcoat = spec.clearcoat.clamp(0.0, 1.0);
     mat.clearcoat_roughness = spec.clearcoat_roughness.clamp(0.02, 0.6);
     mat.absorption_distance = spec.absorption_distance.max(0.01);
+    if let Some(qt) = spec.quality_tier {
+        mat.quality_tier = qt;
+    }
+    if spec.hero || mat.quality_tier.is_hero_priority() {
+        mat.hero = true;
+    }
+    if spec.asset_id.is_some() {
+        mat.asset_id = spec.asset_id.clone();
+    }
 
     let is_default_tint = (spec.base_color[0] - 0.8).abs() < 1e-3
         && (spec.base_color[1] - 0.8).abs() < 1e-3
@@ -174,16 +245,28 @@ pub fn apply_material_override(
         ];
     }
     if let Some(p) = &spec.albedo_map {
-        mat.albedo_tex = load_texture_file(&resolve_path(p, base_dir), true)?;
+        let resolved = resolve_path(p, base_dir);
+        let (tex, bytes) = load_texture_file_with_size(&resolved, true)?;
+        mat.albedo_tex = tex;
+        mat.texture_sources[0] = Some(resolved.display().to_string());
+        mat.texture_source_bytes[0] = bytes;
         if is_default_tint {
             mat.base_color = [1.0, 1.0, 1.0, 1.0];
         }
     }
     if let Some(p) = &spec.normal_map {
-        mat.normal_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+        let resolved = resolve_path(p, base_dir);
+        let (tex, bytes) = load_texture_file_with_size(&resolved, false)?;
+        mat.normal_tex = tex;
+        mat.texture_sources[1] = Some(resolved.display().to_string());
+        mat.texture_source_bytes[1] = bytes;
     }
     if let Some(p) = &spec.roughness_metallic_map {
-        mat.orm_tex = load_texture_file(&resolve_path(p, base_dir), false)?;
+        let resolved = resolve_path(p, base_dir);
+        let (tex, bytes) = load_texture_file_with_size(&resolved, false)?;
+        mat.orm_tex = tex;
+        mat.texture_sources[2] = Some(resolved.display().to_string());
+        mat.texture_source_bytes[2] = bytes;
     }
     Ok(mat)
 }
@@ -197,16 +280,30 @@ fn resolve_path(p: &Path, base_dir: &Path) -> std::path::PathBuf {
 }
 
 pub fn load_texture_file(path: &Path, srgb: bool) -> Result<CpuTexture> {
+    Ok(load_texture_file_with_size(path, srgb)?.0)
+}
+
+pub fn load_texture_file_with_size(path: &Path, srgb: bool) -> Result<(CpuTexture, u64)> {
+    let file_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let img = image::open(path)
         .with_context(|| format!("Failed to load 3D PBR texture {}", path.display()))?
         .to_rgba8();
     let (width, height) = img.dimensions();
-    Ok(CpuTexture {
-        width,
-        height,
-        srgb,
-        rgba: img.into_raw(),
-    })
+    let rgba = img.into_raw();
+    let bytes = if file_bytes > 0 {
+        file_bytes
+    } else {
+        rgba.len() as u64
+    };
+    Ok((
+        CpuTexture {
+            width,
+            height,
+            srgb,
+            rgba,
+        },
+        bytes,
+    ))
 }
 
 /// Deterministic tileable hash & fBm noise for seamless real-world PBR textures.

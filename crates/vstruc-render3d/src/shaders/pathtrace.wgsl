@@ -52,6 +52,7 @@ struct GpuPtMaterial {
     normal_rect: vec4<f32>,
     orm_rect: vec4<f32>,
     emissive_rect: vec4<f32>,
+    page_ids: vec4<u32>,      // x=albedo_page, y=normal_page, z=orm_page, w=emissive_page
 }
 
 struct GpuPtLight {
@@ -73,9 +74,9 @@ struct PtLightBuffer {
 @group(0) @binding(4) var<storage, read> materials: array<GpuPtMaterial>;
 @group(0) @binding(5) var env_cube: texture_cube<f32>;
 @group(0) @binding(6) var env_sampler: sampler;
-@group(0) @binding(7) var albedo_atlas: texture_2d<f32>;
-@group(0) @binding(8) var normal_atlas: texture_2d<f32>;
-@group(0) @binding(9) var orm_atlas: texture_2d<f32>;
+@group(0) @binding(7) var albedo_atlas: texture_2d_array<f32>;
+@group(0) @binding(8) var normal_atlas: texture_2d_array<f32>;
+@group(0) @binding(9) var orm_atlas: texture_2d_array<f32>;
 @group(0) @binding(10) var atlas_sampler: sampler;
 @group(0) @binding(11) var<storage, read_write> accum_buf: array<vec4<f32>>;
 @group(0) @binding(12) var<storage, read_write> albedo_aov: array<vec4<f32>>;
@@ -129,10 +130,10 @@ fn build_onb(n: vec3<f32>) -> mat3x3<f32> {
     return mat3x3<f32>(t, bt, n);
 }
 
-fn sample_atlas(tex: texture_2d<f32>, rect: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
+fn sample_atlas(tex: texture_2d_array<f32>, rect: vec4<f32>, page: u32, uv: vec2<f32>) -> vec4<f32> {
     let tiled = fract(uv);
     let auv = rect.xy + clamp(tiled, vec2<f32>(0.001), vec2<f32>(0.999)) * rect.zw;
-    return textureSampleLevel(tex, atlas_sampler, auv, 0.0);
+    return textureSampleLevel(tex, atlas_sampler, auv, i32(page), 0.0);
 }
 
 fn intersect_aabb(mn: vec3<f32>, mx: vec3<f32>, ro: vec3<f32>, inv_d: vec3<f32>, max_t: f32) -> f32 {
@@ -470,6 +471,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
     var first_nrm = vec3<f32>(0.0, 0.0, 0.0);
     var first_depth = 1000.0;
     var first_is_specular = 0.0;
+    var first_roughness = 1.0;
 
     for (var s = 0u; s < spp_chunk; s++) {
         let sample_idx = sample_offset + s;
@@ -519,6 +521,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
                     first_nrm = vec3<f32>(0.0);
                     first_depth = 1000.0;
                     first_is_specular = 1.0;
+                    first_roughness = 1.0;
                 }
                 break;
             }
@@ -547,15 +550,15 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
                 ns = -ns;
             }
 
-            // Sample packed PBR texture atlases
+            // Sample tiered PBR texture pages (Layer 0 = Common, Layers 1..N = 2K/4K Hero Pages)
             var albedo = mat.base_color.rgb;
             if (mat.albedo_rect.z > 0.0) {
-                albedo *= sample_atlas(albedo_atlas, mat.albedo_rect, uv).rgb;
+                albedo *= sample_atlas(albedo_atlas, mat.albedo_rect, mat.page_ids.x, uv).rgb;
             }
             var roughness = clamp(mat.pbr_params.x, 0.02, 1.0);
             var metallic = clamp(mat.pbr_params.y, 0.0, 1.0);
             if (mat.orm_rect.z > 0.0) {
-                let orm = sample_atlas(orm_atlas, mat.orm_rect, uv);
+                let orm = sample_atlas(orm_atlas, mat.orm_rect, mat.page_ids.z, uv);
                 roughness = clamp(orm.g * mat.pbr_params.x, 0.02, 1.0);
                 metallic = clamp(orm.b * mat.pbr_params.y, 0.0, 1.0);
             }
@@ -564,7 +567,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let t_raw = tri.t0_hand.xyz;
                 let t = normalize(t_raw - ns * dot(ns, t_raw));
                 let bt = cross(ns, t) * tri.t0_hand.w;
-                let nm = sample_atlas(normal_atlas, mat.normal_rect, uv).xyz * 2.0 - vec3<f32>(1.0);
+                let nm = sample_atlas(normal_atlas, mat.normal_rect, mat.page_ids.y, uv).xyz * 2.0 - vec3<f32>(1.0);
                 n = normalize(t * nm.x + bt * nm.y + ns * max(nm.z, 0.05));
                 if (dot(n, ng) < 0.05) {
                     n = ns;
@@ -573,7 +576,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
 
             var emissive = mat.emissive_uv.rgb;
             if (mat.emissive_rect.z > 0.0) {
-                emissive *= sample_atlas(albedo_atlas, mat.emissive_rect, uv).rgb;
+                emissive *= sample_atlas(albedo_atlas, mat.emissive_rect, mat.page_ids.w, uv).rgb;
             }
 
             let ior = max(mat.pbr_params.z, 1.02);
@@ -599,6 +602,7 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
                 first_nrm = n;
                 first_depth = hit.t;
                 first_is_specular = select(0.0, 1.0, transmission > 0.25 || (metallic > 0.7 && roughness < 0.2));
+                first_roughness = roughness;
             }
 
             // Add surface emission
@@ -807,11 +811,11 @@ fn cs_pathtrace(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     if (sample_offset == 0u) {
-        accum_buf[pix_idx] = vec4<f32>(rad_sum, 1.0);
+        accum_buf[pix_idx] = vec4<f32>(rad_sum, first_roughness);
         albedo_aov[pix_idx] = vec4<f32>(first_albedo, first_is_specular);
         nrm_depth_aov[pix_idx] = vec4<f32>(first_nrm, first_depth);
     } else {
         let prev = accum_buf[pix_idx];
-        accum_buf[pix_idx] = vec4<f32>(prev.rgb + rad_sum, 1.0);
+        accum_buf[pix_idx] = vec4<f32>(prev.rgb + rad_sum, prev.a);
     }
 }

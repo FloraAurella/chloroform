@@ -83,6 +83,9 @@ pub struct Cinema3dScript {
     /// M5: Named reusable 3D worlds referenced by `shot.world`.
     #[serde(default)]
     pub worlds: BTreeMap<String, Cinema3dWorld>,
+    /// M9: Optional path to offline 3D asset catalog (`assets/catalog.yaml`).
+    #[serde(default)]
+    pub asset_catalog: Option<PathBuf>,
     /// M5: Optional script-wide 3D venue VFX applied to all shots unless replaced.
     #[serde(default)]
     pub vfx: Vec<SceneVfx3dSpec>,

@@ -1,0 +1,187 @@
+kind: cinema3d
+title: "M8 Benchmark 03 — Daylight Interior Room"
+width: 1280
+height: 720
+fps: 30
+seed: 8003
+backend: raster_pbr
+quality: standard
+
+shots:
+  - id: s01_daylight_room_neutral
+    duration: 3.0
+    world_preset: null
+    environment:
+      sky: clear_day
+      hdri_path: ../../assets/hdri/studio_daylight_2k.hdr
+      ibl_intensity: 1.15
+      sun_elevation_deg: 34.0
+      sun_azimuth_deg: 55.0
+      fog_density: 0.0
+    camera:
+      focal_length_mm: 32.0
+      exposure_ev: -0.1
+      pos: [-2.4, 1.58, 3.6]
+      target: [0.6, 1.05, -0.8]
+    lights:
+      # Daylight sun streaming through the right-hand window opening
+      - type: directional
+        direction: [-0.72, -0.52, -0.45]
+        color: [1.0, 0.95, 0.86]
+        intensity: 4.2
+        cast_shadow: true
+      # Soft sky window fill
+      - type: area_rect
+        pos: [2.75, 1.8, -0.4]
+        target: [-1.0, 1.0, -0.4]
+        width: 1.8
+        height: 1.6
+        color: [0.80, 0.90, 1.0]
+        intensity: 9.0
+        visible: false
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.06
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.82
+      ssr_intensity: 0.55
+    objects:
+      # Hardwood floor & ceiling
+      - type: primitive
+        kind: plane
+        pos: [0.0, 0.0, 0.0]
+        scale: [8.0, 1.0, 8.0]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.85, 0.78, 0.70, 1.0]
+          uv_scale: 3.0
+      - type: primitive
+        kind: plane
+        pos: [0.0, 3.2, 0.0]
+        rot_deg: [180.0, 0.0, 0.0]
+        scale: [8.0, 1.0, 8.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.92, 0.91, 0.89, 1.0]
+      # Back wall (plaster) + Left wall
+      - type: primitive
+        kind: box
+        pos: [0.0, 1.6, -2.8]
+        scale: [7.0, 3.2, 0.2]
+        material:
+          procedural: studio_plaster
+          base_color: [0.88, 0.85, 0.80, 1.0]
+          uv_scale: 2.0
+      - type: primitive
+        kind: box
+        pos: [-3.4, 1.6, 0.6]
+        scale: [0.2, 3.2, 7.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.84, 0.82, 0.78, 1.0]
+          uv_scale: 2.0
+      # Right wall segmented around a 1.8m x 1.6m daylight window opening
+      - type: primitive
+        kind: box
+        pos: [3.0, 0.45, 0.6]
+        scale: [0.24, 0.9, 7.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.86, 0.84, 0.80, 1.0]
+      - type: primitive
+        kind: box
+        pos: [3.0, 2.85, 0.6]
+        scale: [0.24, 0.7, 7.0]
+        material:
+          procedural: studio_plaster
+          base_color: [0.86, 0.84, 0.80, 1.0]
+      - type: primitive
+        kind: box
+        pos: [3.0, 1.7, -2.1]
+        scale: [0.24, 1.6, 1.6]
+        material:
+          procedural: studio_plaster
+          base_color: [0.86, 0.84, 0.80, 1.0]
+      - type: primitive
+        kind: box
+        pos: [3.0, 1.7, 2.3]
+        scale: [0.24, 1.6, 3.6]
+        material:
+          procedural: studio_plaster
+          base_color: [0.86, 0.84, 0.80, 1.0]
+      # Window sill + glass pane
+      - type: primitive
+        kind: box
+        pos: [2.92, 0.92, -0.4]
+        scale: [0.34, 0.06, 1.9]
+        material:
+          procedural: polished_marble
+          base_color: [0.95, 0.94, 0.92, 1.0]
+      # Oak dining table
+      - type: primitive
+        kind: box
+        pos: [0.35, 0.76, -0.5]
+        scale: [2.0, 0.08, 1.1]
+        material:
+          procedural: dark_walnut_wood
+          base_color: [0.82, 0.72, 0.60, 1.0]
+      - type: primitive
+        kind: box
+        pos: [-0.52, 0.36, -0.92]
+        scale: [0.08, 0.72, 0.08]
+        material:
+          procedural: dark_walnut_wood
+      - type: primitive
+        kind: box
+        pos: [1.22, 0.36, -0.92]
+        scale: [0.08, 0.72, 0.08]
+        material:
+          procedural: dark_walnut_wood
+      - type: primitive
+        kind: box
+        pos: [-0.52, 0.36, -0.08]
+        scale: [0.08, 0.72, 0.08]
+        material:
+          procedural: dark_walnut_wood
+      - type: primitive
+        kind: box
+        pos: [1.22, 0.36, -0.08]
+        scale: [0.08, 0.72, 0.08]
+        material:
+          procedural: dark_walnut_wood
+      # Brushed brass kettle / bowl + clear glass carafe on table
+      - type: primitive
+        kind: sphere
+        pos: [0.10, 0.96, -0.55]
+        scale: [0.32, 0.28, 0.32]
+        material:
+          procedural: brushed_brass
+          base_color: [0.92, 0.78, 0.48, 1.0]
+          roughness: 0.22
+          metallic: 0.95
+      - type: primitive
+        kind: cylinder
+        pos: [0.68, 1.02, -0.35]
+        scale: [0.18, 0.44, 0.18]
+        material:
+          shading_model: clearcoat_glass
+          base_color: [0.90, 0.97, 0.98, 1.0]
+          roughness: 0.04
+          ior: 1.52
+          transmission: 0.95
+      # Hero 2K textured artwork panel on back wall (tests external 2K PBR in daylight)
+      - type: primitive
+        kind: box
+        pos: [0.3, 1.75, -2.68]
+        scale: [1.5, 1.5, 0.05]
+        material:
+          albedo_map: ../../assets/materials/calibration_pbr_2k/albedo.png
+          normal_map: ../../assets/materials/calibration_pbr_2k/normal.png
+          roughness_metallic_map: ../../assets/materials/calibration_pbr_2k/orm.png
+          base_color: [1.0, 1.0, 1.0, 1.0]
+          roughness: 1.0
+          metallic: 1.0
+          hero: true
+          quality_tier: hero

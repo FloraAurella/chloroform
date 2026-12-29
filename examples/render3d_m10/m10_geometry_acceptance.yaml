@@ -1,0 +1,78 @@
+kind: cinema3d
+title: "M10 Acceptance — Precision Geometry & Scene Assembly SDK"
+width: 1280
+height: 720
+fps: 30
+seed: 10001
+backend: raster_pbr
+quality: standard
+asset_catalog: ../../assets/catalog.yaml
+
+worlds:
+  m10_courtyard:
+    builder: m10_geometry_acceptance.scene.mjs
+    environment:
+      sky: clear_day
+      ibl_intensity: 0.65
+      sun_elevation_deg: 27.0
+      sun_azimuth_deg: 64.0
+      fog_density: 0.0
+    post:
+      tone_map: agx
+      look: neutral
+      bloom_intensity: 0.04
+      vignette: 0.0
+      chromatic_aberration: 0.0
+      gtao_intensity: 0.80
+      ssr_intensity: 0.45
+
+shots:
+  # 1. Wide overview of all 4 M10 deliverables
+  - id: s01_wide_overview
+    world: m10_courtyard
+    duration: 3.0
+    camera:
+      focal_length_mm: 34.0
+      exposure_ev: -0.15
+      pos: [1.35, 2.05, 6.2]
+      target: [1.25, 1.15, -0.5]
+
+  # 2. 100% close-up: real-thickness wall + multi-layer door & window (glazing beads, solid glass, drip sill)
+  - id: s02_closeup_door_window
+    world: m10_courtyard
+    duration: 3.0
+    camera:
+      focal_length_mm: 52.0
+      exposure_ev: -0.15
+      pos: [-0.45, 1.52, 0.95]
+      target: [-0.40, 1.48, -1.55]
+
+  # 3. 100% close-up: segmented worn curbstones with expansion joints + gutter + cast-iron manhole
+  - id: s03_closeup_curb_manhole
+    world: m10_courtyard
+    duration: 3.0
+    camera:
+      focal_length_mm: 55.0
+      exposure_ev: -0.15
+      pos: [-0.65, 0.72, 2.55]
+      target: [0.50, 0.14, 1.05]
+
+  # 4. 100% close-up: metallic AC outdoor condenser unit (rounded sheet metal, panel gap, grille, blades, bolts)
+  - id: s04_closeup_ac_metal_unit
+    world: m10_courtyard
+    duration: 3.0
+    camera:
+      focal_length_mm: 65.0
+      exposure_ev: -0.15
+      pos: [2.75, 1.52, 0.18]
+      target: [2.08, 1.44, -1.20]
+
+  # 5. 100% close-up: multi-scale terrain + density-varying rocks/weeds/fallen leaves (grounding & collision exclusion)
+  - id: s05_closeup_terrain_scatter
+    world: m10_courtyard
+    duration: 3.0
+    camera:
+      focal_length_mm: 52.0
+      exposure_ev: -0.15
+      pos: [4.25, 0.95, 1.95]
+      target: [4.85, 0.24, -0.35]

@@ -4,8 +4,10 @@
 //! glTF 2.0 Skinning & Morph Targets, Dual-Kawase Bloom, AgX Tone Mapping).
 //! Extensible via `RenderBackend` trait for Milestone 4 WGSL Compute Path Tracing.
 
+pub mod asset_inspect;
 pub mod backend;
 pub mod context;
+pub mod diagnostics;
 pub mod gltf_loader;
 pub mod ibl;
 pub mod look;
@@ -20,8 +22,14 @@ pub mod screen_fx;
 pub mod vfx;
 pub mod worlds;
 
+pub use asset_inspect::{inspect_asset_catalog, AssetInspectReport, AssetInspectStatus};
 pub use backend::{FrameRenderRequest, PathTraceStubBackend, RenderBackend};
 pub use context::{GpuAdapterInfo, GpuContext};
+pub use diagnostics::{
+    neutral_post_spec, normalize_diagnostic_timestamps, parse_aov_list, AovKind,
+    FrameDiagnosticOutput, FrameDiagnosticRequest, FrameTimingReport, IblReport,
+    SceneResourceReport, TexturePackingReport, TextureResourceReport,
+};
 pub use scene::{PreparedScene, PreparedWorld, WorldCache};
 
 use crate::ibl::IblBaker;
@@ -111,6 +119,23 @@ impl Render3dEngine {
         match scene.spec.backend {
             Render3dBackendKind::RasterPbr => self.raster_pbr.render_frame(scene, req),
             Render3dBackendKind::PathTrace => self.pathtrace.render_frame(scene, req),
+        }
+    }
+
+    /// M8: Renders a frame with optional neutral/post Beauty, first-batch AOVs, and stage timings.
+    pub fn render_frame_diagnosed(
+        &mut self,
+        scene: &PreparedScene,
+        req: FrameRenderRequest,
+        diag: &FrameDiagnosticRequest,
+    ) -> Result<FrameDiagnosticOutput> {
+        match scene.spec.backend {
+            Render3dBackendKind::RasterPbr => {
+                self.raster_pbr.render_frame_diagnosed(scene, req, diag)
+            }
+            Render3dBackendKind::PathTrace => {
+                self.pathtrace.render_frame_diagnosed(scene, req, diag)
+            }
         }
     }
 
@@ -735,6 +760,7 @@ mod tests {
                         size: [2.4, 0.14, 1.8],
                         bevel: 0.02,
                         uv_per_meter: 1.0,
+                        weighted_normals: true,
                     },
                     pos: [0.0, 0.35, 0.0],
                     rot_deg: [0.0; 3],
@@ -1342,5 +1368,208 @@ DOMAIN_MAX 1.0 1.0 1.0
             r > 130 && r > g.saturating_add(50) && r > b.saturating_add(50),
             "Wet glass pane must refract & transmit crimson backdrop cleanly, got RGB=({r},{g},{b})"
         );
+    }
+
+    #[test]
+    fn m8_raster_and_pathtrace_aov_diagnostics_are_deterministic_and_non_empty() {
+        use vstruc_core::{CinemaLookPreset, Material3dSpec, Object3dSpec, Post3dSpec, Primitive3dKind};
+
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let base_objects = vec![
+            Object3dSpec::Primitive {
+                kind: Primitive3dKind::Plane,
+                pos: [0.0, 0.0, 0.0],
+                rot_deg: [0.0, 0.0, 0.0],
+                scale: [8.0, 1.0, 8.0],
+                keyframes: vec![],
+                instances: vec![],
+                material: Material3dSpec {
+                    base_color: [0.65, 0.62, 0.58, 1.0],
+                    roughness: 0.72,
+                    ..Default::default()
+                },
+                cast_shadow: true,
+            },
+            Object3dSpec::Primitive {
+                kind: Primitive3dKind::Sphere,
+                pos: [0.0, 0.65, 0.0],
+                rot_deg: [0.0, 0.0, 0.0],
+                scale: [1.3, 1.3, 1.3],
+                keyframes: vec![],
+                instances: vec![],
+                material: Material3dSpec {
+                    base_color: [0.85, 0.25, 0.18, 1.0],
+                    roughness: 0.24,
+                    metallic: 0.15,
+                    ..Default::default()
+                },
+                cast_shadow: true,
+            },
+        ];
+
+        let diag_req = FrameDiagnosticRequest::from_aovs(AovKind::all().to_vec());
+        for backend in [Render3dBackendKind::RasterPbr, Render3dBackendKind::PathTrace] {
+            let mut spec = Scene3dLayerSpec {
+                backend,
+                quality: Quality3dPreset::Preview,
+                world_preset: None,
+                environment: Environment3dSpec {
+                    sky: SkyPreset3d::StudioNeutral,
+                    fog_density: 0.0,
+                    ..Default::default()
+                },
+                camera: Camera3dSpec {
+                    pos: [0.0, 1.2, 3.6],
+                    target: [0.0, 0.6, 0.0],
+                    ..Default::default()
+                },
+                objects: base_objects.clone(),
+                post: Post3dSpec {
+                    look: CinemaLookPreset::WongKarWai,
+                    look_strength: 1.0,
+                    halation_intensity: 0.4,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            spec.pathtrace.spp = Some(4);
+
+            let prep = engine.prepare_scene(&spec, Path::new(".")).expect("prepare");
+            let rep = prep.resource_report("m8_smoke", Some("s01".into()));
+            assert!(rep.mesh_count >= 2);
+            assert!(rep.triangle_count > 100);
+            assert!(!rep.ibl.use_hdri);
+
+            let req = FrameRenderRequest {
+                width: 128,
+                height: 72,
+                progress: 0.0,
+                time_sec: 0.5,
+                quality_override: Some(Quality3dPreset::Preview),
+            };
+            let d1 = engine
+                .render_frame_diagnosed(&prep, req, &diag_req)
+                .expect("diag render 1");
+            let d2 = engine
+                .render_frame_diagnosed(&prep, req, &diag_req)
+                .expect("diag render 2");
+            let regular = engine.render_frame(&prep, req).expect("regular render");
+
+            let bp1 = d1.beauty_post.as_ref().expect("beauty_post");
+            let bn1 = d1.beauty_neutral.as_ref().expect("beauty_neutral");
+            assert_eq!(bp1, d2.beauty_post.as_ref().unwrap(), "{backend:?} deterministic beauty_post");
+            assert_eq!(bn1, d2.beauty_neutral.as_ref().unwrap(), "{backend:?} deterministic beauty_neutral");
+            assert_eq!(bp1, &regular, "{backend:?} beauty_post must match regular render_frame");
+            assert_ne!(bp1, bn1, "{backend:?} neutral beauty must differ from WongKarWai graded beauty");
+
+            for aov in [AovKind::Albedo, AovKind::Normal, AovKind::Roughness, AovKind::Depth] {
+                let buf = d1.aovs.get(&aov).expect("missing requested AOV");
+                assert_eq!(buf.len(), 128 * 72 * 4);
+                let non_zero = buf.chunks_exact(4).filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0).count();
+                assert!(
+                    non_zero > 50,
+                    "{backend:?} AOV {aov:?} should contain non-black pixels, got {non_zero}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn m9_ibl_quality_presets_and_asset_inspection_work_end_to_end() {
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let catalog_path = workspace_root.join("assets/catalog.yaml");
+        let hdri_path = workspace_root.join("assets/hdri/studio_daylight_2k.hdr");
+        assert!(catalog_path.exists(), "starter catalog.yaml should exist");
+        assert!(hdri_path.exists(), "starter studio_daylight_2k.hdr should exist");
+
+        // 1. Inspect starter catalog at Cinema (all OK) vs Preview (2K PBR over_budget)
+        let cinema_rep =
+            inspect_asset_catalog(&catalog_path, Quality3dPreset::Cinema).expect("inspect cinema");
+        assert!(!cinema_rep.has_failures, "starter catalog should have 0 errors/missing");
+        assert_eq!(cinema_rep.summary.ok, 3, "all 3 starter calibration assets must be OK at Cinema");
+
+        let preview_rep =
+            inspect_asset_catalog(&catalog_path, Quality3dPreset::Preview).expect("inspect preview");
+        assert_eq!(
+            preview_rep.summary.over_budget, 1,
+            "2K calibration_pbr_2k must be flagged over_budget under Preview (1024px budget)"
+        );
+
+        // 2. Missing file in catalog must report Missing + has_failures == true
+        let tmp_dir = std::env::temp_dir().join("vstruc_m9_inspect_missing");
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let bad_cat = tmp_dir.join("bad_catalog.yaml");
+        std::fs::write(
+            &bad_cat,
+            "version: 1\nassets:\n  ghost_model:\n    kind: model\n    path: does_not_exist.glb\n    license: CC0\n",
+        )
+        .unwrap();
+        let bad_rep =
+            inspect_asset_catalog(&bad_cat, Quality3dPreset::Standard).expect("inspect bad");
+        assert!(bad_rep.has_failures);
+        assert_eq!(bad_rep.summary.missing, 1);
+
+        // 3. IBL quality tiers genuinely scale env/prefilter cubemap resolution & report HDRI dimensions
+        let mut engine = Render3dEngine::new().expect("gpu init");
+        let make_spec = |q: Quality3dPreset| Scene3dLayerSpec {
+            quality: q,
+            world_preset: None,
+            environment: Environment3dSpec {
+                hdri_path: Some(hdri_path.clone()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let p_prev = engine
+            .prepare_scene(&make_spec(Quality3dPreset::Preview), workspace_root)
+            .expect("prep preview hdri");
+        let p_cin = engine
+            .prepare_scene(&make_spec(Quality3dPreset::Cinema), workspace_root)
+            .expect("prep cinema hdri");
+        assert!(p_prev.ibl().report.use_hdri);
+        assert_eq!(p_prev.ibl().report.source_width, 2048);
+        assert_eq!(p_prev.ibl().report.source_height, 1024);
+        assert_eq!(p_prev.ibl().report.env_size, 256);
+        assert_eq!(p_prev.ibl().report.prefilter_size, 128);
+        assert_eq!(p_prev.ibl().report.prefilter_mips, 5);
+        assert_eq!(p_cin.ibl().report.env_size, 1024);
+        assert_eq!(p_cin.ibl().report.prefilter_size, 512);
+        assert_eq!(p_cin.ibl().report.prefilter_mips, 7);
+    }
+
+    #[test]
+    fn m10_weighted_normals_and_rounded_frame_produce_clean_manifold_meshes() {
+        let bb = crate::mesh::build_parametric_mesh(&vstruc_core::ParametricShape3d::BeveledBox {
+            size: [1.2, 0.8, 0.4],
+            bevel: 0.03,
+            uv_per_meter: 1.0,
+            weighted_normals: true,
+        });
+        assert!(bb.vertices.len() > 24);
+        assert!(bb.indices.len() >= 36);
+        for v in &bb.vertices {
+            let n = glam::Vec3::from_array(v.normal);
+            assert!(
+                (n.length() - 1.0).abs() < 1e-3,
+                "weighted normal must be unit length, got {:?}",
+                v.normal
+            );
+        }
+
+        let rf = crate::mesh::build_parametric_mesh(&vstruc_core::ParametricShape3d::RoundedFrame {
+            width: 1.2,
+            height: 1.5,
+            depth: 0.14,
+            border: 0.08,
+            bevel: 0.01,
+            uv_per_meter: 1.0,
+        });
+        assert!(rf.indices.len() >= 144);
+        assert!((rf.aabb_max.x - rf.aabb_min.x - 1.2).abs() < 0.02);
+        assert!((rf.aabb_max.y - rf.aabb_min.y - 1.5).abs() < 0.02);
     }
 }

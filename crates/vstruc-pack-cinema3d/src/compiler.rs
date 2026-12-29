@@ -346,6 +346,7 @@ mod tests {
             pathtrace: Default::default(),
             continuous_time: false,
             worlds: BTreeMap::new(),
+            asset_catalog: None,
             vfx: Vec::new(),
             letterbox: true,
             global_fx: Vec::new(),

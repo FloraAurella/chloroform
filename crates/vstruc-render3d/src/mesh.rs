@@ -1114,6 +1114,115 @@ pub fn recompute_smooth_normals_and_tangents(vertices: &mut [Vertex3d], indices:
 // Milestone 4: High-Precision Declarative Parametric Geometry Builders
 // ============================================================================
 
+/// M10: Computes face-area-weighted normals with crease-angle splitting on an indexed `CpuMesh`.
+/// Keeps large planar faces optically flat while rolling normals smoothly over chamfered edges.
+pub fn apply_weighted_normals(mesh: &mut CpuMesh, crease_angle_deg: f32) {
+    use std::collections::HashMap;
+    let tri_count = mesh.indices.len() / 3;
+    if tri_count == 0 {
+        return;
+    }
+    let cos_thresh = crease_angle_deg.to_radians().cos();
+    let mut face_n = vec![Vec3::Y; tri_count];
+    let mut face_w = vec![1e-8f32; tri_count];
+    let mut buckets: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
+    let qkey = |p: [f32; 3]| -> (i32, i32, i32) {
+        (
+            (p[0] * 1e4).round() as i32,
+            (p[1] * 1e4).round() as i32,
+            (p[2] * 1e4).round() as i32,
+        )
+    };
+
+    for t in 0..tri_count {
+        let i0 = mesh.indices[t * 3] as usize;
+        let i1 = mesh.indices[t * 3 + 1] as usize;
+        let i2 = mesh.indices[t * 3 + 2] as usize;
+        let p0 = Vec3::from_array(mesh.vertices[i0].position);
+        let p1 = Vec3::from_array(mesh.vertices[i1].position);
+        let p2 = Vec3::from_array(mesh.vertices[i2].position);
+        let cross = (p1 - p0).cross(p2 - p0);
+        let len = cross.length();
+        if len > 1e-9 {
+            face_n[t] = cross / len;
+            let area = 0.5 * len;
+            face_w[t] = area * area;
+        }
+        for vi in [i0, i1, i2] {
+            buckets.entry(qkey(mesh.vertices[vi].position)).or_default().push(t);
+        }
+    }
+
+    // Assign each vertex its face-weighted normal against all coincident faces within crease angle
+    for t in 0..tri_count {
+        let fn_t = face_n[t];
+        for k in 0..3 {
+            let vi = mesh.indices[t * 3 + k] as usize;
+            let key = qkey(mesh.vertices[vi].position);
+            let mut acc = Vec3::ZERO;
+            if let Some(adj) = buckets.get(&key) {
+                for &ot in adj {
+                    if fn_t.dot(face_n[ot]) >= cos_thresh {
+                        acc += face_n[ot] * face_w[ot];
+                    }
+                }
+            }
+            let n = if acc.length_squared() > 1e-10 {
+                acc.normalize()
+            } else {
+                fn_t
+            };
+            mesh.vertices[vi].normal = n.to_array();
+        }
+    }
+    compute_tangents(&mut mesh.vertices, &mesh.indices);
+}
+
+/// M10: Builds a hollow beveled rectangular architectural/mechanical frame centered at origin (Z depth).
+pub fn make_rounded_frame(
+    width: f32,
+    height: f32,
+    depth: f32,
+    border: f32,
+    bevel: f32,
+    uv_per_meter: f32,
+) -> CpuMesh {
+    let w = width.max(0.05);
+    let h = height.max(0.05);
+    let d = depth.max(0.01);
+    let b = border.clamp(0.01, w.min(h) * 0.45);
+    let bev = bevel.clamp(0.001, b.min(d) * 0.35);
+
+    // Assemble 4 clean beveled frame bars with exact non-overlapping miter/butt bounds
+    let inner_h = (h - b * 2.0).max(0.01);
+    let mut parts = Vec::with_capacity(4);
+    let top_bar = make_beveled_box(w, b, d, bev, uv_per_meter);
+    let bot_bar = make_beveled_box(w, b, d, bev, uv_per_meter);
+    let left_bar = make_beveled_box(b, inner_h, d, bev, uv_per_meter);
+    let right_bar = make_beveled_box(b, inner_h, d, bev, uv_per_meter);
+
+    parts.push((top_bar, Vec3::new(0.0, h * 0.5 - b * 0.5, 0.0)));
+    parts.push((bot_bar, Vec3::new(0.0, -h * 0.5 + b * 0.5, 0.0)));
+    parts.push((left_bar, Vec3::new(-w * 0.5 + b * 0.5, 0.0, 0.0)));
+    parts.push((right_bar, Vec3::new(w * 0.5 - b * 0.5, 0.0, 0.0)));
+
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for (part, offset) in parts {
+        let base = vertices.len() as u32;
+        for mut v in part.vertices {
+            v.position[0] += offset.x;
+            v.position[1] += offset.y;
+            v.position[2] += offset.z;
+            vertices.push(v);
+        }
+        indices.extend(part.indices.into_iter().map(|i| i + base));
+    }
+    let mut out = CpuMesh::from_parts("rounded_frame", vertices, indices);
+    apply_weighted_normals(&mut out, 48.0);
+    out
+}
+
 /// Builds a parametric mesh directly from a YAML `ParametricShape3d` specification.
 pub fn build_parametric_mesh(shape: &vstruc_core::ParametricShape3d) -> CpuMesh {
     match shape {
@@ -1121,11 +1230,33 @@ pub fn build_parametric_mesh(shape: &vstruc_core::ParametricShape3d) -> CpuMesh 
             size,
             bevel,
             uv_per_meter,
-        } => make_beveled_box(
-            size[0].max(1e-4),
-            size[1].max(1e-4),
-            size[2].max(1e-4),
-            (*bevel).max(0.0),
+            weighted_normals,
+        } => {
+            let mut m = make_beveled_box(
+                size[0].max(1e-4),
+                size[1].max(1e-4),
+                size[2].max(1e-4),
+                (*bevel).max(0.0),
+                (*uv_per_meter).max(0.05),
+            );
+            if *weighted_normals {
+                apply_weighted_normals(&mut m, 52.0);
+            }
+            m
+        }
+        vstruc_core::ParametricShape3d::RoundedFrame {
+            width,
+            height,
+            depth,
+            border,
+            bevel,
+            uv_per_meter,
+        } => make_rounded_frame(
+            *width,
+            *height,
+            *depth,
+            *border,
+            *bevel,
             (*uv_per_meter).max(0.05),
         ),
         vstruc_core::ParametricShape3d::Lathe {

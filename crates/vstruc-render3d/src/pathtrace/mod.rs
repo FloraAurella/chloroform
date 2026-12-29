@@ -8,6 +8,10 @@ pub mod bvh;
 
 use crate::backend::{FrameRenderRequest, RenderBackend};
 use crate::context::GpuContext;
+use crate::diagnostics::{
+    encode_linear_depth_px, encode_normal_px, encode_roughness_px, linear_to_srgb_u8,
+    neutral_post_spec, AovKind, FrameDiagnosticOutput, FrameDiagnosticRequest,
+};
 use crate::math::{evaluate_camera, evaluate_object_transform};
 use crate::pathtrace::atlas::{pack_pt_material_atlas, PackedPtAtlas};
 use crate::pathtrace::bvh::{append_mesh_triangles, build_sah_bvh, GpuBvhNode, GpuPtTri};
@@ -16,10 +20,12 @@ use crate::scene::{
     compute_lightning_flash, select_active_lights, PreparedScene, PreparedWorld,
 };
 use crate::vfx::SceneVfxPipeline;
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 use vstruc_core::{Light3dSpec, Quality3dPreset};
 use wgpu::util::DeviceExt;
 
@@ -70,16 +76,22 @@ pub struct PreparedPathtraceData {
     pub atlas: PackedPtAtlas,
     pub tri_count: usize,
     pub has_dynamic_geometry: bool,
+    pub bvh_ms: f64,
+    pub texture_pack_ms: f64,
 }
 
 impl PreparedPathtraceData {
     pub fn build_from_world(
         ctx: &GpuContext,
         world: &PreparedWorld,
+        quality: Quality3dPreset,
         progress: f32,
         time_sec: f32,
     ) -> Self {
-        let atlas = pack_pt_material_atlas(ctx, &world.cpu_materials);
+        let t_pack = Instant::now();
+        let atlas = pack_pt_material_atlas(ctx, &world.cpu_materials, quality);
+        let texture_pack_ms = t_pack.elapsed().as_secs_f64() * 1000.0;
+        let t_bvh = Instant::now();
         let (nodes, tris, has_dyn) = flatten_world_and_build_bvh(
             &world.static_items,
             &world.cpu_static_meshes,
@@ -87,14 +99,25 @@ impl PreparedPathtraceData {
             progress,
             time_sec,
         );
-        Self::upload(ctx, atlas, nodes, tris, has_dyn)
+        let bvh_ms = t_bvh.elapsed().as_secs_f64() * 1000.0;
+        Self::upload(ctx, atlas, nodes, tris, has_dyn, bvh_ms, texture_pack_ms)
     }
 
-    pub fn build(ctx: &GpuContext, scene: &PreparedScene, progress: f32, time_sec: f32) -> Self {
+    pub fn build(
+        ctx: &GpuContext,
+        scene: &PreparedScene,
+        quality: Quality3dPreset,
+        progress: f32,
+        time_sec: f32,
+    ) -> Self {
         let all_mats = scene.combined_cpu_materials();
-        let atlas = pack_pt_material_atlas(ctx, &all_mats);
+        let t_pack = Instant::now();
+        let atlas = pack_pt_material_atlas(ctx, &all_mats, quality);
+        let texture_pack_ms = t_pack.elapsed().as_secs_f64() * 1000.0;
+        let t_bvh = Instant::now();
         let (nodes, tris, has_dyn) = flatten_and_build_bvh(scene, progress, time_sec);
-        Self::upload(ctx, atlas, nodes, tris, has_dyn)
+        let bvh_ms = t_bvh.elapsed().as_secs_f64() * 1000.0;
+        Self::upload(ctx, atlas, nodes, tris, has_dyn, bvh_ms, texture_pack_ms)
     }
 
     fn upload(
@@ -103,6 +126,8 @@ impl PreparedPathtraceData {
         nodes: Vec<GpuBvhNode>,
         tris: Vec<GpuPtTri>,
         has_dyn: bool,
+        bvh_ms: f64,
+        texture_pack_ms: f64,
     ) -> Self {
         let tri_count = tris.len();
         let bvh_nodes_buf = ctx
@@ -133,6 +158,8 @@ impl PreparedPathtraceData {
             atlas,
             tri_count,
             has_dynamic_geometry: has_dyn,
+            bvh_ms,
+            texture_pack_ms,
         }
     }
 }
@@ -324,7 +351,7 @@ impl PtTargets {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: px_bytes.max(64),
-                usage: wgpu::BufferUsages::STORAGE,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             })
         };
@@ -450,9 +477,9 @@ impl PathTraceBackend {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
-                cs_tex2d(7),
-                cs_tex2d(8),
-                cs_tex2d(9),
+                cs_tex2d_array(7),
+                cs_tex2d_array(8),
+                cs_tex2d_array(9),
                 wgpu::BindGroupLayoutEntry {
                     binding: 10,
                     visibility: wgpu::ShaderStages::COMPUTE,
@@ -648,29 +675,49 @@ impl PathTraceBackend {
     }
 }
 
-impl RenderBackend for PathTraceBackend {
-    fn name(&self) -> &'static str {
-        "pathtrace"
-    }
-
-    fn render_frame(&mut self, scene: &PreparedScene, req: FrameRenderRequest) -> Result<Vec<u8>> {
+impl PathTraceBackend {
+    fn render_internal(
+        &mut self,
+        scene: &PreparedScene,
+        req: FrameRenderRequest,
+        diag: Option<&FrameDiagnosticRequest>,
+    ) -> Result<FrameDiagnosticOutput> {
+        let t_total = Instant::now();
         let quality = req.quality_override.unwrap_or(scene.spec.quality);
         self.ensure_targets(req.width, req.height);
         let targets = self.targets.as_ref().expect("pt targets");
         let device = &self.ctx.device;
         let queue = &self.ctx.queue;
 
+        let mut timing = scene.prepare_timing();
+
         // 1. Obtain static BVH/Atlas (shared from PreparedWorld when possible!) or rebuild BVH for animated frames
         let dynamic_bvh;
         let pt_data = if let Some(cached) = scene.pathtrace_data() {
             if cached.has_dynamic_geometry && req.progress > 0.0001 {
-                dynamic_bvh = PreparedPathtraceData::build(&self.ctx, scene, req.progress, req.time_sec);
+                dynamic_bvh = PreparedPathtraceData::build(
+                    &self.ctx,
+                    scene,
+                    quality,
+                    req.progress,
+                    req.time_sec,
+                );
+                timing.bvh_ms += dynamic_bvh.bvh_ms;
+                timing.texture_pack_ms += dynamic_bvh.texture_pack_ms;
                 &dynamic_bvh
             } else {
                 cached
             }
         } else {
-            dynamic_bvh = PreparedPathtraceData::build(&self.ctx, scene, req.progress, req.time_sec);
+            dynamic_bvh = PreparedPathtraceData::build(
+                &self.ctx,
+                scene,
+                quality,
+                req.progress,
+                req.time_sec,
+            );
+            timing.bvh_ms += dynamic_bvh.bvh_ms;
+            timing.texture_pack_ms += dynamic_bvh.texture_pack_ms;
             &dynamic_bvh
         };
 
@@ -798,6 +845,7 @@ impl RenderBackend for PathTraceBackend {
             Quality3dPreset::Preview => 8u32,
             Quality3dPreset::Standard => 24u32,
             Quality3dPreset::Cinema => 64u32,
+            Quality3dPreset::Reference => 96u32,
         };
         let total_spp = match req.quality_override {
             Some(Quality3dPreset::Preview) => scene.spec.pathtrace.spp.unwrap_or(default_spp).min(12),
@@ -874,8 +922,11 @@ impl RenderBackend for PathTraceBackend {
         let wg_y = req.height.div_ceil(8);
         let chunk_size = 4u32;
         let mut done_spp = 0u32;
+        let mut render_submit_ms = 0.0f64;
+        let mut gpu_wait_ms = 0.0f64;
         while done_spp < total_spp {
             let cur_chunk = (total_spp - done_spp).min(chunk_size);
+            let t_sub = Instant::now();
             let pt_u = PtUniformsGpu {
                 cam_pos_focal: [cam.pos.x, cam.pos.y, cam.pos.z, cam.focal_length_mm],
                 cam_right_aperture: [right.x, right.y, right.z, aperture_radius_m],
@@ -917,12 +968,18 @@ impl RenderBackend for PathTraceBackend {
                 cpass.dispatch_workgroups(wg_x, wg_y, 1);
             }
             queue.submit(Some(enc.finish()));
+            render_submit_ms += t_sub.elapsed().as_secs_f64() * 1000.0;
             // Flush GPU work cleanly per chunk so macOS Metal never trips its watchdog timer
+            let t_wait = Instant::now();
             device.poll(wgpu::Maintain::Wait);
+            gpu_wait_ms += t_wait.elapsed().as_secs_f64() * 1000.0;
             done_spp += cur_chunk;
         }
+        timing.render_submit_ms = render_submit_ms;
+        timing.gpu_wait_ms = gpu_wait_ms;
 
         // 5. Demodulate + 4-Pass À-Trous Edge-Aware Denoiser + Remodulate + Bloom/AgX Post
+        let t_dn = Instant::now();
         let enable_denoise = scene.spec.pathtrace.denoise;
         let inv_spp = 1.0 / total_spp as f32;
 
@@ -1103,16 +1160,21 @@ impl RenderBackend for PathTraceBackend {
             }
             queue.submit(Some(enc.finish()));
         }
+        if diag.is_some() {
+            device.poll(wgpu::Maintain::Wait);
+        }
+        timing.denoise_ms = t_dn.elapsed().as_secs_f64() * 1000.0;
 
-        // 6. Milestone 5: Unified Depth-Tested 3D Venue VFX + Bloom + AgX Tone Map + RGBA8 Readback
-        let mut post_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("pt-post-enc"),
-        });
+        // 6. Milestone 5: Unified Depth-Tested 3D Venue VFX
+        let t_post_start = Instant::now();
         if !scene.spec.vfx.is_empty() {
+            let mut vfx_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("pt-vfx-enc"),
+            });
             self.vfx.encode(
                 device,
                 queue,
-                &mut post_enc,
+                &mut vfx_enc,
                 &targets.final_hdr_view,
                 &targets.linear_depth_view,
                 true,
@@ -1126,27 +1188,199 @@ impl RenderBackend for PathTraceBackend {
                 scene.spec.seed,
                 scene.spec.environment.ibl_intensity,
             );
+            queue.submit(Some(vfx_enc.finish()));
         }
-        self.post.encode_post_and_copy(
-            device,
-            &mut post_enc,
-            &targets.post_targets,
-            PostRenderInput {
-                hdr_view: &targets.final_hdr_view,
-                depth_r32_view: &targets.linear_depth_view,
-                is_linear_depth: true,
-                cam: &cam,
-                post: &scene.spec.post,
-                post_end: scene.spec.post_end.as_ref(),
-                progress: req.progress,
-                time_sec: req.time_sec,
-                seed: scene.spec.seed,
-                lut: scene.lut_3d.as_ref(),
-            },
-        );
-        queue.submit(Some(post_enc.finish()));
-        self.post.readback_rgba(device, &targets.post_targets)
+
+        let want_post = diag.map(|d| d.include_post_beauty).unwrap_or(true);
+        let want_neutral = diag.map(|d| d.include_neutral_beauty).unwrap_or(false);
+
+        let mut beauty_post = None;
+        let mut beauty_neutral = None;
+        let mut post_ms = 0.0f64;
+        let mut readback_ms = 0.0f64;
+
+        if want_post {
+            let t_p = Instant::now();
+            let mut post_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("pt-post-enc"),
+            });
+            self.post.encode_post_and_copy(
+                device,
+                &mut post_enc,
+                &targets.post_targets,
+                PostRenderInput {
+                    hdr_view: &targets.final_hdr_view,
+                    depth_r32_view: &targets.linear_depth_view,
+                    is_linear_depth: true,
+                    cam: &cam,
+                    post: &scene.spec.post,
+                    post_end: scene.spec.post_end.as_ref(),
+                    progress: req.progress,
+                    time_sec: req.time_sec,
+                    seed: scene.spec.seed,
+                    lut: scene.lut_3d.as_ref(),
+                },
+            );
+            queue.submit(Some(post_enc.finish()));
+            post_ms += t_p.elapsed().as_secs_f64() * 1000.0;
+            let t_rb = Instant::now();
+            beauty_post = Some(self.post.readback_rgba(device, &targets.post_targets)?);
+            readback_ms += t_rb.elapsed().as_secs_f64() * 1000.0;
+        }
+
+        if want_neutral {
+            let t_p = Instant::now();
+            let neutral_post = neutral_post_spec(&scene.spec.post);
+            let mut post_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("pt-post-neutral-enc"),
+            });
+            self.post.encode_post_and_copy(
+                device,
+                &mut post_enc,
+                &targets.post_targets,
+                PostRenderInput {
+                    hdr_view: &targets.final_hdr_view,
+                    depth_r32_view: &targets.linear_depth_view,
+                    is_linear_depth: true,
+                    cam: &cam,
+                    post: &neutral_post,
+                    post_end: None,
+                    progress: req.progress,
+                    time_sec: req.time_sec,
+                    seed: scene.spec.seed,
+                    lut: None,
+                },
+            );
+            queue.submit(Some(post_enc.finish()));
+            post_ms += t_p.elapsed().as_secs_f64() * 1000.0;
+            let t_rb = Instant::now();
+            beauty_neutral = Some(self.post.readback_rgba(device, &targets.post_targets)?);
+            readback_ms += t_rb.elapsed().as_secs_f64() * 1000.0;
+        }
+        let _ = t_post_start;
+
+        // 7. M8 Optional AOV Readback directly from PathTrace primary-hit GPU storage buffers
+        let mut aovs = BTreeMap::new();
+        if let Some(dreq) = diag {
+            let t_rb = Instant::now();
+            let px_count = (req.width as usize) * (req.height as usize);
+            let byte_size = (px_count * 16) as u64;
+
+            if dreq.wants(AovKind::Albedo) {
+                let raw = readback_vec4_f32_buf(device, queue, &targets.albedo_aov_buf, byte_size)?;
+                let mut out = vec![0u8; px_count * 4];
+                for (i, v) in raw.iter().take(px_count).enumerate() {
+                    let o = i * 4;
+                    out[o] = linear_to_srgb_u8(v[0]);
+                    out[o + 1] = linear_to_srgb_u8(v[1]);
+                    out[o + 2] = linear_to_srgb_u8(v[2]);
+                    out[o + 3] = 255;
+                }
+                aovs.insert(AovKind::Albedo, out);
+            }
+
+            if dreq.wants(AovKind::Normal) || dreq.wants(AovKind::Depth) {
+                let raw =
+                    readback_vec4_f32_buf(device, queue, &targets.nrm_depth_aov_buf, byte_size)?;
+                if dreq.wants(AovKind::Normal) {
+                    let mut out = vec![0u8; px_count * 4];
+                    for (i, v) in raw.iter().take(px_count).enumerate() {
+                        let px = encode_normal_px(v[0], v[1], v[2]);
+                        out[i * 4..i * 4 + 4].copy_from_slice(&px);
+                    }
+                    aovs.insert(AovKind::Normal, out);
+                }
+                if dreq.wants(AovKind::Depth) {
+                    let mut out = vec![0u8; px_count * 4];
+                    for (i, v) in raw.iter().take(px_count).enumerate() {
+                        let px = encode_linear_depth_px(v[3]);
+                        out[i * 4..i * 4 + 4].copy_from_slice(&px);
+                    }
+                    aovs.insert(AovKind::Depth, out);
+                }
+            }
+
+            if dreq.wants(AovKind::Roughness) {
+                let raw = readback_vec4_f32_buf(device, queue, &targets.accum_buf, byte_size)?;
+                let mut out = vec![0u8; px_count * 4];
+                for (i, v) in raw.iter().take(px_count).enumerate() {
+                    let px = encode_roughness_px(v[3]);
+                    out[i * 4..i * 4 + 4].copy_from_slice(&px);
+                }
+                aovs.insert(AovKind::Roughness, out);
+            }
+            readback_ms += t_rb.elapsed().as_secs_f64() * 1000.0;
+        }
+
+        timing.post_ms = post_ms;
+        timing.readback_ms = readback_ms;
+        timing.total_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(FrameDiagnosticOutput {
+            width: req.width,
+            height: req.height,
+            beauty_post,
+            beauty_neutral,
+            aovs,
+            timing,
+        })
     }
+}
+
+impl RenderBackend for PathTraceBackend {
+    fn name(&self) -> &'static str {
+        "pathtrace"
+    }
+
+    fn render_frame(&mut self, scene: &PreparedScene, req: FrameRenderRequest) -> Result<Vec<u8>> {
+        let out = self.render_internal(scene, req, None)?;
+        out.beauty_post
+            .ok_or_else(|| anyhow!("PathTrace render_frame missing beauty output"))
+    }
+
+    fn render_frame_diagnosed(
+        &mut self,
+        scene: &PreparedScene,
+        req: FrameRenderRequest,
+        diag: &FrameDiagnosticRequest,
+    ) -> Result<FrameDiagnosticOutput> {
+        self.render_internal(scene, req, Some(diag))
+    }
+}
+
+fn readback_vec4_f32_buf(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    src: &wgpu::Buffer,
+    byte_size: u64,
+) -> Result<Vec<[f32; 4]>> {
+    let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("pt-aov-staging"),
+        size: byte_size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("pt-aov-copy"),
+    });
+    enc.copy_buffer_to_buffer(src, 0, &staging, 0, byte_size);
+    queue.submit(Some(enc.finish()));
+
+    let slice = staging.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    device.poll(wgpu::Maintain::Wait);
+    rx.recv()
+        .map_err(|e| anyhow!("GPU AOV readback channel failed: {e}"))?
+        .map_err(|e| anyhow!("GPU AOV map_async failed: {e:?}"))?;
+
+    let mapped = slice.get_mapped_range();
+    let floats: Vec<[f32; 4]> = bytemuck::cast_slice(&mapped).to_vec();
+    drop(mapped);
+    staging.unmap();
+    Ok(floats)
 }
 
 fn cs_u(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -1175,13 +1409,13 @@ fn cs_sb(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn cs_tex2d(binding: u32) -> wgpu::BindGroupLayoutEntry {
+fn cs_tex2d_array(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
             multisampled: false,
         },
         count: None,

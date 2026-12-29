@@ -2,12 +2,54 @@
 // Author ultra-detailed scenes in clean JS/TS using Three.js + three-bvh-csg,
 // compile to standard .glb + .manifest.json, and render natively in Chloroform Metal 3 wgpu!
 
+import fs from "node:fs";
+import path from "node:path";
 import * as THREE from "three";
 import { Evaluator, Brush, SUBTRACTION, ADDITION, INTERSECTION } from "three-bvh-csg";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { installGltfExporterShims } from "./node_shims.mjs";
+import {
+  discoverCatalogPath,
+  loadAssetCatalog,
+  probeImageHeader,
+  sha256File,
+} from "./catalog.mjs";
+import * as geo from "./geometry.mjs";
+import * as arch from "./arch.mjs";
+import * as terrain from "./terrain.mjs";
 
-export { THREE, Evaluator, Brush, SUBTRACTION, ADDITION, INTERSECTION };
+export {
+  THREE,
+  Evaluator,
+  Brush,
+  SUBTRACTION,
+  ADDITION,
+  INTERSECTION,
+  discoverCatalogPath,
+  loadAssetCatalog,
+  geo,
+  arch,
+  terrain,
+};
+export * from "./geometry.mjs";
+export * from "./arch.mjs";
+export * from "./terrain.mjs";
+
+export const TEXTURE_QUALITY_LIMITS = {
+  preview: 1024,
+  standard: 2048,
+  cinema: 4096,
+  reference: 4096,
+  hero: 4096,
+};
+
+export function resolveMaxTextureSize({ textureQuality = "standard", maxTextureSize = null } = {}) {
+  if (typeof maxTextureSize === "number" && Number.isFinite(maxTextureSize) && maxTextureSize >= 64) {
+    return Math.round(maxTextureSize);
+  }
+  const key = String(textureQuality || "standard").toLowerCase();
+  return TEXTURE_QUALITY_LIMITS[key] ?? 2048;
+}
 
 const _csgEvaluator = new Evaluator();
 _csgEvaluator.useGroups = false;
@@ -269,13 +311,211 @@ export function scatterPoisson({
 }
 
 /** Creates the authoring context passed to `export default function buildScene(ctx)` */
-export function createSceneContext({ seed = 20080512 } = {}) {
+export function createSceneContext({
+  seed = 20080512,
+  catalogPath = null,
+  baseDir = null,
+  textureQuality = "standard",
+  maxTextureSize = null,
+} = {}) {
   const scene = new THREE.Scene();
   const rng = createRng(seed);
   const lights = [];
   const vfx = [];
   const cameras = {};
   const anchors = {};
+  const externalObjects = [];
+  const assetDependencies = [];
+  const depSeen = new Set();
+  const budget = new geo.GeometryBudgetTracker();
+  let environmentHdri = null;
+
+  const resolvedCatalogPath = catalogPath
+    ? path.resolve(catalogPath)
+    : discoverCatalogPath(baseDir || process.cwd());
+  let loadedCatalog = null;
+
+  function ensureCatalog() {
+    if (loadedCatalog) return loadedCatalog;
+    if (!resolvedCatalogPath) {
+      throw new Error(
+        "No 3D asset catalog (`assets/catalog.yaml`) found. Pass `--catalog <path>` or create `assets/catalog.yaml`."
+      );
+    }
+    loadedCatalog = loadAssetCatalog(resolvedCatalogPath);
+    return loadedCatalog;
+  }
+
+  function recordDependency({ id, kind, absPath, license }) {
+    const key = `${id}|${kind}|${absPath}`;
+    if (depSeen.has(key)) return;
+    depSeen.add(key);
+    const dims = probeImageHeader(absPath);
+    assetDependencies.push({
+      id,
+      kind,
+      path: absPath,
+      sha256: sha256File(absPath),
+      source_width: dims.width,
+      source_height: dims.height,
+      license: license || "unknown",
+    });
+  }
+
+  function resolveCatalogEntry(id, expectedKinds) {
+    const cat = ensureCatalog();
+    const entry = cat.assets[id];
+    if (!entry) {
+      throw new Error(
+        `Asset '${id}' not found in catalog ${cat.path}. Available: ${Object.keys(cat.assets).join(", ")}`
+      );
+    }
+    if (expectedKinds && !expectedKinds.includes(entry.kind)) {
+      throw new Error(
+        `Asset '${id}' has kind '${entry.kind}', expected one of [${expectedKinds.join(", ")}]`
+      );
+    }
+    return { cat, entry };
+  }
+
+  const assets = {
+    catalogPath: resolvedCatalogPath,
+    list() {
+      const cat = ensureCatalog();
+      return Object.keys(cat.assets);
+    },
+    /**
+     * M9.4: Resolves a catalog GLB/glTF model and schedules native lossless Rust `Object3dSpec::Gltf`
+     * mounting (zero GLTFExporter re-encoding loss) while returning a placement handle.
+     */
+    model(
+      id,
+      {
+        quality = null,
+        position = [0, 0, 0],
+        rotation = [0, 0, 0],
+        scale = 1.0,
+        castShadow = true,
+        materialOverrides = {},
+      } = {}
+    ) {
+      const { cat, entry } = resolveCatalogEntry(id, ["model", "vegetation"]);
+      if (!entry.path) {
+        throw new Error(`Model asset '${id}' in ${cat.path} has no 'path' field`);
+      }
+      const absPath = path.resolve(cat.dir, entry.path);
+      if (!fs.existsSync(absPath)) {
+        throw new Error(`Model asset '${id}' file not found: ${absPath}`);
+      }
+      recordDependency({ id, kind: entry.kind, absPath, license: entry.license });
+
+      const entryScale = typeof entry.scale === "number" ? entry.scale : 1.0;
+      const scaleVec = Array.isArray(scale)
+        ? [scale[0] * entryScale, scale[1] * entryScale, scale[2] * entryScale]
+        : [scale * entryScale, scale * entryScale, scale * entryScale];
+
+      const objSpec = {
+        type: "gltf",
+        path: absPath,
+        pos: position,
+        rot_deg: rotation,
+        scale: scaleVec,
+        cast_shadow: castShadow,
+        material_overrides: materialOverrides,
+      };
+      externalObjects.push(objSpec);
+
+      // Return lightweight Three.js Group handle so callers can inspect transform/anchor
+      const handle = new THREE.Group();
+      handle.name = `asset_model_${id}`;
+      handle.position.set(position[0], position[1], position[2]);
+      handle.scale.set(scaleVec[0], scaleVec[1], scaleVec[2]);
+      handle.userData.chlAsset = { id, path: absPath, quality: quality || entry.quality };
+      return handle;
+    },
+
+    /**
+     * M9.4: Resolves a catalog PBR material set (albedo/normal/orm) into a Three.js material
+     * wired directly to native lossless full-res Rust PBR texture loading (`userData.chl`).
+     */
+    material(
+      id,
+      {
+        quality = null,
+        hero = null,
+        color = [1.0, 1.0, 1.0],
+        roughness = 1.0,
+        metallic = 1.0,
+        uvScale = 1.0,
+        clearcoat = 0.0,
+        clearcoatRoughness = 0.08,
+        doubleSided = false,
+      } = {}
+    ) {
+      const { cat, entry } = resolveCatalogEntry(id, ["material", "decal"]);
+      const rootDir = entry.root ? path.resolve(cat.dir, entry.root) : cat.dir;
+      const maps = entry.maps || {};
+      const resolvedMaps = {};
+      for (const [slot, rel] of Object.entries(maps)) {
+        if (!rel) continue;
+        const absMap = path.resolve(rootDir, rel);
+        if (!fs.existsSync(absMap)) {
+          throw new Error(`Material asset '${id}' missing '${slot}' texture: ${absMap}`);
+        }
+        recordDependency({ id: `${id}:${slot}`, kind: "texture", absPath: absMap, license: entry.license });
+        resolvedMaps[slot] = absMap;
+      }
+      if (Object.keys(resolvedMaps).length === 0) {
+        throw new Error(`Material asset '${id}' in ${cat.path} declares no maps`);
+      }
+
+      const effQuality = String(quality || entry.quality || "standard").toLowerCase();
+      const isHero =
+        hero !== null
+          ? Boolean(hero)
+          : Boolean(entry.hero) || ["hero", "cinema", "reference"].includes(effQuality);
+
+      const mat = engineMaterial({
+        name: `asset_mat_${id}`,
+        color,
+        roughness,
+        metallic,
+        uvScale,
+        clearcoat,
+        clearcoatRoughness,
+        doubleSided,
+      });
+      const chl = {
+        ...(mat.userData.chl || {}),
+        asset_id: id,
+        quality_tier: effQuality,
+        hero: isHero,
+      };
+      if (entry.meters_per_tile) chl.meters_per_tile = entry.meters_per_tile;
+      if (resolvedMaps.albedo) chl.albedo_map = resolvedMaps.albedo;
+      if (resolvedMaps.normal) chl.normal_map = resolvedMaps.normal;
+      if (resolvedMaps.orm) chl.roughness_metallic_map = resolvedMaps.orm;
+      mat.userData.chl = chl;
+      return mat;
+    },
+
+    /**
+     * M9.4: Resolves a catalog Radiance `.hdr` environment map and records it for the scene world.
+     */
+    hdri(id) {
+      const { cat, entry } = resolveCatalogEntry(id, ["hdri"]);
+      if (!entry.path) {
+        throw new Error(`HDRI asset '${id}' in ${cat.path} has no 'path' field`);
+      }
+      const absPath = path.resolve(cat.dir, entry.path);
+      if (!fs.existsSync(absPath)) {
+        throw new Error(`HDRI asset '${id}' file not found: ${absPath}`);
+      }
+      recordDependency({ id, kind: "hdri", absPath, license: entry.license });
+      environmentHdri = absPath;
+      return { id, path: absPath, quality: entry.quality || "standard", license: entry.license };
+    },
+  };
 
   return {
     THREE,
@@ -285,6 +525,23 @@ export function createSceneContext({ seed = 20080512 } = {}) {
     vfx,
     cameras,
     anchors,
+    externalObjects,
+    assetDependencies,
+    get environmentHdri() {
+      return environmentHdri;
+    },
+    exportOptions: {
+      textureQuality,
+      maxTextureSize: resolveMaxTextureSize({ textureQuality, maxTextureSize }),
+    },
+    assets,
+    geo,
+    arch,
+    terrain,
+    budget,
+    // Compatibility aliases routed strictly through the unified `ctx.assets` resolver
+    loadAssetGlb: (id, opts) => assets.model(id, opts),
+    loadScannedMaterial: (id, opts) => assets.material(id, opts),
     add(obj) {
       scene.add(obj);
       return obj;
@@ -315,14 +572,23 @@ export function createSceneContext({ seed = 20080512 } = {}) {
   };
 }
 
-/** Exports a Three.js Scene to binary GLB (Uint8Array) + scene statistics */
-export async function exportSceneToGlb(scene) {
+/**
+ * Exports a Three.js Scene to binary GLB (Uint8Array) + scene & texture fidelity statistics.
+ * M9.5: Replaces the hardcoded 1024 limit with explicit `textureQuality` / `maxTextureSize`.
+ */
+export async function exportSceneToGlb(
+  scene,
+  { textureQuality = "standard", maxTextureSize = null, budget = null } = {}
+) {
   installGltfExporterShims();
   scene.updateMatrixWorld(true);
+
+  const effMaxTex = resolveMaxTextureSize({ textureQuality, maxTextureSize });
 
   let triCount = 0;
   let meshCount = 0;
   const matSet = new Set();
+  const texSet = new Set();
   const bounds = new THREE.Box3();
   scene.traverse((obj) => {
     if (obj.isMesh && obj.geometry) {
@@ -330,11 +596,36 @@ export async function exportSceneToGlb(scene) {
       const g = obj.geometry;
       if (g.index) triCount += g.index.count / 3;
       else if (g.attributes.position) triCount += g.attributes.position.count / 3;
-      if (Array.isArray(obj.material)) obj.material.forEach((m) => matSet.add(m));
-      else if (obj.material) matSet.add(obj.material);
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const m of mats) {
+        matSet.add(m);
+        for (const slot of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"]) {
+          if (m[slot]) texSet.add({ mat: m.name || "mat", slot, tex: m[slot] });
+        }
+      }
       bounds.expandByObject(obj);
     }
   });
+
+  const textures = [];
+  for (const { mat, slot, tex } of texSet) {
+    const sw = tex.image?.width || 0;
+    const sh = tex.image?.height || 0;
+    const maxDim = Math.max(sw, sh, 1);
+    const scale = maxDim > effMaxTex ? effMaxTex / maxDim : 1.0;
+    const ew = sw > 0 ? Math.max(1, Math.floor(sw * scale)) : 0;
+    const eh = sh > 0 ? Math.max(1, Math.floor(sh * scale)) : 0;
+    textures.push({
+      material: mat,
+      slot,
+      sourceWidth: sw,
+      sourceHeight: sh,
+      exportedWidth: ew,
+      exportedHeight: eh,
+      maxTextureSize: effMaxTex,
+      scaled: ew !== sw || eh !== sh,
+    });
+  }
 
   const exporter = new GLTFExporter();
   const glbBuffer = await new Promise((resolve, reject) => {
@@ -348,7 +639,7 @@ export async function exportSceneToGlb(scene) {
         }
       },
       (err) => reject(err),
-      { binary: true, maxTextureSize: 1024 }
+      { binary: true, maxTextureSize: effMaxTex }
     );
   });
 
@@ -360,6 +651,12 @@ export async function exportSceneToGlb(scene) {
       materials: matSet.size,
       boundsMin: bounds.isEmpty() ? [0, 0, 0] : [bounds.min.x, bounds.min.y, bounds.min.z],
       boundsMax: bounds.isEmpty() ? [0, 0, 0] : [bounds.max.x, bounds.max.y, bounds.max.z],
+      textures,
+      geometryBudget: budget ? budget.summary(Math.round(triCount), meshCount) : null,
+    },
+    exportOptions: {
+      textureQuality: String(textureQuality || "standard").toLowerCase(),
+      maxTextureSize: effMaxTex,
     },
   };
 }

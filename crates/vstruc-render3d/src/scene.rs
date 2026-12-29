@@ -1,6 +1,9 @@
 //! GPU-uploaded prepared 3D scene representation (meshes, PBR textures, glTF assets, baked IBL).
 
 use crate::context::GpuContext;
+use crate::diagnostics::{
+    FrameTimingReport, SceneResourceReport, TexturePackingReport, TextureResourceReport,
+};
 use crate::gltf_loader::{load_gltf_asset, LoadedGltfAsset};
 use crate::ibl::{BakedIbl, IblBaker};
 use crate::look::{load_cube_lut_file, upload_gpu_lut_3d, GpuLut3d};
@@ -18,6 +21,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 use vstruc_core::{
     BlendshapeTrack, GltfAnimSpec, Light3dSpec, Object3dSpec, Primitive3dKind,
     Render3dBackendKind, Scene3dLayerSpec, ShadingModel3d, Transform3dKeyframe,
@@ -48,6 +52,8 @@ pub struct GpuMesh {
 pub struct GpuMaterial {
     pub bind_group: wgpu::BindGroup,
     pub is_transmissive: bool,
+    pub texture_reports: Vec<TextureResourceReport>,
+    pub raster_packing_reports: Vec<TexturePackingReport>,
     pub _uniform_buf: wgpu::Buffer,
     pub _textures: Vec<wgpu::Texture>,
 }
@@ -98,6 +104,9 @@ pub struct PreparedWorld {
     /// Pre-built GPU SAH BVH + Packed PBR Atlas for the shared world when `backend == PathTrace`.
     pub pathtrace_data: Option<PreparedPathtraceData>,
     pub bounds_radius: f32,
+    pub ibl_ms: f64,
+    pub bvh_ms: f64,
+    pub texture_pack_ms: f64,
 }
 
 /// M5: Cross-shot cache deduplicating GPU uploads, IBL baking, and SAH-BVH builds for shared worlds.
@@ -142,6 +151,14 @@ pub struct PreparedScene {
     pub pathtrace_override: Option<PreparedPathtraceData>,
     /// M6: Optional custom `.cube` 3D LUT texture uploaded to GPU for hardware trilinear color grading.
     pub lut_3d: Option<GpuLut3d>,
+    /// M8: Whether this `PreparedScene` hit the `WorldCache`.
+    pub world_cache_hit: bool,
+    /// M8: Preparation stage timings captured during `prepare_scene`.
+    pub prepare_ms: f64,
+    pub cache_lookup_ms: f64,
+    pub ibl_ms: f64,
+    pub bvh_ms: f64,
+    pub texture_pack_ms: f64,
 }
 
 impl PreparedScene {
@@ -205,6 +222,103 @@ impl PreparedScene {
         self.pathtrace_override
             .as_ref()
             .or(self.world.pathtrace_data.as_ref())
+    }
+
+    /// M8: Returns preparation-phase timings for merging into `FrameTimingReport`.
+    pub fn prepare_timing(&self) -> FrameTimingReport {
+        FrameTimingReport {
+            prepare_ms: self.prepare_ms,
+            cache_lookup_ms: self.cache_lookup_ms,
+            ibl_ms: self.ibl_ms,
+            bvh_ms: self.bvh_ms,
+            texture_pack_ms: self.texture_pack_ms,
+            ..Default::default()
+        }
+    }
+
+    /// M8/M9: Builds a complete serializable `SceneResourceReport` covering geometry, textures,
+    /// atlas/page packing (or Raster direct mip/anisotropy), and IBL configuration.
+    pub fn resource_report(
+        &self,
+        scene_id: impl Into<String>,
+        shot_id: Option<String>,
+    ) -> SceneResourceReport {
+        let mut mesh_count = 0usize;
+        let mut triangle_count = 0usize;
+        let mut dynamic_geometry = false;
+
+        for item in self.all_static_items() {
+            mesh_count += 1;
+            triangle_count += (item.mesh.index_count / 3) as usize;
+            if !item.keyframes.is_empty() || item.rain_fall_speed > 0.01 {
+                dynamic_geometry = true;
+            }
+        }
+        let mut gltf_object_count = 0usize;
+        for go in self.all_gltf_objects() {
+            gltf_object_count += 1;
+            if !go.keyframes.is_empty() || go.animation.is_some() || !go.blendshapes.is_empty() {
+                dynamic_geometry = true;
+            }
+            for prim in &go.primitives {
+                mesh_count += 1;
+                triangle_count += (prim.mesh.index_count / 3) as usize;
+            }
+        }
+
+        let mut textures = Vec::new();
+        let mut packing = Vec::new();
+        let mut warnings = Vec::new();
+
+        if self.spec.backend == Render3dBackendKind::PathTrace {
+            if let Some(pt) = self.pathtrace_data() {
+                textures.extend(pt.atlas.texture_reports.iter().cloned());
+                packing.extend(pt.atlas.packing_reports.iter().cloned());
+                for p in &pt.atlas.packing_reports {
+                    if let Some(reason) = &p.overflow_reason {
+                        warnings.push(format!(
+                            "pathtrace texture '{}' [{}]: {}",
+                            p.logical_material, p.slot, reason
+                        ));
+                    }
+                }
+            }
+        } else {
+            for m in self.world.materials.iter().chain(self.extra_materials.iter()) {
+                textures.extend(m.texture_reports.iter().cloned());
+                packing.extend(m.raster_packing_reports.iter().cloned());
+            }
+        }
+
+        if let Some(reason) = &self.ibl().report.fallback_reason {
+            if self.spec.environment.hdri_path.is_some() {
+                warnings.push(format!("ibl: {reason}"));
+            }
+        }
+
+        SceneResourceReport {
+            scene_id: scene_id.into(),
+            world_id: self.spec.world_id.clone(),
+            shot_id,
+            backend: match self.spec.backend {
+                Render3dBackendKind::RasterPbr => "raster_pbr".into(),
+                Render3dBackendKind::PathTrace => "pathtrace".into(),
+            },
+            quality: format!("{:?}", self.spec.quality).to_ascii_lowercase(),
+            seed: self.spec.seed,
+            mesh_count,
+            triangle_count,
+            material_count: self.material_count(),
+            gltf_object_count,
+            light_count: self.lights.len(),
+            vfx_count: self.spec.vfx.len(),
+            world_cache_hit: self.world_cache_hit,
+            dynamic_geometry,
+            textures,
+            packing,
+            ibl: self.ibl().report.clone(),
+            warnings,
+        }
     }
 }
 
@@ -350,7 +464,7 @@ pub fn upload_gpu_mesh(device: &wgpu::Device, mesh: &CpuMesh) -> GpuMesh {
     }
 }
 
-fn upload_texture(ctx: &GpuContext, label: &str, tex: &CpuTexture) -> wgpu::Texture {
+fn upload_texture(ctx: &GpuContext, label: &str, tex: &CpuTexture) -> (wgpu::Texture, u32) {
     let format = if tex.srgb {
         wgpu::TextureFormat::Rgba8UnormSrgb
     } else {
@@ -412,7 +526,7 @@ fn upload_texture(ctx: &GpuContext, label: &str, tex: &CpuTexture) -> wgpu::Text
             cur_h = next_h;
         }
     }
-    gpu_tex
+    (gpu_tex, mip_level_count)
 }
 
 fn downsample_rgba_2x(
@@ -492,10 +606,60 @@ pub fn upload_gpu_material(
             contents: bytemuck::bytes_of(&u),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-    let albedo = upload_texture(ctx, "mat-albedo", &mat.albedo_tex);
-    let normal = upload_texture(ctx, "mat-normal", &mat.normal_tex);
-    let orm = upload_texture(ctx, "mat-orm", &mat.orm_tex);
-    let emissive = upload_texture(ctx, "mat-emissive", &mat.emissive_tex);
+    let (albedo, albedo_mips) = upload_texture(ctx, "mat-albedo", &mat.albedo_tex);
+    let (normal, normal_mips) = upload_texture(ctx, "mat-normal", &mat.normal_tex);
+    let (orm, orm_mips) = upload_texture(ctx, "mat-orm", &mat.orm_tex);
+    let (emissive, emissive_mips) = upload_texture(ctx, "mat-emissive", &mat.emissive_tex);
+
+    let mut texture_reports = Vec::new();
+    let mut raster_packing_reports = Vec::new();
+    let slots: [(&str, &CpuTexture, u32, &str, usize); 4] = [
+        ("albedo", &mat.albedo_tex, albedo_mips, "RGB=albedo_srgb, A=alpha", 0),
+        ("normal", &mat.normal_tex, normal_mips, "RGB=tangent_normal_linear", 1),
+        ("orm", &mat.orm_tex, orm_mips, "R=AO, G=roughness, B=metallic", 2),
+        ("emissive", &mat.emissive_tex, emissive_mips, "RGB=emissive_srgb", 3),
+    ];
+    let qt_str = format!("{:?}", mat.quality_tier).to_ascii_lowercase();
+    for (slot_name, tex, mips, semantics, idx) in slots {
+        if tex.width <= 1 && tex.height <= 1 && mat.texture_sources[idx].is_none() {
+            continue;
+        }
+        let runtime_bytes = (tex.width as u64) * (tex.height as u64) * 4;
+        let src_bytes = if mat.texture_source_bytes[idx] > 0 {
+            mat.texture_source_bytes[idx]
+        } else {
+            runtime_bytes
+        };
+        texture_reports.push(TextureResourceReport {
+            logical_material: mat.name.clone(),
+            slot: slot_name.into(),
+            source_path: mat.texture_sources[idx].clone(),
+            source_width: tex.width,
+            source_height: tex.height,
+            source_bytes: src_bytes,
+            srgb_or_linear: if tex.srgb { "srgb".into() } else { "linear".into() },
+            channel_semantics: semantics.into(),
+            runtime_width: tex.width,
+            runtime_height: tex.height,
+            runtime_bytes,
+            scaled: false,
+            fallback: false,
+            overflow: false,
+        });
+        raster_packing_reports.push(TexturePackingReport {
+            logical_material: mat.name.clone(),
+            slot: slot_name.into(),
+            atlas_or_page_id: "raster_direct_2d".into(),
+            tile_rect: [0.0, 0.0, 1.0, 1.0],
+            source_resolution: [tex.width, tex.height],
+            actual_resolution: [tex.width, tex.height],
+            mip_count: mips,
+            anisotropy: 16,
+            quality_tier: qt_str.clone(),
+            hero: mat.hero,
+            overflow_reason: None,
+        });
+    }
 
     let v_albedo = albedo.create_view(&Default::default());
     let v_normal = normal.create_view(&Default::default());
@@ -538,6 +702,8 @@ pub fn upload_gpu_material(
     GpuMaterial {
         bind_group,
         is_transmissive,
+        texture_reports,
+        raster_packing_reports,
         _uniform_buf: uniform_buf,
         _textures: vec![albedo, normal, orm, emissive],
     }
@@ -548,9 +714,11 @@ fn compute_world_cache_key(spec: &Scene3dLayerSpec, base_dir: &Path) -> Option<S
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     wid.hash(&mut hasher);
     (spec.backend == Render3dBackendKind::PathTrace).hash(&mut hasher);
+    spec.quality.hash(&mut hasher);
     spec.world_preset.hash(&mut hasher);
     format!("{:?}", spec.environment.sky).hash(&mut hasher);
     spec.environment.hdri_path.hash(&mut hasher);
+    spec.environment.hdri_quality.hash(&mut hasher);
     spec.environment.sun_elevation_deg.to_bits().hash(&mut hasher);
     spec.environment.sun_azimuth_deg.to_bits().hash(&mut hasher);
     spec.environment.rain_intensity.to_bits().hash(&mut hasher);
@@ -820,13 +988,15 @@ pub fn prepare_scene(
     base_dir: &Path,
     world_cache: &mut WorldCache,
 ) -> Result<PreparedScene> {
+    let t_prepare = Instant::now();
     let need_pt_cpu = spec.backend == Render3dBackendKind::PathTrace;
+    let t_cache = Instant::now();
     let cache_key = compute_world_cache_key(spec, base_dir);
 
-    let world = if let Some(key) = &cache_key {
+    let (world, world_cache_hit) = if let Some(key) = &cache_key {
         if let Some(cached) = world_cache.entries.get(key) {
             world_cache.hits += 1;
-            Arc::clone(cached)
+            (Arc::clone(cached), true)
         } else {
             let built = Arc::new(build_prepared_world(
                 ctx,
@@ -839,19 +1009,27 @@ pub fn prepare_scene(
                 true,
             )?);
             world_cache.entries.insert(key.clone(), Arc::clone(&built));
-            built
+            (built, false)
         }
     } else {
-        Arc::new(build_prepared_world(
-            ctx,
-            ibl_baker,
-            mat_bgl,
-            mat_sampler,
-            spec,
-            base_dir,
-            need_pt_cpu,
+        (
+            Arc::new(build_prepared_world(
+                ctx,
+                ibl_baker,
+                mat_bgl,
+                mat_sampler,
+                spec,
+                base_dir,
+                need_pt_cpu,
+                false,
+            )?),
             false,
-        )?)
+        )
+    };
+    let cache_lookup_ms = if world_cache_hit {
+        t_cache.elapsed().as_secs_f64() * 1000.0
+    } else {
+        0.0
     };
 
     // Assemble lights (user lights override world default lights)
@@ -975,6 +1153,13 @@ pub fn prepare_scene(
     };
 
     let has_extra_geom = !extra_static_items.is_empty() || !extra_gltf_objects.is_empty();
+    let world_ibl_ms = if world_cache_hit { 0.0 } else { world.ibl_ms };
+    let mut bvh_ms = if world_cache_hit { 0.0 } else { world.bvh_ms };
+    let mut texture_pack_ms = if world_cache_hit {
+        0.0
+    } else {
+        world.texture_pack_ms
+    };
     let mut prepared = PreparedScene {
         spec: spec.clone(),
         world,
@@ -988,12 +1173,25 @@ pub fn prepare_scene(
         scene_radius: radius,
         pathtrace_override: None,
         lut_3d,
+        world_cache_hit,
+        prepare_ms: 0.0,
+        cache_lookup_ms,
+        ibl_ms: world_ibl_ms,
+        bvh_ms,
+        texture_pack_ms,
     };
 
     // Reuse world's prebuilt SAH-BVH when shot adds zero extra geometry!
     if need_pt_cpu && (has_extra_geom || prepared.world.pathtrace_data.is_none()) {
-        prepared.pathtrace_override = Some(PreparedPathtraceData::build(ctx, &prepared, 0.0, 0.0));
+        let built_pt =
+            PreparedPathtraceData::build(ctx, &prepared, spec.quality, 0.0, 0.0);
+        bvh_ms += built_pt.bvh_ms;
+        texture_pack_ms += built_pt.texture_pack_ms;
+        prepared.pathtrace_override = Some(built_pt);
     }
+    prepared.bvh_ms = bvh_ms;
+    prepared.texture_pack_ms = texture_pack_ms;
+    prepared.prepare_ms = t_prepare.elapsed().as_secs_f64() * 1000.0;
     Ok(prepared)
 }
 
@@ -1008,7 +1206,8 @@ fn build_prepared_world(
     need_pt_cpu: bool,
     is_shared_world: bool,
 ) -> Result<PreparedWorld> {
-    let ibl = ibl_baker.bake(ctx, &spec.environment, base_dir)?;
+    let ibl = ibl_baker.bake(ctx, &spec.environment, spec.quality, base_dir)?;
+    let ibl_ms = ibl.report.bake_ms;
 
     let mut materials = Vec::new();
     let mut cpu_materials = Vec::new();
@@ -1114,10 +1313,17 @@ fn build_prepared_world(
         cpu_static_meshes,
         pathtrace_data: None,
         bounds_radius,
+        ibl_ms,
+        bvh_ms: 0.0,
+        texture_pack_ms: 0.0,
     };
 
     if need_pt_cpu {
-        world.pathtrace_data = Some(PreparedPathtraceData::build_from_world(ctx, &world, 0.0, 0.0));
+        let built_pt =
+            PreparedPathtraceData::build_from_world(ctx, &world, spec.quality, 0.0, 0.0);
+        world.bvh_ms = built_pt.bvh_ms;
+        world.texture_pack_ms = built_pt.texture_pack_ms;
+        world.pathtrace_data = Some(built_pt);
     }
 
     Ok(world)

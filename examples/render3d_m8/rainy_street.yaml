@@ -1,0 +1,169 @@
+kind: cinema3d
+title: "M8 Benchmark 04 — Rainy Street Continuous Dolly"
+width: 1280
+height: 720
+fps: 30
+seed: 8004
+backend: raster_pbr
+quality: standard
+continuous_time: true
+
+shots:
+  - id: s01_rainy_street_dolly
+    duration: 4.5
+    world_preset: null
+    environment:
+      sky: night_overcast
+      ibl_intensity: 0.48
+      fog_density: 0.022
+      fog_height_falloff: 0.18
+      fog_color: [0.05, 0.08, 0.13]
+      rain_intensity: 0.80
+      rain_ripples: 0.72
+      volumetric_intensity: 0.50
+    camera:
+      focal_length_mm: 35.0
+      exposure_ev: -0.15
+      keyframes:
+        - at: 0.0
+          pos: [0.35, 1.45, 7.8]
+          target: [-0.2, 1.35, -3.5]
+        - at: 1.0
+          pos: [-0.15, 1.42, 2.6]
+          target: [-0.45, 1.30, -6.0]
+    lights:
+      # Overhead cool sodium/mercury streetlight cone
+      - type: spot
+        pos: [-3.2, 5.2, 1.2]
+        target: [-0.8, 0.0, -0.8]
+        color: [0.76, 0.88, 1.0]
+        intensity: 130.0
+        range: 18.0
+        inner_cone_deg: 24.0
+        outer_cone_deg: 52.0
+        cast_shadow: true
+      # Warm storefront interior glow spilling across wet sidewalk
+      - type: point
+        pos: [2.8, 2.1, -1.6]
+        color: [1.0, 0.68, 0.34]
+        intensity: 48.0
+        range: 13.0
+      # Far cyan sign accent
+      - type: point
+        pos: [-2.8, 3.0, -6.0]
+        color: [0.22, 0.84, 1.0]
+        intensity: 34.0
+        range: 14.0
+    vfx:
+      - kind: rain
+        density: 0.85
+        streak_length: 0.52
+        wind: [0.5, -13.0, 0.2]
+    post:
+      tone_map: agx
+      look: wong_kar_wai
+      look_strength: 0.55
+      bloom_intensity: 0.22
+      halation_intensity: 0.28
+      gtao_intensity: 0.80
+      ssr_intensity: 0.92
+    objects:
+      # Wet asphalt road
+      - type: primitive
+        kind: plane
+        pos: [0.0, 0.0, -2.0]
+        scale: [9.0, 1.0, 22.0]
+        material:
+          procedural: wet_asphalt
+          base_color: [0.68, 0.70, 0.74, 1.0]
+          uv_scale: 4.5
+      # Mirror puddle sheet on wet asphalt
+      - type: primitive
+        kind: plane
+        pos: [-0.2, 0.012, 0.2]
+        scale: [2.8, 1.0, 5.2]
+        material:
+          base_color: [0.06, 0.08, 0.10, 1.0]
+          roughness: 0.03
+          metallic: 0.02
+          clearcoat: 1.0
+          clearcoat_roughness: 0.02
+      # Left & right granite sidewalks
+      - type: primitive
+        kind: box
+        pos: [-4.6, 0.09, -2.0]
+        scale: [2.2, 0.18, 22.0]
+        material:
+          procedural: granite_paver
+          uv_scale: 4.0
+      - type: primitive
+        kind: box
+        pos: [4.6, 0.09, -2.0]
+        scale: [2.2, 0.18, 22.0]
+        material:
+          procedural: granite_paver
+          uv_scale: 4.0
+      # Left brick facade
+      - type: primitive
+        kind: box
+        pos: [-5.8, 3.6, -2.0]
+        scale: [0.6, 7.2, 22.0]
+        material:
+          procedural: red_brick
+          base_color: [0.65, 0.62, 0.60, 1.0]
+          uv_scale: 3.5
+      # Right tiled facade + recessed warm storefront behind wet refractive glass
+      - type: primitive
+        kind: box
+        pos: [5.8, 4.9, -2.0]
+        scale: [0.6, 4.6, 22.0]
+        material:
+          procedural: ceramic_mosaic_tile
+          base_color: [0.74, 0.78, 0.80, 1.0]
+          uv_scale: 4.0
+      - type: primitive
+        kind: box
+        pos: [5.6, 1.35, -1.6]
+        scale: [1.2, 2.5, 4.2]
+        material:
+          base_color: [0.95, 0.74, 0.42, 1.0]
+          emissive: [1.0, 0.72, 0.36]
+          emissive_strength: 1.8
+          roughness: 0.65
+      - type: primitive
+        kind: box
+        pos: [4.75, 1.4, -1.6]
+        scale: [0.06, 2.3, 3.8]
+        material:
+          shading_model: clearcoat_glass
+          base_color: [0.85, 0.94, 0.96, 1.0]
+          roughness: 0.06
+          ior: 1.52
+          transmission: 0.92
+      # Metallic cast-iron streetlight pole & lamp head
+      - type: primitive
+        kind: cylinder
+        pos: [-3.55, 2.7, 1.2]
+        scale: [0.14, 5.4, 0.14]
+        material:
+          procedural: painted_cast_iron
+          base_color: [0.22, 0.25, 0.28, 1.0]
+          roughness: 0.32
+          metallic: 0.88
+      - type: primitive
+        kind: box
+        pos: [-3.2, 5.3, 1.2]
+        scale: [0.72, 0.14, 0.28]
+        material:
+          base_color: [0.92, 0.96, 1.0, 1.0]
+          emissive: [0.85, 0.94, 1.0]
+          emissive_strength: 6.0
+      # Far cyan sign box
+      - type: primitive
+        kind: box
+        pos: [-4.6, 3.0, -6.0]
+        scale: [0.25, 1.4, 1.8]
+        material:
+          base_color: [0.20, 0.88, 1.0, 1.0]
+          emissive: [0.18, 0.86, 1.0]
+          emissive_strength: 4.5

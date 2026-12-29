@@ -4,16 +4,22 @@
 
 use crate::backend::{FrameRenderRequest, RenderBackend};
 use crate::context::GpuContext;
+use crate::diagnostics::{
+    encode_linear_depth_px, encode_normal_px, encode_roughness_px, f16_bits_to_f32,
+    linear_to_srgb_u8, neutral_post_spec, AovKind, FrameDiagnosticOutput, FrameDiagnosticRequest,
+};
 use crate::math::{evaluate_camera, evaluate_object_transform};
 use crate::mesh::Vertex3d;
 use crate::post::{PostProcessor, PostRenderInput, PostTargets};
 use crate::scene::{compute_lightning_flash, select_active_lights, GpuMesh, PreparedScene};
 use crate::screen_fx::{ScreenFxPipeline, ScreenFxTargets, ScreenFxUniformsGpu};
 use crate::vfx::SceneVfxPipeline;
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 use vstruc_core::{Light3dSpec, Quality3dPreset};
 use wgpu::util::DeviceExt;
 
@@ -76,8 +82,12 @@ struct RenderTargetSet {
     hdr_resolve_view: wgpu::TextureView,
     _nrm_msaa_tex: Option<wgpu::Texture>,
     nrm_msaa_view: Option<wgpu::TextureView>,
-    _nrm_resolve_tex: wgpu::Texture,
+    nrm_resolve_tex: wgpu::Texture,
     nrm_resolve_view: wgpu::TextureView,
+    _albedo_msaa_tex: Option<wgpu::Texture>,
+    albedo_msaa_view: Option<wgpu::TextureView>,
+    albedo_resolve_tex: wgpu::Texture,
+    albedo_resolve_view: wgpu::TextureView,
     _depth_tex: wgpu::Texture,
     depth_view: wgpu::TextureView,
     _dir_shadow_tex: wgpu::Texture,
@@ -97,7 +107,7 @@ impl RenderTargetSet {
         let (msaa_samples, shadow_size) = match quality {
             Quality3dPreset::Preview => (1, 1024),
             Quality3dPreset::Standard => (4, 2048),
-            Quality3dPreset::Cinema => (4, 4096),
+            Quality3dPreset::Cinema | Quality3dPreset::Reference => (4, 4096),
         };
 
         let hdr_resolve_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -148,7 +158,9 @@ impl RenderTargetSet {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let nrm_resolve_view = nrm_resolve_tex.create_view(&Default::default());
@@ -165,6 +177,45 @@ impl RenderTargetSet {
                 sample_count: msaa_samples,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let v = t.create_view(&Default::default());
+            (Some(t), Some(v))
+        } else {
+            (None, None)
+        };
+
+        let albedo_resolve_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("gbuf-albedo-resolve"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let albedo_resolve_view = albedo_resolve_tex.create_view(&Default::default());
+
+        let (albedo_msaa_tex, albedo_msaa_view) = if msaa_samples > 1 {
+            let t = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("gbuf-albedo-msaa"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: msaa_samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
@@ -257,8 +308,12 @@ impl RenderTargetSet {
             hdr_resolve_view,
             _nrm_msaa_tex: nrm_msaa_tex,
             nrm_msaa_view,
-            _nrm_resolve_tex: nrm_resolve_tex,
+            nrm_resolve_tex,
             nrm_resolve_view,
+            _albedo_msaa_tex: albedo_msaa_tex,
+            albedo_msaa_view,
+            albedo_resolve_tex,
+            albedo_resolve_view,
             _depth_tex: depth_tex,
             depth_view,
             _dir_shadow_tex: dir_shadow_tex,
@@ -769,6 +824,11 @@ impl PbrRasterBackend {
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         }),
+                        Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
                     ],
                     compilation_options: Default::default(),
                 }),
@@ -821,6 +881,11 @@ impl PbrRasterBackend {
                         }),
                         Some(wgpu::ColorTargetState {
                             format: wgpu::TextureFormat::Rgba16Float,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         }),
@@ -966,12 +1031,12 @@ impl PbrRasterBackend {
     fn ensure_targets(&mut self, width: u32, height: u32, quality: Quality3dPreset) {
         let want_msaa = match quality {
             Quality3dPreset::Preview => 1,
-            Quality3dPreset::Standard | Quality3dPreset::Cinema => 4,
+            Quality3dPreset::Standard | Quality3dPreset::Cinema | Quality3dPreset::Reference => 4,
         };
         let want_shadow = match quality {
             Quality3dPreset::Preview => 1024,
             Quality3dPreset::Standard => 2048,
-            Quality3dPreset::Cinema => 4096,
+            Quality3dPreset::Cinema | Quality3dPreset::Reference => 4096,
         };
         let needs_rebuild = match &self.targets {
             Some(t) => {
@@ -993,17 +1058,21 @@ impl PbrRasterBackend {
     }
 }
 
-impl RenderBackend for PbrRasterBackend {
-    fn name(&self) -> &'static str {
-        "raster_pbr"
-    }
-
-    fn render_frame(&mut self, scene: &PreparedScene, req: FrameRenderRequest) -> Result<Vec<u8>> {
+impl PbrRasterBackend {
+    fn render_internal(
+        &mut self,
+        scene: &PreparedScene,
+        req: FrameRenderRequest,
+        diag: Option<&FrameDiagnosticRequest>,
+    ) -> Result<FrameDiagnosticOutput> {
+        let t_total = Instant::now();
+        let t_submit_begin = Instant::now();
         let quality = req.quality_override.unwrap_or(scene.spec.quality);
         self.ensure_targets(req.width, req.height, quality);
         let targets = self.targets.as_ref().expect("targets initialized");
         let device = &self.ctx.device;
         let queue = &self.ctx.queue;
+        let mut timing = scene.prepare_timing();
 
         let aspect = req.width as f32 / req.height.max(1) as f32;
         let cam = evaluate_camera(
@@ -1591,28 +1660,44 @@ impl RenderBackend for PbrRasterBackend {
             }
         }
 
-        // 6. Main MRT HDR PBR + Skybox Render Pass (HDR Color + World Normal/Roughness)
+        // 6. Main MRT HDR PBR + Skybox Render Pass (HDR Color + World Normal/Roughness + Albedo AOV)
         let is_msaa = targets.hdr_msaa_view.is_some();
-        let (color_view, color_resolve, nrm_view, nrm_resolve, pbr_pipe, sky_pipe) =
-            if let (Some(msaa_c), Some(msaa_n)) = (&targets.hdr_msaa_view, &targets.nrm_msaa_view) {
-                (
-                    msaa_c,
-                    Some(&targets.hdr_resolve_view),
-                    msaa_n,
-                    Some(&targets.nrm_resolve_view),
-                    &self.pbr_pipe_4x,
-                    &self.sky_pipe_4x,
-                )
-            } else {
-                (
-                    &targets.hdr_resolve_view,
-                    None,
-                    &targets.nrm_resolve_view,
-                    None,
-                    &self.pbr_pipe_1x,
-                    &self.sky_pipe_1x,
-                )
-            };
+        let (
+            color_view,
+            color_resolve,
+            nrm_view,
+            nrm_resolve,
+            albedo_view,
+            albedo_resolve,
+            pbr_pipe,
+            sky_pipe,
+        ) = if let (Some(msaa_c), Some(msaa_n), Some(msaa_a)) = (
+            &targets.hdr_msaa_view,
+            &targets.nrm_msaa_view,
+            &targets.albedo_msaa_view,
+        ) {
+            (
+                msaa_c,
+                Some(&targets.hdr_resolve_view),
+                msaa_n,
+                Some(&targets.nrm_resolve_view),
+                msaa_a,
+                Some(&targets.albedo_resolve_view),
+                &self.pbr_pipe_4x,
+                &self.sky_pipe_4x,
+            )
+        } else {
+            (
+                &targets.hdr_resolve_view,
+                None,
+                &targets.nrm_resolve_view,
+                None,
+                &targets.albedo_resolve_view,
+                None,
+                &self.pbr_pipe_1x,
+                &self.sky_pipe_1x,
+            )
+        };
 
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1634,6 +1719,19 @@ impl RenderBackend for PbrRasterBackend {
                     Some(wgpu::RenderPassColorAttachment {
                         view: nrm_view,
                         resolve_target: nrm_resolve,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: albedo_view,
+                        resolve_target: albedo_resolve,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color {
                                 r: 0.0,
@@ -1680,11 +1778,23 @@ impl RenderBackend for PbrRasterBackend {
             rpass.draw(0..3, 0..1);
         }
 
+        if diag.is_some() {
+            queue.submit(Some(encoder.finish()));
+            timing.render_submit_ms = t_submit_begin.elapsed().as_secs_f64() * 1000.0;
+            let t_wait = Instant::now();
+            device.poll(wgpu::Maintain::Wait);
+            timing.gpu_wait_ms = t_wait.elapsed().as_secs_f64() * 1000.0;
+            encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("raster-screenfx-enc"),
+            });
+        }
+
         // 7. Milestone 2 Screen-Space Realism Passes: Depth Resolve -> GTAO -> SSR -> Volumetrics -> Bokeh DoF
+        let t_sfx = Instant::now();
         let quality_level = match quality {
             Quality3dPreset::Preview => 0.0,
             Quality3dPreset::Standard => 1.0,
-            Quality3dPreset::Cinema => 2.0,
+            Quality3dPreset::Cinema | Quality3dPreset::Reference => 2.0,
         };
         let screen_fx_u = ScreenFxUniformsGpu {
             view: cam.view.to_cols_array_2d(),
@@ -1872,30 +1982,277 @@ impl RenderBackend for PbrRasterBackend {
             );
         }
 
+        if diag.is_some() {
+            queue.submit(Some(encoder.finish()));
+            device.poll(wgpu::Maintain::Wait);
+            timing.screen_fx_ms = t_sfx.elapsed().as_secs_f64() * 1000.0;
+            encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("raster-post-enc"),
+            });
+        }
+
         // 8. M6 Cinema HDR Optical Filters, Atmospheric Grading, 3D LUT & RGBA8 Readback
-        self.post.encode_post_and_copy(
-            device,
-            &mut encoder,
-            &targets.post_targets,
-            PostRenderInput {
-                hdr_view: final_hdr_view,
-                depth_r32_view: &targets.screen_fx_targets.depth_r32_view,
-                is_linear_depth: false,
-                cam: &cam,
-                post: &scene.spec.post,
-                post_end: scene.spec.post_end.as_ref(),
-                progress: req.progress,
-                time_sec: req.time_sec,
-                seed: scene.spec.seed,
-                lut: scene.lut_3d.as_ref(),
-            },
-        );
+        let want_post = diag.map(|d| d.include_post_beauty).unwrap_or(true);
+        let want_neutral = diag.map(|d| d.include_neutral_beauty).unwrap_or(false);
+        let mut beauty_post = None;
+        let mut beauty_neutral = None;
+        let mut post_ms = 0.0f64;
+        let mut readback_ms = 0.0f64;
 
-        queue.submit(Some(encoder.finish()));
+        if want_post {
+            let t_p = Instant::now();
+            self.post.encode_post_and_copy(
+                device,
+                &mut encoder,
+                &targets.post_targets,
+                PostRenderInput {
+                    hdr_view: final_hdr_view,
+                    depth_r32_view: &targets.screen_fx_targets.depth_r32_view,
+                    is_linear_depth: false,
+                    cam: &cam,
+                    post: &scene.spec.post,
+                    post_end: scene.spec.post_end.as_ref(),
+                    progress: req.progress,
+                    time_sec: req.time_sec,
+                    seed: scene.spec.seed,
+                    lut: scene.lut_3d.as_ref(),
+                },
+            );
+            queue.submit(Some(encoder.finish()));
+            if diag.is_none() {
+                timing.render_submit_ms = t_submit_begin.elapsed().as_secs_f64() * 1000.0;
+            }
+            post_ms += t_p.elapsed().as_secs_f64() * 1000.0;
+            let t_rb = Instant::now();
+            beauty_post = Some(self.post.readback_rgba(device, &targets.post_targets)?);
+            readback_ms += t_rb.elapsed().as_secs_f64() * 1000.0;
+        } else {
+            queue.submit(Some(encoder.finish()));
+        }
 
-        // 9. Map & read back RGBA8 pixels
-        self.post.readback_rgba(device, &targets.post_targets)
+        if want_neutral {
+            let t_p = Instant::now();
+            let neutral_post = neutral_post_spec(&scene.spec.post);
+            let mut n_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("raster-post-neutral-enc"),
+            });
+            self.post.encode_post_and_copy(
+                device,
+                &mut n_enc,
+                &targets.post_targets,
+                PostRenderInput {
+                    hdr_view: final_hdr_view,
+                    depth_r32_view: &targets.screen_fx_targets.depth_r32_view,
+                    is_linear_depth: false,
+                    cam: &cam,
+                    post: &neutral_post,
+                    post_end: None,
+                    progress: req.progress,
+                    time_sec: req.time_sec,
+                    seed: scene.spec.seed,
+                    lut: None,
+                },
+            );
+            queue.submit(Some(n_enc.finish()));
+            post_ms += t_p.elapsed().as_secs_f64() * 1000.0;
+            let t_rb = Instant::now();
+            beauty_neutral = Some(self.post.readback_rgba(device, &targets.post_targets)?);
+            readback_ms += t_rb.elapsed().as_secs_f64() * 1000.0;
+        }
+
+        // 9. M8 Optional AOV Readback from resolved G-Buffer targets
+        let mut aovs = BTreeMap::new();
+        if let Some(dreq) = diag {
+            let t_rb = Instant::now();
+            let px_count = (req.width as usize) * (req.height as usize);
+
+            if dreq.wants(AovKind::Albedo) {
+                let raw = readback_texture_bytes(
+                    device,
+                    queue,
+                    &targets.albedo_resolve_tex,
+                    req.width,
+                    req.height,
+                    4,
+                )?;
+                let mut out = vec![0u8; px_count * 4];
+                for i in 0..px_count {
+                    let o = i * 4;
+                    out[o] = linear_to_srgb_u8(raw[o] as f32 / 255.0);
+                    out[o + 1] = linear_to_srgb_u8(raw[o + 1] as f32 / 255.0);
+                    out[o + 2] = linear_to_srgb_u8(raw[o + 2] as f32 / 255.0);
+                    out[o + 3] = 255;
+                }
+                aovs.insert(AovKind::Albedo, out);
+            }
+
+            if dreq.wants(AovKind::Normal) || dreq.wants(AovKind::Roughness) {
+                let raw = readback_texture_bytes(
+                    device,
+                    queue,
+                    &targets.nrm_resolve_tex,
+                    req.width,
+                    req.height,
+                    8,
+                )?;
+                let mut nrm_out = if dreq.wants(AovKind::Normal) {
+                    vec![0u8; px_count * 4]
+                } else {
+                    Vec::new()
+                };
+                let mut rough_out = if dreq.wants(AovKind::Roughness) {
+                    vec![0u8; px_count * 4]
+                } else {
+                    Vec::new()
+                };
+                for i in 0..px_count {
+                    let b = i * 8;
+                    let nx = f16_bits_to_f32(u16::from_le_bytes([raw[b], raw[b + 1]]));
+                    let ny = f16_bits_to_f32(u16::from_le_bytes([raw[b + 2], raw[b + 3]]));
+                    let nz = f16_bits_to_f32(u16::from_le_bytes([raw[b + 4], raw[b + 5]]));
+                    let rough = f16_bits_to_f32(u16::from_le_bytes([raw[b + 6], raw[b + 7]]));
+                    if !nrm_out.is_empty() {
+                        nrm_out[i * 4..i * 4 + 4].copy_from_slice(&encode_normal_px(nx, ny, nz));
+                    }
+                    if !rough_out.is_empty() {
+                        rough_out[i * 4..i * 4 + 4].copy_from_slice(&encode_roughness_px(rough));
+                    }
+                }
+                if !nrm_out.is_empty() {
+                    aovs.insert(AovKind::Normal, nrm_out);
+                }
+                if !rough_out.is_empty() {
+                    aovs.insert(AovKind::Roughness, rough_out);
+                }
+            }
+
+            if dreq.wants(AovKind::Depth) {
+                let raw = readback_texture_bytes(
+                    device,
+                    queue,
+                    &targets.screen_fx_targets._depth_r32_tex,
+                    req.width,
+                    req.height,
+                    4,
+                )?;
+                let mut out = vec![0u8; px_count * 4];
+                let near = cam.near.max(0.001);
+                let far = cam.far.max(near + 1.0);
+                for i in 0..px_count {
+                    let b = i * 4;
+                    let z = f32::from_le_bytes([raw[b], raw[b + 1], raw[b + 2], raw[b + 3]]);
+                    let d_m = if z >= 0.9999 {
+                        1000.0
+                    } else {
+                        (near * far) / (far - z * (far - near)).max(1e-5)
+                    };
+                    out[i * 4..i * 4 + 4].copy_from_slice(&encode_linear_depth_px(d_m));
+                }
+                aovs.insert(AovKind::Depth, out);
+            }
+            readback_ms += t_rb.elapsed().as_secs_f64() * 1000.0;
+        }
+
+        timing.post_ms = post_ms;
+        timing.readback_ms = readback_ms;
+        timing.total_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(FrameDiagnosticOutput {
+            width: req.width,
+            height: req.height,
+            beauty_post,
+            beauty_neutral,
+            aovs,
+            timing,
+        })
     }
+}
+
+impl RenderBackend for PbrRasterBackend {
+    fn name(&self) -> &'static str {
+        "raster_pbr"
+    }
+
+    fn render_frame(&mut self, scene: &PreparedScene, req: FrameRenderRequest) -> Result<Vec<u8>> {
+        let out = self.render_internal(scene, req, None)?;
+        out.beauty_post
+            .ok_or_else(|| anyhow!("RasterPbr render_frame missing beauty output"))
+    }
+
+    fn render_frame_diagnosed(
+        &mut self,
+        scene: &PreparedScene,
+        req: FrameRenderRequest,
+        diag: &FrameDiagnosticRequest,
+    ) -> Result<FrameDiagnosticOutput> {
+        self.render_internal(scene, req, Some(diag))
+    }
+}
+
+fn readback_texture_bytes(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    tex: &wgpu::Texture,
+    width: u32,
+    height: u32,
+    bytes_per_pixel: u32,
+) -> Result<Vec<u8>> {
+    let unpadded_row = width * bytes_per_pixel;
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded_row = unpadded_row.div_ceil(align) * align;
+    let total_bytes = (padded_row as u64) * (height as u64);
+
+    let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("raster-aov-staging"),
+        size: total_bytes,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("raster-aov-copy"),
+    });
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &staging,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit(Some(enc.finish()));
+
+    let slice = staging.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    device.poll(wgpu::Maintain::Wait);
+    rx.recv()
+        .map_err(|e| anyhow!("GPU texture AOV readback failed: {e}"))?
+        .map_err(|e| anyhow!("GPU texture AOV map_async failed: {e:?}"))?;
+
+    let mapped = slice.get_mapped_range();
+    let mut tight = Vec::with_capacity((unpadded_row as usize) * (height as usize));
+    for row in 0..height as usize {
+        let start = row * padded_row as usize;
+        tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+    }
+    drop(mapped);
+    staging.unmap();
+    Ok(tight)
 }
 
 fn lerp_rgb(a: [f32; 3], b: Option<[f32; 3]>, t: f32) -> [f32; 3] {

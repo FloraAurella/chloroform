@@ -3,6 +3,9 @@
 
 import * as THREE from "three";
 import { applyBoxUV, csgSubtract, createRng } from "./index.mjs";
+export * from "./geometry.mjs";
+export * from "./arch.mjs";
+export * from "./terrain.mjs";
 
 /**
  * Builds a Gothic pointed-arch stone wall with a TRUE cutout arch opening + beveled stone voussoir arch surround.

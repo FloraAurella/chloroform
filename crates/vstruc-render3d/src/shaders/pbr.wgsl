@@ -90,6 +90,7 @@ struct VsOut {
 struct FsOut {
     @location(0) hdr_color: vec4<f32>,
     @location(1) normal_rough: vec4<f32>,
+    @location(2) albedo_aov: vec4<f32>,
 }
 
 @vertex
@@ -546,7 +547,7 @@ fn fs_main(in: VsOut) -> FsOut {
     let diffuse_ibl = irradiance * albedo;
 
     let r = reflect(-v, n);
-    let max_mip = 4.0;
+    let max_mip = f32(max(textureNumLevels(prefilter_cube), 1u) - 1u);
     let prefiltered = textureSampleLevel(prefilter_cube, ibl_sampler, r, roughness * max_mip).rgb;
     let spec_ibl = prefiltered * (f0 * brdf.x + brdf.y) * multi_scatter_comp;
 
@@ -589,5 +590,6 @@ fn fs_main(in: VsOut) -> FsOut {
     var out: FsOut;
     out.hdr_color = vec4<f32>(color, alpha);
     out.normal_rough = vec4<f32>(n, roughness);
+    out.albedo_aov = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
     return out;
 }

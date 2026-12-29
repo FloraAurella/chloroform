@@ -19,17 +19,41 @@ pub enum Render3dBackendKind {
     PathTrace,
 }
 
-/// Quality preset controlling MSAA, shadow map resolution, and post-processing tap counts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+/// Quality preset controlling MSAA, shadow map resolution, texture page budget, IBL resolution, and post-processing tap counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Quality3dPreset {
-    /// Fast preview quality (1x MSAA, 1024 shadows) — used automatically by `chl preview`.
+    /// Fast preview quality (1x MSAA, 1024 shadows, compact IBL/atlas) — used automatically by `chl preview`.
     Preview,
-    /// Balanced film render quality (4x MSAA, 2048 shadows, full bloom + AgX).
+    /// Balanced film render quality (4x MSAA, 2048 shadows, 1 hero page, full bloom + AgX).
     #[default]
     Standard,
-    /// High-resolution mastering quality (4x MSAA, 4096 shadows, dense PCF).
+    /// High-resolution mastering quality (4x MSAA, 4096 shadows, 2K/4K hero pages, 1024 IBL).
     Cinema,
+    /// Reference offline mastering quality (maximum hero page & IBL budget, higher PathTrace SPP).
+    Reference,
+}
+
+/// M9: Asset / material fidelity tier controlling texture retention and PathTrace hero page allocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetQualityTier {
+    Preview,
+    #[default]
+    Standard,
+    High,
+    Hero,
+    Cinema,
+    Reference,
+}
+
+impl AssetQualityTier {
+    pub fn is_hero_priority(self) -> bool {
+        matches!(
+            self,
+            AssetQualityTier::Hero | AssetQualityTier::Cinema | AssetQualityTier::Reference
+        )
+    }
 }
 
 /// Physical tone-mapping curve applied to linear HDR output.
@@ -192,6 +216,18 @@ pub struct Material3dSpec {
     /// M4 Beer-Lambert absorption distance in meters for tinted glass/crystal (`base_color` at this thickness).
     #[serde(default = "default_absorption_distance")]
     pub absorption_distance: f32,
+    /// M9: Optional quality tier for texture page allocation (`preview|standard|high|hero|cinema|reference`).
+    #[serde(default)]
+    pub quality_tier: Option<AssetQualityTier>,
+    /// M9: Explicitly mark this material as a near-camera hero asset to protect 2K/4K texture fidelity.
+    #[serde(default)]
+    pub hero: bool,
+    /// M9: Physical real-world tile coverage in meters (informational / UV calibration).
+    #[serde(default)]
+    pub meters_per_tile: Option<f32>,
+    /// M9: Optional logical asset ID from `assets/catalog.yaml`.
+    #[serde(default)]
+    pub asset_id: Option<String>,
 }
 
 impl Default for Material3dSpec {
@@ -213,6 +249,10 @@ impl Default for Material3dSpec {
             clearcoat: 0.0,
             clearcoat_roughness: default_clearcoat_roughness(),
             absorption_distance: default_absorption_distance(),
+            quality_tier: None,
+            hero: false,
+            meters_per_tile: None,
+            asset_id: None,
         }
     }
 }
@@ -253,6 +293,9 @@ pub struct Environment3dSpec {
     /// Optional `.hdr` (Radiance RGBE) equirectangular environment map for real IBL lighting.
     #[serde(default)]
     pub hdri_path: Option<PathBuf>,
+    /// M9: Optional quality override for IBL cubemap & prefilter baking (defaults to scene quality).
+    #[serde(default)]
+    pub hdri_quality: Option<Quality3dPreset>,
     /// Environment / IBL intensity multiplier (default 1.0).
     #[serde(default = "default_one")]
     pub ibl_intensity: f32,
@@ -308,6 +351,7 @@ impl Default for Environment3dSpec {
         Self {
             sky: SkyPreset3d::NightOvercast,
             hdri_path: None,
+            hdri_quality: None,
             ibl_intensity: 1.0,
             sun_elevation_deg: default_sun_elevation(),
             sun_azimuth_deg: default_sun_azimuth(),
@@ -608,6 +652,21 @@ pub enum ParametricShape3d {
     /// Chamfered architectural/product box with smooth 26-region beveled edges and corners.
     BeveledBox {
         size: [f32; 3],
+        #[serde(default = "default_bevel")]
+        bevel: f32,
+        #[serde(default = "default_one")]
+        uv_per_meter: f32,
+        /// M10: Apply face-area-weighted normals so flat faces stay flat and bevels roll smoothly.
+        #[serde(default = "default_true")]
+        weighted_normals: bool,
+    },
+    /// M10: Hollow beveled rectangular architectural/mechanical frame (real cutout opening, zero box overlap).
+    RoundedFrame {
+        width: f32,
+        height: f32,
+        depth: f32,
+        #[serde(default = "default_frame_border")]
+        border: f32,
         #[serde(default = "default_bevel")]
         bevel: f32,
         #[serde(default = "default_one")]
@@ -1110,6 +1169,9 @@ fn default_area_intensity() -> f32 {
 }
 fn default_bevel() -> f32 {
     0.02
+}
+fn default_frame_border() -> f32 {
+    0.08
 }
 fn default_lathe_segments() -> u32 {
     64

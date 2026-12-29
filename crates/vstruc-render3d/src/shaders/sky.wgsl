@@ -26,6 +26,7 @@ struct VsOut {
 struct FsOut {
     @location(0) hdr_color: vec4<f32>,
     @location(1) normal_rough: vec4<f32>,
+    @location(2) albedo_aov: vec4<f32>,
 }
 
 @vertex
@@ -136,5 +137,6 @@ fn fs_main(in: VsOut) -> FsOut {
     var out: FsOut;
     out.hdr_color = vec4<f32>(col, 1.0);
     out.normal_rough = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    out.albedo_aov = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     return out;
 }

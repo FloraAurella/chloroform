@@ -1,13 +1,15 @@
 //! glTF 2.0 / `.glb` asset importer with PBR materials, node hierarchy, skeletal skinning,
 //! morph targets (Blendshapes), and TRS/morph keyframe animations.
 
-use crate::material::{generate_procedural_pbr, CpuMaterial, CpuTexture};
+use crate::material::{
+    generate_procedural_pbr, load_texture_file_with_size, CpuMaterial, CpuTexture,
+};
 use crate::mesh::{compute_aabb, compute_tangents, CpuMesh, MorphDeltaGpu, Vertex3d};
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
-use std::path::Path;
-use vstruc_core::{ProceduralMaterialKind, ShadingModel3d};
+use std::path::{Path, PathBuf};
+use vstruc_core::{AssetQualityTier, ProceduralMaterialKind, ShadingModel3d};
 
 #[derive(Debug, Clone)]
 pub struct LoadedGltfPrimitive {
@@ -207,14 +209,14 @@ fn sample_keyframe_index(times: &[f32], t: f32) -> (usize, usize, f32) {
 pub fn load_gltf_asset(path: &Path) -> Result<LoadedGltfAsset> {
     let (document, buffers, images) = gltf::import(path)
         .with_context(|| format!("Failed to import glTF/GLB asset {}", path.display()))?;
-    parse_gltf_document(&document, &buffers, &images)
+    parse_gltf_document(&document, &buffers, &images, path.parent(), Some(path))
 }
 
 /// Imports an in-memory `.glb` byte slice (also used by unit tests).
 pub fn load_gltf_from_slice(bytes: &[u8]) -> Result<LoadedGltfAsset> {
     let (document, buffers, images) =
         gltf::import_slice(bytes).context("Failed to import in-memory GLB bytes")?;
-    parse_gltf_document(&document, &buffers, &images)
+    parse_gltf_document(&document, &buffers, &images, None, None)
 }
 
 fn convert_gltf_image(img: &gltf::image::Data, srgb: bool) -> CpuTexture {
@@ -266,11 +268,36 @@ fn parse_gltf_document(
     document: &gltf::Document,
     buffers: &[gltf::buffer::Data],
     images: &[gltf::image::Data],
+    base_dir: Option<&Path>,
+    asset_path: Option<&Path>,
 ) -> Result<LoadedGltfAsset> {
+    let asset_label = asset_path
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "memory://glb".to_string());
     // 1. Parse materials (+ index 0 fallback material)
     let mut materials = Vec::new();
     for (mi, mat) in document.materials().enumerate() {
         let pbr = mat.pbr_metallic_roughness();
+        let has_albedo_img = pbr
+            .base_color_texture()
+            .and_then(|t| images.get(t.texture().source().index()))
+            .is_some();
+        let has_normal_img = mat
+            .normal_texture()
+            .and_then(|t| images.get(t.texture().source().index()))
+            .is_some();
+        let has_orm_img = pbr
+            .metallic_roughness_texture()
+            .and_then(|t| images.get(t.texture().source().index()))
+            .is_some()
+            || mat
+                .occlusion_texture()
+                .and_then(|t| images.get(t.texture().source().index()))
+                .is_some();
+        let has_emissive_img = mat
+            .emissive_texture()
+            .and_then(|t| images.get(t.texture().source().index()))
+            .is_some();
         let albedo_tex = pbr
             .base_color_texture()
             .and_then(|t| images.get(t.texture().source().index()))
@@ -357,8 +384,55 @@ fn parse_gltf_document(
         let mut final_albedo = albedo_tex;
         let mut final_normal = normal_tex;
         let mut final_orm = orm_tex;
+        let mut quality_tier = AssetQualityTier::Standard;
+        let mut hero = false;
+        let mut asset_id: Option<String> = None;
+        let mut texture_sources: [Option<String>; 4] = [
+            if has_albedo_img {
+                Some(format!("{asset_label}#mat_{mi}_albedo"))
+            } else {
+                None
+            },
+            if has_normal_img {
+                Some(format!("{asset_label}#mat_{mi}_normal"))
+            } else {
+                None
+            },
+            if has_orm_img {
+                Some(format!("{asset_label}#mat_{mi}_orm"))
+            } else {
+                None
+            },
+            if has_emissive_img {
+                Some(format!("{asset_label}#mat_{mi}_emissive"))
+            } else {
+                None
+            },
+        ];
+        let mut texture_source_bytes: [u64; 4] = [
+            if has_albedo_img {
+                final_albedo.rgba.len() as u64
+            } else {
+                0
+            },
+            if has_normal_img {
+                final_normal.rgba.len() as u64
+            } else {
+                0
+            },
+            if has_orm_img {
+                final_orm.rgba.len() as u64
+            } else {
+                0
+            },
+            if has_emissive_img {
+                emissive_tex.rgba.len() as u64
+            } else {
+                0
+            },
+        ];
 
-        // M5: Parse optional Three.js `mat.userData.chl` extras hook to bind native 1024px Rust procedural PBR & shaders
+        // M5/M9: Parse optional Three.js `mat.userData.chl` extras hook (procedural PBR, shaders, external 2K/4K maps, hero tier)
         if let Some(raw_extras) = mat.extras().as_ref() {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(raw_extras.get()) {
                 let chl = val.get("chl").unwrap_or(&val);
@@ -369,10 +443,66 @@ fn parse_gltf_document(
                         final_albedo = proc_mat.albedo_tex;
                         final_normal = proc_mat.normal_tex;
                         final_orm = proc_mat.orm_tex;
+                        texture_sources[0] = Some(format!("procedural://{proc_name}#albedo"));
+                        texture_sources[1] = Some(format!("procedural://{proc_name}#normal"));
+                        texture_sources[2] = Some(format!("procedural://{proc_name}#orm"));
+                        texture_source_bytes[0] = final_albedo.rgba.len() as u64;
+                        texture_source_bytes[1] = final_normal.rgba.len() as u64;
+                        texture_source_bytes[2] = final_orm.rgba.len() as u64;
                         // Keep base_color as tint multiplier when Three.js specified a non-white tint
                         roughness = 1.0;
                         metallic = 1.0;
                     }
+                }
+                if let Some(qt_name) = chl.get("quality_tier").and_then(|v| v.as_str()) {
+                    let qt_json = serde_json::Value::String(qt_name.to_string());
+                    if let Ok(qt) = serde_json::from_value::<AssetQualityTier>(qt_json) {
+                        quality_tier = qt;
+                        if qt.is_hero_priority() {
+                            hero = true;
+                        }
+                    }
+                }
+                if let Some(h_flag) = chl.get("hero").and_then(|v| v.as_bool()) {
+                    hero = h_flag;
+                }
+                if let Some(aid) = chl.get("asset_id").and_then(|v| v.as_str()) {
+                    asset_id = Some(aid.to_string());
+                }
+                let resolve_ext = |raw: &str| -> PathBuf {
+                    let p = PathBuf::from(raw);
+                    if p.is_absolute() {
+                        p
+                    } else if let Some(dir) = base_dir {
+                        dir.join(p)
+                    } else {
+                        p
+                    }
+                };
+                if let Some(albedo_p) = chl.get("albedo_map").and_then(|v| v.as_str()) {
+                    let resolved = resolve_ext(albedo_p);
+                    let (tex, bytes) = load_texture_file_with_size(&resolved, true)?;
+                    final_albedo = tex;
+                    texture_sources[0] = Some(resolved.display().to_string());
+                    texture_source_bytes[0] = bytes;
+                }
+                if let Some(normal_p) = chl.get("normal_map").and_then(|v| v.as_str()) {
+                    let resolved = resolve_ext(normal_p);
+                    let (tex, bytes) = load_texture_file_with_size(&resolved, false)?;
+                    final_normal = tex;
+                    texture_sources[1] = Some(resolved.display().to_string());
+                    texture_source_bytes[1] = bytes;
+                }
+                if let Some(orm_p) = chl
+                    .get("roughness_metallic_map")
+                    .or_else(|| chl.get("orm_map"))
+                    .and_then(|v| v.as_str())
+                {
+                    let resolved = resolve_ext(orm_p);
+                    let (tex, bytes) = load_texture_file_with_size(&resolved, false)?;
+                    final_orm = tex;
+                    texture_sources[2] = Some(resolved.display().to_string());
+                    texture_source_bytes[2] = bytes;
                 }
                 if let Some(sm_name) = chl.get("shading_model").and_then(|v| v.as_str()) {
                     let sm_json = serde_json::Value::String(sm_name.to_string());
@@ -438,6 +568,11 @@ fn parse_gltf_document(
             clearcoat_roughness,
             absorption_distance,
             alpha_cutoff,
+            quality_tier,
+            hero,
+            asset_id,
+            texture_sources,
+            texture_source_bytes,
             albedo_tex: final_albedo,
             normal_tex: final_normal,
             orm_tex: final_orm,

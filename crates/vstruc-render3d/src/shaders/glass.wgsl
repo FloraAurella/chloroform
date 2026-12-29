@@ -250,7 +250,8 @@ fn fs_glass(in: VsOut, @builtin(front_facing) is_front: bool) -> @location(0) ve
 
     // Crisp Fresnel Environment IBL Reflection + Specular Highlights from all 32 scene lights!
     let r = reflect(-v, n);
-    let env_refl = textureSampleLevel(prefilter_cube, ibl_sampler, r, roughness * 4.0).rgb * frame.fog_params.y;
+    let max_mip = f32(max(textureNumLevels(prefilter_cube), 1u) - 1u);
+    let env_refl = textureSampleLevel(prefilter_cube, ibl_sampler, r, roughness * max_mip).rgb * frame.fog_params.y;
 
     var spec_direct = vec3<f32>(0.0);
     let count = min(u32(frame.fog_params.z + 0.5), MAX_LIGHTS);

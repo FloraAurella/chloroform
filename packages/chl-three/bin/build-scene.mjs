@@ -13,6 +13,9 @@ function parseArgs(argv) {
     outGlb: null,
     outManifest: null,
     inspectHtml: null,
+    catalog: null,
+    textureQuality: "standard",
+    maxTextureSize: null,
     seed: 20080512,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -20,6 +23,9 @@ function parseArgs(argv) {
     if (a === "--out-glb") opts.outGlb = argv[++i];
     else if (a === "--out-manifest") opts.outManifest = argv[++i];
     else if (a === "--inspect-html") opts.inspectHtml = argv[++i];
+    else if (a === "--catalog") opts.catalog = argv[++i];
+    else if (a === "--texture-quality") opts.textureQuality = argv[++i] || "standard";
+    else if (a === "--max-texture-size") opts.maxTextureSize = Number(argv[++i]) || null;
     else if (a === "--seed") opts.seed = Number(argv[++i]) || 20080512;
     else if (!a.startsWith("-") && !opts.input) opts.input = a;
   }
@@ -107,17 +113,31 @@ async function main() {
     throw new Error(`Scene builder '${absInput}' must export a default function or named 'buildScene(ctx)'`);
   }
 
-  const ctx = createSceneContext({ seed: opts.seed });
+  const ctx = createSceneContext({
+    seed: opts.seed,
+    catalogPath: opts.catalog,
+    baseDir: path.dirname(absInput),
+    textureQuality: opts.textureQuality,
+    maxTextureSize: opts.maxTextureSize,
+  });
   await builderFn(ctx);
 
-  const { glb, stats } = await exportSceneToGlb(ctx.scene);
+  const { glb, stats, exportOptions } = await exportSceneToGlb(ctx.scene, {
+    textureQuality: opts.textureQuality,
+    maxTextureSize: opts.maxTextureSize,
+    budget: ctx.budget,
+  });
   fs.writeFileSync(outGlb, glb);
 
   const manifest = {
-    version: 1,
+    version: 2,
     source: absInput,
     glb: outGlb,
     stats,
+    export_options: exportOptions,
+    asset_dependencies: ctx.assetDependencies,
+    objects: ctx.externalObjects,
+    environment_hdri: ctx.environmentHdri,
     lights: ctx.lights,
     vfx: ctx.vfx,
     cameras: ctx.cameras,

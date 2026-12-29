@@ -1,5 +1,6 @@
-//! Milestone 5: Three.js Scene Builder Runner & SHA-256 Cache (`packages/chl-three`).
-//! Compiles `.scene.mjs` / `.scene.ts` procedural Three.js scripts into cached `.glb` + `.manifest.json`.
+//! Milestone 5 & 9: Three.js Scene Builder Runner & Dependency-Aware SHA-256 Cache (`packages/chl-three`).
+//! Compiles `.scene.mjs` / `.scene.ts` procedural Three.js scripts into cached `.glb` + `.manifest.json`,
+//! tracking external catalog models, PBR textures, and HDRIs for deterministic cache invalidation.
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -7,8 +8,28 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use vstruc_core::{Light3dSpec, Object3dSpec, SceneVfx3dSpec};
+use vstruc_core::{
+    sha256_file_hex, Environment3dSpec, Light3dSpec, Object3dSpec, Quality3dPreset,
+    SceneVfx3dSpec,
+};
 use vstruc_pack_cinema3d::Cinema3dScript;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExportedTextureStat {
+    pub material: String,
+    pub slot: String,
+    #[serde(rename = "sourceWidth")]
+    pub source_width: u32,
+    #[serde(rename = "sourceHeight")]
+    pub source_height: u32,
+    #[serde(rename = "exportedWidth")]
+    pub exported_width: u32,
+    #[serde(rename = "exportedHeight")]
+    pub exported_height: u32,
+    #[serde(rename = "maxTextureSize")]
+    pub max_texture_size: u32,
+    pub scaled: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneBuilderStats {
@@ -19,6 +40,41 @@ pub struct SceneBuilderStats {
     pub bounds_min: [f32; 3],
     #[serde(rename = "boundsMax")]
     pub bounds_max: [f32; 3],
+    #[serde(default)]
+    pub textures: Vec<ExportedTextureStat>,
+}
+
+/// M9.3: External asset dependency recorded in `.manifest.json` for cache validation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetDependencyRecord {
+    pub id: String,
+    pub kind: String,
+    pub path: PathBuf,
+    pub sha256: String,
+    #[serde(default)]
+    pub source_width: Option<u32>,
+    #[serde(default)]
+    pub source_height: Option<u32>,
+    #[serde(default)]
+    pub license: Option<String>,
+}
+
+/// M9.5: Recorded GLTFExporter quality options for reproducibility & cache keying.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SceneExportOptions {
+    #[serde(rename = "textureQuality", alias = "texture_quality")]
+    pub texture_quality: String,
+    #[serde(rename = "maxTextureSize", alias = "max_texture_size")]
+    pub max_texture_size: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildCacheStatus {
+    Hit,
+    RebuiltMissing,
+    RebuiltForced,
+    RebuiltStale,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +83,14 @@ pub struct SceneBuilderManifest {
     pub source: PathBuf,
     pub glb: PathBuf,
     pub stats: SceneBuilderStats,
+    #[serde(default)]
+    pub export_options: Option<SceneExportOptions>,
+    #[serde(default)]
+    pub asset_dependencies: Vec<AssetDependencyRecord>,
+    #[serde(default)]
+    pub objects: Vec<Object3dSpec>,
+    #[serde(default)]
+    pub environment_hdri: Option<PathBuf>,
     #[serde(default)]
     pub lights: Vec<Light3dSpec>,
     #[serde(default)]
@@ -41,8 +105,33 @@ pub struct BuildSceneResult {
     pub manifest_path: PathBuf,
     pub inspect_html_path: Option<PathBuf>,
     pub cache_hit: bool,
+    pub cache_status: BuildCacheStatus,
+    pub invalidation_reasons: Vec<String>,
     pub elapsed_ms: u64,
     pub manifest: SceneBuilderManifest,
+}
+
+#[derive(Debug, Clone)]
+pub struct BuildSceneOptions {
+    pub seed: u64,
+    pub inspect_html: bool,
+    pub force_rebuild: bool,
+    pub catalog_path: Option<PathBuf>,
+    pub texture_quality: String,
+    pub max_texture_size: Option<u32>,
+}
+
+impl Default for BuildSceneOptions {
+    fn default() -> Self {
+        Self {
+            seed: 20080512,
+            inspect_html: false,
+            force_rebuild: false,
+            catalog_path: None,
+            texture_quality: "standard".into(),
+            max_texture_size: None,
+        }
+    }
 }
 
 fn find_chl_three_root(hint_dir: &Path) -> Result<PathBuf> {
@@ -76,6 +165,24 @@ fn find_chl_three_root(hint_dir: &Path) -> Result<PathBuf> {
     )
 }
 
+fn discover_default_catalog(hint_dir: &Path) -> Option<PathBuf> {
+    let mut cur = Some(hint_dir);
+    while let Some(dir) = cur {
+        let c = dir.join("assets/catalog.yaml");
+        if c.exists() {
+            return Some(c);
+        }
+        cur = dir.parent();
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let c = cwd.join("assets/catalog.yaml");
+        if c.exists() {
+            return Some(c);
+        }
+    }
+    None
+}
+
 fn find_js_runtime() -> Result<String> {
     for bin in ["bun", "node"] {
         if let Ok(status) = Command::new(bin).arg("--version").output() {
@@ -87,17 +194,37 @@ fn find_js_runtime() -> Result<String> {
     bail!("Three.js scene builder requires `bun` or `node` installed on PATH.")
 }
 
-fn compute_builder_hash(script_path: &Path, sdk_root: &Path, seed: u64) -> Result<String> {
+fn compute_builder_hash(
+    script_path: &Path,
+    sdk_root: &Path,
+    opts: &BuildSceneOptions,
+    resolved_catalog: Option<&Path>,
+) -> Result<String> {
     let mut hasher = Sha256::new();
-    hasher.update(seed.to_le_bytes());
+    hasher.update(opts.seed.to_le_bytes());
+    hasher.update(opts.texture_quality.as_bytes());
+    if let Some(mx) = opts.max_texture_size {
+        hasher.update(mx.to_le_bytes());
+    }
     let script_bytes = std::fs::read(script_path)
         .with_context(|| format!("Failed reading scene builder script {}", script_path.display()))?;
     hasher.update(&script_bytes);
+
+    if let Some(cat_p) = resolved_catalog {
+        if let Ok(cat_bytes) = std::fs::read(cat_p) {
+            hasher.update(b"catalog:");
+            hasher.update(&cat_bytes);
+        }
+    }
 
     // Include SDK core files so SDK improvements automatically invalidate stale cached GLBs
     for rel in [
         "src/index.mjs",
         "src/kit.mjs",
+        "src/geometry.mjs",
+        "src/arch.mjs",
+        "src/terrain.mjs",
+        "src/catalog.mjs",
         "src/node_shims.mjs",
         "bin/build-scene.mjs",
     ] {
@@ -111,7 +238,46 @@ fn compute_builder_hash(script_path: &Path, sdk_root: &Path, seed: u64) -> Resul
     Ok(format!("{:x}", digest)[..12].to_string())
 }
 
+/// Validates every recorded external asset dependency in a cached manifest against disk SHA-256.
+fn check_manifest_dependencies(manifest: &SceneBuilderManifest) -> Vec<String> {
+    let mut reasons = Vec::new();
+    for dep in &manifest.asset_dependencies {
+        if !dep.path.exists() {
+            reasons.push(format!(
+                "asset dependency '{}' ({}) is missing at {}",
+                dep.id,
+                dep.kind,
+                dep.path.display()
+            ));
+            continue;
+        }
+        match sha256_file_hex(&dep.path) {
+            Ok(actual) => {
+                if !actual.eq_ignore_ascii_case(&dep.sha256) {
+                    reasons.push(format!(
+                        "asset dependency '{}' ({}) changed: {} (sha256 {} -> {})",
+                        dep.id,
+                        dep.kind,
+                        dep.path.display(),
+                        &dep.sha256[..dep.sha256.len().min(12)],
+                        &actual[..actual.len().min(12)],
+                    ));
+                }
+            }
+            Err(e) => {
+                reasons.push(format!(
+                    "failed hashing asset dependency '{}' at {}: {e}",
+                    dep.id,
+                    dep.path.display()
+                ));
+            }
+        }
+    }
+    reasons
+}
+
 /// Builds (or retrieves from SHA-256 cache) a Three.js `.scene.mjs`/`.scene.ts` into `.glb` + `.manifest.json`.
+#[allow(dead_code)]
 pub fn build_three_scene(
     script_path: &Path,
     out_dir: &Path,
@@ -119,18 +285,43 @@ pub fn build_three_scene(
     inspect_html: bool,
     force_rebuild: bool,
 ) -> Result<BuildSceneResult> {
+    build_three_scene_with_options(
+        script_path,
+        out_dir,
+        &BuildSceneOptions {
+            seed,
+            inspect_html,
+            force_rebuild,
+            ..Default::default()
+        },
+    )
+}
+
+/// M9.3/M9.5: Extended scene builder with catalog path, texture quality tier, and dependency invalidation reporting.
+pub fn build_three_scene_with_options(
+    script_path: &Path,
+    out_dir: &Path,
+    opts: &BuildSceneOptions,
+) -> Result<BuildSceneResult> {
     let abs_script = if script_path.is_absolute() {
         script_path.to_path_buf()
     } else {
         std::env::current_dir()?.join(script_path)
     };
     if !abs_script.exists() {
-        bail!("Three.js scene builder script not found: {}", abs_script.display());
+        bail!(
+            "Three.js scene builder script not found: {}",
+            abs_script.display()
+        );
     }
 
     let hint_dir = abs_script.parent().unwrap_or(Path::new("."));
     let sdk_root = find_chl_three_root(hint_dir)?;
-    let hash12 = compute_builder_hash(&abs_script, &sdk_root, seed)?;
+    let resolved_catalog = opts
+        .catalog_path
+        .clone()
+        .or_else(|| discover_default_catalog(hint_dir));
+    let hash12 = compute_builder_hash(&abs_script, &sdk_root, opts, resolved_catalog.as_deref())?;
 
     let stem = abs_script
         .file_name()
@@ -154,24 +345,41 @@ pub fn build_three_scene(
     });
     let glb_path = abs_out_dir.join(format!("{stem}-{hash12}.glb"));
     let manifest_path = abs_out_dir.join(format!("{stem}-{hash12}.manifest.json"));
-    let html_path = if inspect_html {
+    let html_path = if opts.inspect_html {
         Some(abs_out_dir.join(format!("{stem}-{hash12}.inspect.html")))
     } else {
         None
     };
 
+    let mut invalidation_reasons = Vec::new();
+    let cache_status: BuildCacheStatus;
+
     let html_ready = html_path.as_ref().is_none_or(|p| p.exists());
-    if !force_rebuild && glb_path.exists() && manifest_path.exists() && html_ready {
+    if opts.force_rebuild {
+        cache_status = BuildCacheStatus::RebuiltForced;
+        invalidation_reasons.push("forced rebuild (--force)".into());
+    } else if glb_path.exists() && manifest_path.exists() && html_ready {
         let raw = std::fs::read_to_string(&manifest_path)?;
         let manifest: SceneBuilderManifest = serde_json::from_str(&raw)?;
-        return Ok(BuildSceneResult {
-            glb_path,
-            manifest_path,
-            inspect_html_path: html_path,
-            cache_hit: true,
-            elapsed_ms: 0,
-            manifest,
-        });
+        let dep_issues = check_manifest_dependencies(&manifest);
+        if dep_issues.is_empty() {
+            return Ok(BuildSceneResult {
+                glb_path,
+                manifest_path,
+                inspect_html_path: html_path,
+                cache_hit: true,
+                cache_status: BuildCacheStatus::Hit,
+                invalidation_reasons: Vec::new(),
+                elapsed_ms: 0,
+                manifest,
+            });
+        } else {
+            cache_status = BuildCacheStatus::RebuiltStale;
+            invalidation_reasons = dep_issues;
+        }
+    } else {
+        cache_status = BuildCacheStatus::RebuiltMissing;
+        invalidation_reasons.push("no matching cached GLB/manifest for current hash".into());
     }
 
     let runtime = find_js_runtime()?;
@@ -186,7 +394,15 @@ pub fn build_three_scene(
         .arg("--out-manifest")
         .arg(&manifest_path)
         .arg("--seed")
-        .arg(seed.to_string());
+        .arg(opts.seed.to_string())
+        .arg("--texture-quality")
+        .arg(&opts.texture_quality);
+    if let Some(mx) = opts.max_texture_size {
+        cmd.arg("--max-texture-size").arg(mx.to_string());
+    }
+    if let Some(cat) = &resolved_catalog {
+        cmd.arg("--catalog").arg(cat);
+    }
     if let Some(hp) = &html_path {
         cmd.arg("--inspect-html").arg(hp);
     }
@@ -218,19 +434,39 @@ pub fn build_three_scene(
         manifest_path,
         inspect_html_path: html_path,
         cache_hit: false,
+        cache_status,
+        invalidation_reasons,
         elapsed_ms: t0.elapsed().as_millis() as u64,
         manifest,
     })
 }
 
+fn quality_to_texture_tier(q: Quality3dPreset) -> &'static str {
+    match q {
+        Quality3dPreset::Preview => "preview",
+        Quality3dPreset::Standard => "standard",
+        Quality3dPreset::Cinema => "cinema",
+        Quality3dPreset::Reference => "reference",
+    }
+}
+
 /// Resolves all `worlds.<id>.builder` entries in a `Cinema3dScript` before timeline compilation,
-/// compiling Three.js scenes to cached `.glb` and merging manifest lights & VFX cleanly.
+/// compiling Three.js scenes to cached `.glb` and merging manifest objects, HDRI, lights & VFX cleanly.
 pub fn resolve_cinema3d_builders(
     script: &mut Cinema3dScript,
     base_dir: &Path,
     cache_dir: &Path,
 ) -> Result<()> {
     let scenes_cache = cache_dir.join("scenes");
+    let tex_quality = quality_to_texture_tier(script.quality).to_string();
+    let script_catalog = script.asset_catalog.as_ref().map(|p| {
+        if p.is_absolute() {
+            p.clone()
+        } else {
+            base_dir.join(p)
+        }
+    });
+
     for (world_id, world) in script.worlds.iter_mut() {
         let Some(builder_rel) = world.builder.clone() else {
             continue;
@@ -240,7 +476,15 @@ pub fn resolve_cinema3d_builders(
         } else {
             base_dir.join(&builder_rel)
         };
-        let built = build_three_scene(&resolved_builder, &scenes_cache, script.seed, false, false)
+        let opts = BuildSceneOptions {
+            seed: script.seed,
+            inspect_html: false,
+            force_rebuild: false,
+            catalog_path: script_catalog.clone(),
+            texture_quality: tex_quality.clone(),
+            max_texture_size: None,
+        };
+        let built = build_three_scene_with_options(&resolved_builder, &scenes_cache, &opts)
             .with_context(|| {
                 format!(
                     "Failed building Three.js world '{}' from {}",
@@ -249,7 +493,7 @@ pub fn resolve_cinema3d_builders(
                 )
             })?;
 
-        // Prepend compiled .glb geometry into world.objects
+        // Prepend compiled .glb geometry + any external asset GLB objects mounted via `ctx.assets.model`
         let gltf_obj = Object3dSpec::Gltf {
             path: built.glb_path.clone(),
             pos: [0.0, 0.0, 0.0],
@@ -261,7 +505,21 @@ pub fn resolve_cinema3d_builders(
             material_overrides: BTreeMap::new(),
             cast_shadow: true,
         };
-        world.objects.insert(0, gltf_obj);
+        let mut mounted = Vec::with_capacity(1 + built.manifest.objects.len() + world.objects.len());
+        mounted.push(gltf_obj);
+        mounted.extend(built.manifest.objects);
+        mounted.extend(world.objects.drain(..));
+        world.objects = mounted;
+
+        // Wire catalog HDRI if set via `ctx.assets.hdri(...)` and not explicitly overridden in YAML
+        if let Some(hdr_path) = built.manifest.environment_hdri {
+            let env = world
+                .environment
+                .get_or_insert_with(Environment3dSpec::default);
+            if env.hdri_path.is_none() {
+                env.hdri_path = Some(hdr_path);
+            }
+        }
 
         // Merge manifest lights & VFX before YAML-declared lights/VFX so both compose cleanly
         if !built.manifest.lights.is_empty() {
@@ -276,4 +534,86 @@ pub fn resolve_cinema3d_builders(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m9_external_asset_modification_invalidates_scene_builder_cache() {
+        let tmp = std::env::temp_dir().join("vstruc_m9_cache_invalidation_test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("materials/test_mat")).unwrap();
+        let out_dir = tmp.join("cache");
+
+        // Write a tiny valid 1x1 PNG (standard RGBA PNG)
+        let png_a: &[u8] = &[
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99,
+            0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let tex_path = tmp.join("materials/test_mat/albedo.png");
+        std::fs::write(&tex_path, png_a).unwrap();
+
+        let catalog_path = tmp.join("catalog.yaml");
+        std::fs::write(
+            &catalog_path,
+            "version: 1\nassets:\n  test_mat:\n    kind: material\n    root: materials/test_mat\n    license: CC0\n    quality: hero\n    maps:\n      albedo: albedo.png\n",
+        )
+        .unwrap();
+
+        let script_path = tmp.join("dep_test.scene.mjs");
+        std::fs::write(
+            &script_path,
+            "export default function buildScene(ctx) {\n  const m = ctx.assets.material('test_mat');\n  ctx.add(new ctx.THREE.Mesh(new ctx.THREE.BoxGeometry(1,1,1), m));\n}\n",
+        )
+        .unwrap();
+
+        let opts = BuildSceneOptions {
+            seed: 42,
+            inspect_html: false,
+            force_rebuild: false,
+            catalog_path: Some(catalog_path.clone()),
+            texture_quality: "standard".into(),
+            max_texture_size: None,
+        };
+
+        // 1. Cold build
+        let r1 = build_three_scene_with_options(&script_path, &out_dir, &opts).expect("cold build");
+        assert_eq!(r1.cache_status, BuildCacheStatus::RebuiltMissing);
+        assert_eq!(r1.manifest.asset_dependencies.len(), 1);
+
+        // 2. Warm cache hit
+        let r2 = build_three_scene_with_options(&script_path, &out_dir, &opts).expect("warm hit");
+        assert_eq!(r2.cache_status, BuildCacheStatus::Hit);
+        assert!(r2.cache_hit);
+
+        // 3. Modify external texture bytes on disk -> must detect stale dependency & rebuild!
+        let mut png_b = png_a.to_vec();
+        png_b.push(0x00); // benign trailing byte changes SHA-256 without altering catalog.yaml
+        std::fs::write(&tex_path, &png_b).unwrap();
+
+        let r3 = build_three_scene_with_options(&script_path, &out_dir, &opts)
+            .expect("stale dependency rebuild");
+        assert_eq!(r3.cache_status, BuildCacheStatus::RebuiltStale);
+        assert!(!r3.cache_hit);
+        assert!(
+            r3.invalidation_reasons
+                .iter()
+                .any(|s| s.contains("test_mat:albedo") && s.contains("changed")),
+            "expected invalidation reason naming changed texture, got {:?}",
+            r3.invalidation_reasons
+        );
+
+        // 4. Forced rebuild reports RebuiltForced
+        let mut forced_opts = opts.clone();
+        forced_opts.force_rebuild = true;
+        let r4 =
+            build_three_scene_with_options(&script_path, &out_dir, &forced_opts).expect("forced");
+        assert_eq!(r4.cache_status, BuildCacheStatus::RebuiltForced);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }
